@@ -61,7 +61,7 @@ Medium and Hard sit in between. Other parameters cover turn speed, spray control
 ## Controls
 | Key | Action |
 |---|---|
-| WASD | Move |
+| WASD / arrow keys | Move |
 | Space | Jump. Press again in the air to double jump. Hold it to bunny hop |
 | Shift / C | Crouch. Slides if you're running |
 | LMB / RMB | Fire / aim down sights |

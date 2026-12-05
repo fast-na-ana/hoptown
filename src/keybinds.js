@@ -1,10 +1,10 @@
 // Rebindable keys. The game reads fixed "logical" codes (the defaults below); the input layer
 // translates whatever physical key the player bound into that logical code.
 export const ACTIONS = [
-  { id: 'forward', label: 'Move forward', code: 'KeyW', def: ['KeyW'] },
-  { id: 'back', label: 'Move back', code: 'KeyS', def: ['KeyS'] },
-  { id: 'left', label: 'Strafe left', code: 'KeyA', def: ['KeyA'] },
-  { id: 'right', label: 'Strafe right', code: 'KeyD', def: ['KeyD'] },
+  { id: 'forward', label: 'Move forward', code: 'KeyW', def: ['KeyW', 'ArrowUp'] },
+  { id: 'back', label: 'Move back', code: 'KeyS', def: ['KeyS', 'ArrowDown'] },
+  { id: 'left', label: 'Strafe left', code: 'KeyA', def: ['KeyA', 'ArrowLeft'] },
+  { id: 'right', label: 'Strafe right', code: 'KeyD', def: ['KeyD', 'ArrowRight'] },
   { id: 'jump', label: 'Jump / double jump', code: 'Space', def: ['Space'] },
   { id: 'crouch', label: 'Crouch / slide', code: 'ShiftLeft', def: ['ShiftLeft', 'KeyC'] },
   { id: 'primary', label: 'Primary weapon', code: 'Digit1', def: ['Digit1'] },

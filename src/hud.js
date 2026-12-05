@@ -78,6 +78,7 @@ export class Hud {
     $('help').innerHTML = `<h4>HOW TO PLAY <span>${esc(this.key('help'))} to hide</span></h4><ul>
       <li>${kb('jump')} jump · tap again in air = <b>double jump</b> · hold to <b>bunny hop</b></li>
       <li>${kb('crouch')} while running = <b>slide</b> (speed boost). Jump out of a slide to keep it</li>
+      <li>${kb('forward')}/${kb('back')} move · ${kb('left')}/${kb('right')} strafe</li>
       <li>${kb('left')}/${kb('right')} + mouse turn in the air = <b>air strafe</b> for more speed</li>
       <li>${kb('grenade')} <b>Frag grenade</b> · blast knocks you back</li>
       <li>${kb('blink')} <b>Blink</b> · throw the disc, press ${kb('blink')} again to <b>teleport</b> to it</li>

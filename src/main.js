@@ -377,7 +377,23 @@ document.addEventListener('mouseup', (e) => {
 document.addEventListener('contextmenu', (e) => { if (game) e.preventDefault(); });
 document.addEventListener('wheel', (e) => { if (game && document.pointerLockElement === canvas) { game.input.wheelDir = Math.sign(e.deltaY); game.input.pressed.add('wheel'); } }, { passive: true });
 // ---- rebindable keys: physical key -> the logical code the game reads
-let binds = loadBinds(store.get('binds', null));
+const storedBinds = store.get('binds', null);
+if (!store.get('arrowKeyBindsMigrated', false)) {
+  const movementDefaults = [
+    ['forward', 'KeyW', 'ArrowUp'],
+    ['back', 'KeyS', 'ArrowDown'],
+    ['left', 'KeyA', 'ArrowLeft'],
+    ['right', 'KeyD', 'ArrowRight'],
+  ];
+  if (storedBinds) for (const [id, key, arrow] of movementDefaults) {
+    if (Array.isArray(storedBinds[id]) && storedBinds[id].length === 1 && storedBinds[id][0] === key) {
+      storedBinds[id].push(arrow);
+    }
+  }
+  store.set('binds', storedBinds);
+  store.set('arrowKeyBindsMigrated', true);
+}
+let binds = loadBinds(storedBinds);
 let keyMap = buildMap(binds);
 let rebinding = null;   // { id, slot } while waiting for a key
 const DIGITS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8'];
@@ -411,6 +427,7 @@ paintBinds();
 function applyKeyLabels() {
   const labels = {};
   for (const a of ACTIONS) labels[a.id] = binds[a.id] && binds[a.id][0] ? keyName(binds[a.id][0]) : '—';
+  for (const id of ['forward', 'back', 'left', 'right']) labels[id] = binds[id].map(keyName).join('/');
   setPanelKey(labels.buy);
   if (game) game.hud.setKeys(labels);
 }

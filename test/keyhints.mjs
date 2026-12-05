@@ -13,6 +13,13 @@ const r = await p.evaluate(async () => {
   document.querySelector('#mode-seg [data-m="plant"]').click();
   await window.__start('offline');
   const g = window.__hoptown.game; g.forceInput = true; g.helpShown = true; g.helpUntil = Infinity;
+  const arrows = [['ArrowUp', 'KeyW'], ['ArrowDown', 'KeyS'], ['ArrowLeft', 'KeyA'], ['ArrowRight', 'KeyD']];
+  for (const [physical, logical] of arrows) {
+    document.dispatchEvent(new KeyboardEvent('keydown', { code: physical, bubbles: true }));
+    if (!g.input.keys.has(logical)) throw new Error(`${physical} did not map to ${logical}`);
+    document.dispatchEvent(new KeyboardEvent('keyup', { code: physical, bubbles: true }));
+    if (g.input.keys.has(logical)) throw new Error(`${physical} did not release ${logical}`);
+  }
   while (g.plant.ph !== 'buy') await new Promise(r=>setTimeout(r,50));
   window.__speed = 1; g.setPanel(null);
   await new Promise(r=>setTimeout(r,400));
