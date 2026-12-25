@@ -312,14 +312,14 @@ export class Infection {
     else if (L.side0 === 'A' && last.w === 'A' && L.team === 'B') sub += ' · no points: you were turned';
     else if (R.type === 'extract' && last.w === 'A' && !mine && L.team === 'A') sub += ' · you missed the helicopter';
     g.hud.announce(last.w === 'A' ? 'SURVIVORS WIN THE ROUND' : 'INFECTED WIN THE ROUND', sub);
-    if (mine) { g._profileEvents(g.matchProfileEvent(R.type === 'extract' ? 'extract' : 'roundWin')); sfx.streak(); }
+    if (mine) { g._profileEvents(g.matchProfileEvent(R.type === 'extract' ? 'extract' : 'roundWin')); sfx.medal(); } else sfx.alert();
     if (L.team === 'A' && last.w === 'A') g.matchProfileEvent('survived');
     if (last.why === 'extracted') { this.tookOff = true; }
   }
   // feedback for objective events
   _fxPick(p, part) {
     const g = this.g;
-    if (p.isLocal) { g.hud.notice('Part picked up. Take it to the generator'); sfx.pickup ? sfx.pickup() : sfx.tick(); }
+    if (p.isLocal) { g.hud.notice('Part picked up. Take it to the generator'); sfx.pickup(); }
     else g.hud.feedText(`${p.name} has a generator part`, TEAMS.A.color);
   }
   _fxDrop(part, p) { const g = this.g; g.hud.feedText(p ? `${p.name} dropped a part` : 'A generator part was dropped', '#ffd60a'); }
@@ -536,7 +536,7 @@ export class Infection {
     if (ann) {
       v.lzRing.position.set(z.pos[0], z.pos[1] + 0.08, z.pos[2]);
       const s = z.r * (1 + Math.sin(t * 3) * 0.02); v.lzRing.scale.set(s, s, 1);
-      if (!this.announced) { this.announced = true; g.hud.announce('LANDING ZONE: ' + z.name, g.local.team === 'A' ? (st.t > INF.land ? `Helicopter lands in ${Math.ceil(st.t - INF.land)} seconds · be in the zone at 0:00` : 'The helicopter is down · be in the zone at 0:00') : 'Survivors will run for it · cut them off'); sfx.streak(); }
+      if (!this.announced) { this.announced = true; g.hud.announce('LANDING ZONE: ' + z.name, g.local.team === 'A' ? (st.t > INF.land ? `Helicopter lands in ${Math.ceil(st.t - INF.land)} seconds. Be in the zone at 0:00` : 'The helicopter is down. Be in the zone at 0:00') : 'Survivors will run for it. Cut them off'); sfx.alert(); }
       v.smokeT -= dt;
       if (v.smokeT <= 0 && st.ph === 'live') { v.smokeT = 0.12; g.effects.smoke([z.pos[0] + z.r * 0.7, z.pos[1] + 0.3, z.pos[2]], [0.3, 1.6, 0.1], '#ff5a3d', 2.2, 1.1, 4.5, 0.6); }
     }

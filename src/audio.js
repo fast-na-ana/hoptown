@@ -1,198 +1,187 @@
-// Tiny synthesized sound kit (WebAudio) — no audio files needed.
-let ctx = null, master = null, noiseBuf = null;
-let volume = 0.6;
+// Sound playback. Samples are synthesised once (synth.js) and played through three buses:
+// effects (with a little shared room reverb), interface and ambience, all into one limiter.
+import { SOUNDS, SURFACES, SR, windBed } from './synth.js';
+
+let ctx = null, master = null, sfxBus = null, uiBus = null, ambBus = null, wetGun = null, wetSoft = null, wetMul = null;
+let volume = 0.6, uiVol = 0.6, ambVol = 0.5, voices = 0;
+const MAX_VOICES = 56;
+
+// ---------------------------------------------------------------- sample bank (built lazily, warmed up while idle)
+const bank = new Map(), queue = [];
+function samples(name) {
+  let b = bank.get(name);
+  if (!b) {
+    const S = SOUNDS[name]; if (!S) return null;
+    b = Array.from({ length: S.v }, (_, i) => { const d = S.make(i + 1), a = new AudioBuffer({ length: d.length, numberOfChannels: 1, sampleRate: SR }); a.copyToChannel(d, 0); return a; });
+    bank.set(name, b);
+  }
+  return b;
+}
+// render a couple of sounds per idle slice, so the first shot of a match never hitches
+export function warmAudio() {
+  if (queue.length || bank.size > 40) return;
+  queue.push(...Object.keys(SOUNDS).filter(k => !bank.has(k)));
+  const idle = window.requestIdleCallback || ((fn) => setTimeout(() => fn({ timeRemaining: () => 8 }), 30));
+  const step = (dl) => { do { const k = queue.shift(); if (!k) return; try { samples(k); } catch { } } while (dl.timeRemaining() > 6); idle(step); };
+  idle(step);
+}
 
 export function initAudio() {
   if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
   try {
-    ctx = new (window.AudioContext || window.webkitAudioContext)();
-    master = ctx.createGain(); master.gain.value = volume; master.connect(ctx.destination);
-    noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
-    const d = noiseBuf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  } catch { ctx = null; }
+    ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+    const lim = ctx.createDynamicsCompressor();
+    lim.threshold.value = -9; lim.knee.value = 6; lim.ratio.value = 12; lim.attack.value = 0.002; lim.release.value = 0.14;
+    lim.connect(ctx.destination);
+    const gain = (v, to) => { const g = ctx.createGain(); g.gain.value = v; g.connect(to); return g; };
+    master = gain(volume, lim); sfxBus = gain(0.72, master); uiBus = gain(uiVol, master); ambBus = gain(ambVol, master);
+    // one small room shared by everything: short, dark, quiet
+    const len = Math.floor(0.9 * ctx.sampleRate), ir = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); let y = 0; for (let i = 0; i < len; i++) { const t = i / ctx.sampleRate; y += ((Math.random() * 2 - 1) - y) * (0.55 * Math.exp(-t * 3) + 0.08); d[i] = y * Math.exp(-t * 6.5) * Math.min(1, t * 160); } }
+    const conv = ctx.createConvolver(); conv.buffer = ir;
+    wetMul = gain(1, master); conv.connect(wetMul);
+    wetGun = gain(0.26, conv); wetSoft = gain(0.09, conv);
+    setSpace(space); if (ambWant) startAmbience(ambWant);
+  } catch (e) { console.warn('no audio', e); ctx = null; }
 }
 export function setVolume(v) { volume = v; if (master) master.gain.value = v; }
+export function setUiVolume(v) { uiVol = v; if (uiBus) uiBus.gain.value = v; }
+export function setAmbVolume(v) { ambVol = v; if (ambBus) ambBus.gain.value = v; }
+// how much the room answers back: 1 = streets, higher indoors
+let space = 1;
+export function setSpace(k) { space = k; if (wetMul) wetMul.gain.value = k; }
 
-// menu sounds: quiet, short, and silent until the browser allows audio (first click)
-let uiVol = 0.6;
-export function setUiVolume(v) { uiVol = v; }
+const L = { x: 0, y: 0, z: 0, rx: 1, rz: 0, fx: 0, fz: -1 };
+export function setListener(x, y, z, yaw) { L.x = x; L.y = y; L.z = z; L.rx = Math.cos(yaw); L.rz = -Math.sin(yaw); L.fx = -Math.sin(yaw); L.fz = -Math.cos(yaw); }
+
+// ---------------------------------------------------------------- voices
+// pos null = your own sound (dry, centred). Others lose level, then treble, with distance and when behind you.
+function play(name, pos = null, { max = 60, gain = 1, rate = 1, vary = 0.03, wet = null, at = 0, bus = null } = {}) {
+  if (!ctx || ctx.state !== 'running' || voices >= MAX_VOICES) return;
+  let g = gain, pan = 0, cut = 0;
+  if (pos) {
+    const dx = pos[0] - L.x, dy = pos[1] - L.y, dz = pos[2] - L.z, d = Math.hypot(dx, dy, dz);
+    if (d >= max) return;
+    g *= Math.pow(1 - d / max, 1.6); if (g < 0.004) return;
+    if (d > 0.1) {
+      pan = Math.max(-1, Math.min(1, (dx * L.rx + dz * L.rz) / d)) * 0.8;
+      const behind = Math.max(0, -(dx * L.fx + dz * L.fz) / d);
+      cut = (900 + 17000 * Math.pow(1 - d / max, 2.4)) * (1 - behind * 0.45);
+    }
+  }
+  const set = samples(name); if (!set) return;
+  const src = ctx.createBufferSource(), amp = ctx.createGain();
+  src.buffer = set[set.length > 1 ? Math.floor(Math.random() * set.length) : 0];
+  src.playbackRate.value = rate * (1 + (Math.random() - 0.5) * 2 * vary);
+  amp.gain.value = g;
+  let out = src;
+  if (cut && cut < 15000) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; f.Q.value = 0.4; out.connect(f); out = f; }
+  out.connect(amp); out = amp;
+  if (pan) { const p = ctx.createStereoPanner(); p.pan.value = pan; out.connect(p); out = p; }
+  out.connect(bus || sfxBus); if (wet) out.connect(wet);
+  voices++; src.onended = () => { voices--; out.disconnect(); };
+  src.start(ctx.currentTime + at);
+}
+const near = new Map();   // the same feedback sound twice in one frame (pellets) plays once
+function once(name, ms, opts) { const n = performance.now(); if (n - (near.get(name) || 0) < ms) return; near.set(name, n); play(name, null, opts); }
+const surf = (s) => (SURFACES.includes(s) ? s : 'stone');
+
+// ---------------------------------------------------------------- interface
 export function uiSound(kind) {
   if (uiVol <= 0) return;
-  if (!ctx) { if (kind === 'hover') return; initAudio(); }
-  if (!ctx || ctx.state !== 'running') return;
-  const t = ctx.currentTime, g = ctx.createGain(); g.gain.value = uiVol; g.connect(master);
-  if (kind === 'hover') tone(g, t, 0.03, 1500, 1700, 0.05, 'triangle');
-  else if (kind === 'confirm') { tone(g, t, 0.08, 520, 540, 0.2, 'triangle'); tone(g, t + 0.06, 0.16, 780, 800, 0.2, 'triangle'); }
-  else { tone(g, t, 0.045, 900, 620, 0.16, 'triangle'); }
+  if (!ctx) { if (kind === 'hover') return; initAudio(); }   // browsers only allow sound after a click
+  if (!ctx) return;
+  const go = () => play('ui_' + kind, null, { bus: uiBus, vary: kind === 'hover' ? 0.02 : 0 });
+  if (ctx.state === 'running') go(); else if (kind !== 'hover') ctx.resume().then(go, () => { });
 }
 
-let listener = { x: 0, y: 0, z: 0, yaw: 0 };
-export function setListener(x, y, z, yaw) { listener.x = x; listener.y = y; listener.z = z; listener.yaw = yaw; }
-
-function spatial(pos, maxDist = 60) {
-  if (!ctx) return null;
-  const g = ctx.createGain();
-  let out = g;
-  if (pos) {
-    const dx = pos[0] - listener.x, dz = pos[2] - listener.z, dy = pos[1] - listener.y;
-    const d = Math.hypot(dx, dy, dz);
-    g.gain.value = Math.max(0, 1 - d / maxDist) ** 1.6;
-    if (ctx.createStereoPanner) {
-      const p = ctx.createStereoPanner();
-      // right vector of listener
-      const rx = Math.cos(listener.yaw), rz = -Math.sin(listener.yaw);
-      p.pan.value = d > 0.1 ? Math.max(-1, Math.min(1, (dx * rx + dz * rz) / d)) * 0.8 : 0;
-      g.connect(p); p.connect(master);
-    } else g.connect(master);
-  } else g.connect(master);
-  return out;
-}
-
-function noiseBurst(dest, t, dur, freq, q, gain, type = 'bandpass') {
-  const src = ctx.createBufferSource(); src.buffer = noiseBuf;
-  src.playbackRate.value = 0.8 + Math.random() * 0.4;
-  const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
-  const g = ctx.createGain();
-  g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  src.connect(f); f.connect(g); g.connect(dest);
-  src.start(t, Math.random() * 0.5); src.stop(t + dur + 0.05);
-}
-function tone(dest, t, dur, f0, f1, gain, type = 'sine') {
-  const o = ctx.createOscillator(); o.type = type;
-  o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
-  const g = ctx.createGain();
-  g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  o.connect(g); g.connect(dest); o.start(t); o.stop(t + dur + 0.05);
-}
-
-export const sfx = {
-  shot(weapon, pos, suppressed = false) {
-    const d = spatial(pos, suppressed ? 35 : 90); if (!d) return; const t = ctx.currentTime;
-    if (suppressed) {   // muffled thump + action clack
-      const heavy = weapon === 'sniper' || weapon === 'dmr' || weapon === 'hcannon' || weapon === 'brute' || weapon === 'shotgun' || weapon === 'autosg';
-      noiseBurst(d, t, heavy ? 0.14 : 0.09, heavy ? 520 : 700, 0.7, heavy ? 0.55 : 0.4, 'lowpass');
-      noiseBurst(d, t + 0.01, 0.035, 3200, 2.5, 0.16);
-      tone(d, t, 0.06, heavy ? 120 : 170, 60, heavy ? 0.35 : 0.22, 'triangle');
-      return;
-    }
-    if (weapon === 'dmr') {
-      noiseBurst(d, t, 0.3, 1100, 0.6, 1.05);
-      noiseBurst(d, t, 0.1, 4200, 0.9, 0.5);
-      tone(d, t, 0.24, 150, 40, 0.8, 'triangle');
-      return;
-    }
-    if (weapon === 'autosg') {
-      noiseBurst(d, t, 0.26, 800, 0.5, 1.1);
-      noiseBurst(d, t, 0.1, 2800, 0.7, 0.5);
-      tone(d, t, 0.2, 110, 32, 0.85, 'triangle');
-      return;
-    }
-    if (weapon === 'lmg' || weapon === 'brute') {
-      const b = weapon === 'brute';
-      noiseBurst(d, t, b ? 0.2 : 0.17, b ? 1100 : 1250, 0.7, b ? 1.0 : 0.9);
-      noiseBurst(d, t, 0.08, 3600, 1.0, 0.35);
-      tone(d, t, b ? 0.15 : 0.13, b ? 130 : 140, 38, b ? 0.8 : 0.72, 'triangle');
-      return;
-    }
-    if (weapon === 'burst') {
-      noiseBurst(d, t, 0.13, 1600, 0.75, 0.85);
-      noiseBurst(d, t, 0.07, 4600, 1.0, 0.35);
-      tone(d, t, 0.1, 180, 50, 0.62, 'triangle');
-      return;
-    }
-    if (weapon === 'mpistol') {
-      noiseBurst(d, t, 0.08, 2300, 0.8, 0.6);
-      noiseBurst(d, t, 0.05, 5400, 1.0, 0.28);
-      tone(d, t, 0.06, 260, 80, 0.42, 'triangle');
-      return;
-    }
-    if (weapon === 'sniper') {
-      noiseBurst(d, t, 0.45, 900, 0.6, 1.2);
-      noiseBurst(d, t, 0.12, 3800, 0.9, 0.5);
-      tone(d, t, 0.35, 120, 30, 0.9, 'triangle');
-      return;
-    }
-    if (weapon === 'shotgun') {
-      noiseBurst(d, t, 0.38, 700, 0.5, 1.3);
-      noiseBurst(d, t, 0.14, 2600, 0.7, 0.6);
-      tone(d, t, 0.3, 95, 28, 1.0, 'triangle');
-      return;
-    }
-    if (weapon === 'hcannon') {
-      noiseBurst(d, t, 0.3, 1000, 0.6, 1.15);
-      noiseBurst(d, t, 0.08, 3600, 1.0, 0.45);
-      tone(d, t, 0.22, 140, 35, 0.95, 'triangle');
-      return;
-    }
-    if (weapon === 'smg') {
-      noiseBurst(d, t, 0.1, 1900, 0.8, 0.7);
-      noiseBurst(d, t, 0.06, 5000, 1.0, 0.3);
-      tone(d, t, 0.08, 220, 70, 0.5, 'triangle');
-    } else if (weapon === 'rifle') {
-      noiseBurst(d, t, 0.16, 1400, 0.7, 0.9);
-      noiseBurst(d, t, 0.09, 4200, 1.0, 0.35);
-      tone(d, t, 0.12, 160, 45, 0.7, 'triangle');
-    } else {
-      noiseBurst(d, t, 0.12, 2200, 0.8, 0.75);
-      tone(d, t, 0.09, 260, 70, 0.5, 'triangle');
-    }
-  },
-  dry() { const d = spatial(null); if (!d) return; tone(d, ctx.currentTime, 0.04, 1800, 1200, 0.2, 'square'); },
-  reload(pos, weapon = 'rifle', dur = 1.5) {
-    const d = spatial(pos, 20); if (!d) return; const t = ctx.currentTime;
-    if (weapon === 'shotgun') { noiseBurst(d, t, 0.05, 2200, 3, 0.3); return; }
-    noiseBurst(d, t + dur * 0.18, 0.05, 3000, 3, 0.4);            // mag out
-    noiseBurst(d, t + dur * 0.62, 0.06, 2500, 3, 0.5);            // mag in
-    tone(d, t + dur * 0.64, 0.03, 700, 500, 0.12, 'square');
-    if (weapon !== 'sniper') noiseBurst(d, t + dur * 0.78, 0.05, 3400, 3, 0.4);   // charge / slide
-  },
-  pump() { const d = spatial(null); if (!d) return; const t = ctx.currentTime; noiseBurst(d, t + 0.06, 0.07, 1800, 2.5, 0.45); noiseBurst(d, t + 0.3, 0.07, 2300, 2.5, 0.5); tone(d, t + 0.32, 0.04, 600, 420, 0.12, 'square'); },
-  shell() { const d = spatial(null); if (!d) return; const t = ctx.currentTime; noiseBurst(d, t, 0.04, 2800, 4, 0.35); tone(d, t, 0.03, 900, 700, 0.08, 'square'); },
-  inspect() { const d = spatial(null); if (!d) return; const t = ctx.currentTime; noiseBurst(d, t + 0.1, 0.12, 1200, 1, 0.12); noiseBurst(d, t + 1.4, 0.05, 3000, 3, 0.2); },
-  hit(head) {
-    const d = spatial(null); if (!d) return; const t = ctx.currentTime;
-    if (head) { tone(d, t, 0.12, 1900, 1700, 0.35, 'sine'); tone(d, t, 0.1, 2850, 2600, 0.18, 'sine'); }
-    else tone(d, t, 0.05, 1100, 900, 0.3, 'square');
-  },
-  kill() { const d = spatial(null); if (!d) return; const t = ctx.currentTime; tone(d, t, 0.09, 700, 700, 0.25, 'triangle'); tone(d, t + 0.08, 0.16, 1050, 1050, 0.25, 'triangle'); },
-  hurt() { const d = spatial(null); if (!d) return; tone(d, ctx.currentTime, 0.18, 220, 90, 0.35, 'sawtooth'); },
-  jump(pos) { const d = spatial(pos, 25); if (!d) return; noiseBurst(d, ctx.currentTime, 0.08, 600, 1, 0.25); },
-  djump(pos) { const d = spatial(pos, 30); if (!d) return; const t = ctx.currentTime; tone(d, t, 0.18, 300, 900, 0.18, 'sine'); noiseBurst(d, t, 0.12, 1500, 1, 0.2); },
-  land(pos, k = 1) { const d = spatial(pos, 25); if (!d) return; noiseBurst(d, ctx.currentTime, 0.1, 300, 1, 0.35 * k, 'lowpass'); },
-  step(pos) { const d = spatial(pos, 20); if (!d) return; noiseBurst(d, ctx.currentTime, 0.05, 500 + Math.random() * 300, 1.5, 0.12, 'lowpass'); },
-  wallrun(pos) { const d = spatial(pos, 25); if (!d) return; const t = ctx.currentTime; noiseBurst(d, t, 0.22, 1600, 0.7, 0.18); tone(d, t, 0.16, 420, 640, 0.08, 'triangle'); },
-  walljump(pos) { const d = spatial(pos, 30); if (!d) return; const t = ctx.currentTime; noiseBurst(d, t, 0.09, 700, 1.2, 0.3, 'lowpass'); tone(d, t, 0.2, 260, 980, 0.16, 'sine'); },
-  wallstep(pos) { const d = spatial(pos, 18); if (!d) return; noiseBurst(d, ctx.currentTime, 0.045, 900 + Math.random() * 400, 1.6, 0.1); },
-  slide(pos) { const d = spatial(pos, 25); if (!d) return; noiseBurst(d, ctx.currentTime, 0.45, 900, 0.6, 0.25); },
-  pad(pos) { const d = spatial(pos, 40); if (!d) return; const t = ctx.currentTime; tone(d, t, 0.35, 200, 1200, 0.3, 'sine'); },
-  throw(pos) { const d = spatial(pos, 20); if (!d) return; noiseBurst(d, ctx.currentTime, 0.15, 1200, 0.8, 0.2); },
-  bounce(pos) { const d = spatial(pos, 25); if (!d) return; tone(d, ctx.currentTime, 0.05, 900, 600, 0.15, 'square'); },
-  boom(pos) {
-    const d = spatial(pos, 120); if (!d) return; const t = ctx.currentTime;
-    noiseBurst(d, t, 0.9, 300, 0.5, 1.2, 'lowpass'); tone(d, t, 0.7, 90, 25, 1.0, 'sine'); noiseBurst(d, t, 0.3, 2500, 0.5, 0.4);
-  },
-  door(pos, closing) {   // heavy hydraulic door: hiss + rumble + clunk
-    const d = spatial(pos, 45); if (!d) return; const t = ctx.currentTime;
-    noiseBurst(d, t, 0.35, 1800, 0.8, 0.25, 'highpass'); tone(d, t + 0.05, 0.6, closing ? 70 : 90, closing ? 55 : 120, 0.35, 'sawtooth');
-    if (closing) { noiseBurst(d, t + 0.6, 0.12, 400, 1, 0.6, 'lowpass'); tone(d, t + 0.6, 0.1, 120, 60, 0.4, 'square'); }
-  },
-  shatter(pos) { const d = spatial(pos, 50); if (!d) return; const t = ctx.currentTime; for (let i = 0; i < 6; i++) noiseBurst(d, t + i * 0.035, 0.12, 4500 + i * 600, 4, 0.35 - i * 0.04, 'highpass'); },
-  crumble(pos) { const d = spatial(pos, 70); if (!d) return; const t = ctx.currentTime; noiseBurst(d, t, 0.6, 500, 0.7, 0.9, 'lowpass'); noiseBurst(d, t + 0.1, 0.4, 1600, 1, 0.35); tone(d, t, 0.25, 140, 50, 0.5, 'square'); },
-  blink(pos) { const d = spatial(pos, 40); if (!d) return; const t = ctx.currentTime; tone(d, t, 0.25, 1600, 200, 0.25, 'sine'); tone(d, t, 0.2, 400, 2400, 0.15, 'triangle'); },
-  streak() { const d = spatial(null); if (!d) return; const t = ctx.currentTime; [523, 659, 784, 1046].forEach((f, i) => tone(d, t + i * 0.07, 0.2, f, f, 0.18, 'triangle')); },
-  swing(pos) { const d = spatial(pos, 20); if (!d) return; noiseBurst(d, ctx.currentTime, 0.16, 2600, 0.7, 0.35, 'highpass'); },
-  stab(pos) { const d = spatial(pos, 25); if (!d) return; const t = ctx.currentTime; noiseBurst(d, t, 0.12, 700, 1.2, 0.6, 'lowpass'); tone(d, t, 0.1, 180, 70, 0.4, 'triangle'); },
-  bolt() { const d = spatial(null); if (!d) return; const t = ctx.currentTime; noiseBurst(d, t + 0.08, 0.05, 2600, 3, 0.35); noiseBurst(d, t + 0.25, 0.06, 2000, 3, 0.4); tone(d, t + 0.3, 0.04, 900, 700, 0.12, 'square'); },
-  beep(pos, k = 1) { const d = spatial(pos, 45); if (!d) return; tone(d, ctx.currentTime, 0.07, 1900 + (1 - k) * 600, 1900 + (1 - k) * 600, 0.28, 'square'); },
-  planted() { const d = spatial(null); if (!d) return; const t = ctx.currentTime; [880, 660, 990].forEach((f, i) => tone(d, t + i * 0.12, 0.14, f, f, 0.22, 'square')); },
-  defused() { const d = spatial(null); if (!d) return; const t = ctx.currentTime; [660, 880, 1320].forEach((f, i) => tone(d, t + i * 0.1, 0.16, f, f, 0.22, 'triangle')); },
-  plantStart(pos) { const d = spatial(pos || null, 30); if (!d) return; noiseBurst(d, ctx.currentTime, 0.12, 2400, 2, 0.25); },
-  plantTick() { const d = spatial(null); if (!d) return; tone(d, ctx.currentTime, 0.04, 1500, 1500, 0.12, 'square'); },
-  bigBoom(pos) {
-    const d = spatial(pos, 160); if (!d) return; const t = ctx.currentTime;
-    noiseBurst(d, t, 1.6, 300, 0.5, 1.6, 'lowpass'); noiseBurst(d, t, 0.5, 1200, 0.6, 0.8); tone(d, t, 1.2, 70, 20, 1.2, 'triangle');
-  },
-  tick() { const d = spatial(null); if (!d) return; tone(d, ctx.currentTime, 0.06, 880, 880, 0.2, 'sine'); },
-  go() { const d = spatial(null); if (!d) return; tone(d, ctx.currentTime, 0.3, 1320, 1320, 0.25, 'sine'); },
+// ---------------------------------------------------------------- ambience: a looping bed plus occasional one-shots
+const BEDS = {
+  town: { bed: { lo: 160, hi: 620, g: 0.5, hiss: 0.012 }, shots: ['amb_bird'], every: [2.5, 8], gain: 0.16 },
+  desert: { bed: { lo: 130, hi: 800, g: 0.8, hiss: 0.02 }, shots: ['amb_creak'], every: [12, 26], gain: 0.08 },
+  hall: { bed: { lo: 90, hi: 220, g: 0.5, hum: 0.05 }, shots: ['amb_clank'], every: [10, 24], gain: 0.1 },
+  coast: { bed: { lo: 180, hi: 560, g: 0.32, hiss: 0.008, sea: 0.5 }, shots: ['amb_gull'], every: [7, 18], gain: 0.11 },
+  pines: { bed: { lo: 120, hi: 460, g: 0.6, hiss: 0.01 }, shots: ['amb_cricket', 'amb_cricket', 'amb_cricket', 'amb_owl'], every: [1.4, 5], gain: 0.13 },
 };
+let ambWant = null, amb = null;
+export function setAmbience(kind) { ambWant = kind; if (ctx) startAmbience(kind); }
+function startAmbience(kind) {
+  if (amb && amb.kind === kind) return;
+  if (amb) { const a = amb; clearTimeout(a.timer); a.g.gain.setTargetAtTime(0, ctx.currentTime, 0.4); setTimeout(() => { try { a.src.stop(); a.g.disconnect(); } catch { } }, 1800); amb = null; }
+  const B = BEDS[kind]; if (!B) return;
+  const w = windBed(10, B.bed), b = new AudioBuffer({ length: w.ch[0].length, numberOfChannels: 2, sampleRate: w.sr }); w.ch.forEach((d, i) => b.copyToChannel(d, i));
+  const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = b; src.loop = true; g.gain.value = 0; g.connect(ambBus); src.connect(g); src.start(); g.gain.setTargetAtTime(0.5, ctx.currentTime, 0.8);
+  amb = { kind, src, g, timer: 0 };
+  const next = () => { amb.timer = setTimeout(() => {
+    if (!amb || amb.kind !== kind) return;
+    if (ctx.state === 'running' && !document.hidden) { const a = Math.random() * 6.283, d = 14 + Math.random() * 16; play(B.shots[Math.floor(Math.random() * B.shots.length)], [L.x + Math.cos(a) * d, L.y + 5, L.z + Math.sin(a) * d], { max: 60, gain: B.gain * 5, vary: 0.08, wet: wetGun, bus: ambBus }); }
+    next();
+  }, (B.every[0] + Math.random() * (B.every[1] - B.every[0])) * 1000); };
+  next();
+}
+
+// ---------------------------------------------------------------- the game's sounds
+const LOUD = { rifle: 0.62, burst: 0.62, brute: 0.72, lmg: 0.62, smg: 0.5, mpistol: 0.46, pistol: 0.56, hcannon: 0.82, dmr: 0.78, sniper: 0.95, shotgun: 0.9, autosg: 0.76 };
+const HEAVY = new Set(['sniper', 'dmr', 'hcannon', 'brute', 'shotgun', 'autosg']);
+export const sfx = {
+  // low = how empty the magazine is (0..1): the last rounds click higher and higher
+  shot(weapon, pos, suppressed = false, low = 0) {
+    if (suppressed) play(HEAVY.has(weapon) ? 'supHeavy' : 'sup', pos, { max: 35, gain: 0.55, wet: wetSoft });
+    else play(GUN(weapon), pos, { max: 90, gain: LOUD[weapon] || 0.6, vary: 0.022, wet: wetGun });
+    if (low > 0) play('dry', null, { gain: 0.25 + low * 0.35, rate: 1 + low * 0.5, vary: 0 });
+  },
+  dry() { play('dry', null, { gain: 0.7 }); },
+  reload(pos, weapon = 'rifle', dur = 1.5) {
+    if (weapon === 'shotgun') { play('rack', pos, { max: 20, gain: 0.5, rate: 0.85 }); return; }
+    const r = weapon === 'lmg' || weapon === 'sniper' ? 0.82 : SMALL.has(weapon) ? 1.18 : 1, o = { max: 20, wet: wetSoft };
+    play('magOut', pos, { ...o, gain: 0.6, rate: r, at: dur * 0.16 });
+    play('magIn', pos, { ...o, gain: 0.75, rate: r, at: dur * 0.58 });
+    if (weapon !== 'sniper') play('rack', pos, { ...o, gain: 0.65, rate: r, at: dur * 0.78 });
+  },
+  pump() { play('pumpBack', null, { gain: 0.7, at: 0.05 }); play('pumpFwd', null, { gain: 0.75, at: 0.27 }); },
+  shell() { play('shell', null, { gain: 0.7 }); },
+  bolt() { play('rack', null, { gain: 0.6, rate: 0.9, at: 0.08 }); play('pumpFwd', null, { gain: 0.5, rate: 1.25, at: 0.24 }); },
+  inspect() { play('rustle', null, { gain: 0.6, at: 0.08 }); play('rack', null, { gain: 0.3, rate: 1.1, at: 1.35 }); },
+  draw(weapon) { play('draw', null, { gain: 0.6, rate: weapon === 'knife' ? 1.35 : HEAVY.has(weapon) || weapon === 'lmg' ? 0.85 : 1 }); },
+  aim() { play('aim', null, { gain: 0.6 }); },
+  hit(head) { if (head) once('head', 30, { gain: 0.55, vary: 0.01 }); else once('hit', 24, { gain: 0.75, vary: 0.02 }); },
+  kill() { play('kill', null, { gain: 0.75, vary: 0 }); },
+  hurt() { once('hurt', 40, { gain: 0.6 }); },
+  heart() { play('heart', null, { gain: 0.55, vary: 0 }); },
+  whiz(pos) { play('whiz', pos, { max: 14, gain: 0.7, vary: 0.12 }); },
+  jump(pos) { play('jump', pos, { max: 25, gain: 0.4 }); },
+  djump(pos) { play('djump', pos, { max: 30, gain: 0.5 }); },
+  land(pos, k = 1, s) { if (k < 0.3) { sfx.step(pos, s); return; } play('land_' + surf(s), pos, { max: 25, gain: Math.min(0.75, 0.5 * k), wet: wetSoft }); },
+  step(pos, s) { play('step_' + surf(s), pos, { max: 20, gain: pos ? 0.42 : 0.2, vary: 0.07, wet: wetSoft }); },
+  wallrun(pos) { play('wallrun', pos, { max: 25, gain: 0.5 }); },
+  walljump(pos) { play('walljump', pos, { max: 30, gain: 0.5 }); },
+  wallstep(pos) { play('wallstep', pos, { max: 18, gain: pos ? 0.5 : 0.25, vary: 0.08, wet: wetSoft }); },
+  slide(pos) { play('slide', pos, { max: 25, gain: 0.5 }); },
+  pad(pos) { play('pad', pos, { max: 40, gain: 0.5 }); },
+  throw(pos) { play('throw', pos, { max: 20, gain: 0.55 }); },
+  bounce(pos) { play('bounce', pos, { max: 25, gain: 0.6, vary: 0.08, wet: wetSoft }); },
+  boom(pos) { play('boom', pos, { max: 120, gain: 1.15, wet: wetGun }); },
+  bigBoom(pos) { play('bigBoom', pos, { max: 160, gain: 1.4, wet: wetGun, vary: 0 }); },
+  door(pos, closing) { play('door', pos, { max: 45, gain: 0.8, rate: closing ? 0.95 : 1.08, wet: wetGun }); },
+  shatter(pos) { play('shatter', pos, { max: 50, gain: 0.75, wet: wetSoft }); },
+  crumble(pos) { play('crumble', pos, { max: 70, gain: 0.85, wet: wetSoft }); },
+  blink(pos) { play('blink', pos, { max: 40, gain: 0.6, wet: wetSoft }); },
+  swing(pos) { play('swing', pos, { max: 20, gain: 0.6, vary: 0.06 }); },
+  stab(pos) { play('stab', pos, { max: 25, gain: 0.8 }); },
+  beep(pos, k = 1) { play('beep', pos, { max: 45, gain: 0.7, rate: 1 + (1 - k) * 0.32, vary: 0 }); },
+  plantStart(pos) { play('arm', pos || null, { max: 30, gain: 0.7 }); },
+  plantTick() { play('key', null, { gain: 0.7, vary: 0.04 }); },
+  planted() { play('planted', null, { gain: 0.7, vary: 0 }); },
+  defused() { play('defused', null, { gain: 0.8, vary: 0 }); },
+  tick() { play('tick', null, { gain: 0.6, vary: 0 }); },
+  go() { play('go', null, { gain: 0.7, vary: 0 }); },
+  streak() { play('streak', null, { gain: 0.65, vary: 0 }); },
+  levelUp() { play('level', null, { gain: 0.7, vary: 0 }); },
+  medal() { play('medal', null, { gain: 0.65, vary: 0 }); },
+  pickup() { play('pickup', null, { gain: 0.65, vary: 0 }); },
+  alert() { play('alert', null, { gain: 0.7, vary: 0 }); },
+  win() { play('win', null, { gain: 0.8, vary: 0 }); },
+  lose() { play('lose', null, { gain: 0.75, vary: 0 }); },
+};
+const SMALL = new Set(['pistol', 'mpistol', 'smg', 'hcannon']);
+function GUN(w) { return SOUNDS['gun_' + w] ? 'gun_' + w : 'gun_rifle'; }

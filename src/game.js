@@ -20,7 +20,8 @@ import { Avatar } from './avatar.js';
 import { ViewModel } from './viewmodel.js';
 import { Effects } from './effects.js';
 import { Hud, niceName } from './hud.js';
-import { sfx, setListener } from './audio.js';
+import { sfx, setListener, setAmbience, setSpace } from './audio.js';
+import { surfaceOf } from './mapkit.js';
 import { Bot, BOT_NAMES } from './bots.js';
 import { PlantMode } from './plant.js';
 import { loadoutHtml, LOADOUT_KEYS } from './panels.js';
@@ -31,6 +32,9 @@ const PENETRABLE = new Set(['plywood', 'drywall', 'bglass']);
 
 const now = () => performance.now() / 1000;
 const r2 = (v) => Math.round(v * 100) / 100;
+
+// background sound bed and how reverberant each map is
+const AMBIENCE = { maple: ['town', 1], sunstone: ['desert', 1.15], drill: ['hall', 2.3], saltworks: ['coast', 1.2], hollowpines: ['pines', 1.1] };
 
 export class Game {
   constructor(renderer, opts) {
@@ -172,6 +176,7 @@ export class Game {
     const e = this.map.env;
     applyEnv(e, { sky: this.sky, fog: this.scene.fog, hemi: this.hemi, sun: this.sun });
     this.sunOff = e.sunOff || [28, 44, 22];
+    const [bed, room] = AMBIENCE[this.map.id || this.mapId] || AMBIENCE.maple; setAmbience(bed); setSpace(room);
     if (this.effects) this.effects.setAmbient(e.ambient || null, e.cloud || '#ffffff');
     if (this._envFor !== this.map.id) {
       this._envFor = this.map.id;
@@ -259,7 +264,7 @@ export class Game {
       if (pl && pl.isLocal) this.hud.announce('YOU HAVE THE FLAG', 'Bring it back to your base');
       else this.hud.feedText(`${name} took ${TEAMS[t].name}'s flag`, TEAMS[t].color);
       if (mine && !(pl && pl.isLocal)) this.hud.notice('Your flag was taken');
-      sfx.pad(null);
+      if (mine) sfx.alert(); else sfx.pickup();
     } else if (ev === 'drop') this.hud.feedText(`${TEAMS[t].name} flag dropped`, TEAMS[t].color);
     else if (ev === 'return') { this.hud.feedText(`${TEAMS[t].name} flag returned${name ? ' by ' + name : ''}`, TEAMS[t].color); }
     else if (ev === 'capture') {
@@ -267,7 +272,7 @@ export class Game {
       if (pl) pl.mObj = (pl.mObj || 0) + 1;
       if (pl && pl.isLocal) this.onLocalObjective('capture');
       this.hud.announce(`${TEAMS[capTeam].name} SCORES!`, `${name} captured the flag`);
-      sfx.streak();
+      if (this.local.team === capTeam) sfx.streak(); else sfx.alert();
     }
     f.lastEv = ev;
   }
@@ -644,7 +649,9 @@ export class Game {
     p.protectUntil = 0; p.firedSinceSpawn = true;
 
     if (n === 1 && !W.suppressed) this.effects.tracer(from, first.point);
-    sfx.shot(p.weapon, p.isLocal ? null : this.posOf(p), W.suppressed);
+    const left = p.mag[p.weapon], few = Math.ceil(W.mag * 0.25);
+    sfx.shot(p.weapon, p.isLocal ? null : this.posOf(p), W.suppressed, p.isLocal && W.mag > 6 && left < few ? 1 - left / few : 0);
+    if (!p.isLocal) this._whiz(from, first.point);
     if (!p.isLocal && p.avatar) { if (!W.suppressed) this.effects.muzzleFlash(from, (W.heavy || n > 1 ? 0.8 : 0.5) * (W.flashMul ?? 1)); p.avatar.shoot(); }
     for (const [t, h] of hits) {
       if (!t.isLocal) this.effects.blood(h.point, t.color);
@@ -654,6 +661,16 @@ export class Game {
     if (this.net && (p.isLocal || p.isBot)) this.net.send('shot', { id: p.id, o: from.map(r2), e: ends[0].map(r2), es: n > 1 ? ends.slice(1).map(e => e.map(r2)) : undefined, w: p.weapon, s: W.suppressed ? 1 : undefined });
     if (p.mag[p.weapon] <= 0) this.reload(p);
     return { target: first.target, head: first.head, point: first.point };
+  }
+
+  // a bullet cracking past your head
+  _whiz(a, b) {
+    if (!this.local.alive) return;
+    const c = this.camera.position, d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] || 1;
+    const t = ((c.x - a[0]) * d[0] + (c.y - a[1]) * d[1] + (c.z - a[2]) * d[2]) / l2;
+    if (t < 0.03 || t > 0.98) return;
+    const p = [a[0] + d[0] * t, a[1] + d[1] * t, a[2] + d[2] * t];
+    if (Math.hypot(p[0] - c.x, p[1] - c.y, p[2] - c.z) < 2.4) sfx.whiz(p);
   }
 
   hitboxes(o) {
@@ -704,7 +721,7 @@ export class Game {
     p.weapon = id;
     p.nextShot = Math.max(p.nextShot, this.time + 0.22);
     p.bloom = 0; p.burstN = 0;
-    if (p.isLocal) this.vm.setWeapon(id);
+    if (p.isLocal) { this.vm.setWeapon(id); sfx.draw(id); }
   }
 
   melee(p, yaw, pitch) {
@@ -857,9 +874,9 @@ export class Game {
 
   // ---------------------------------------------------------------- progression
   _profileEvents(achs) {
-    for (const a of achs || []) { this.hud.achievement(a); sfx.streak(); }
+    for (const a of achs || []) { this.hud.achievement(a); sfx.medal(); }
     const lv = profile.level;
-    if (this._lastLevel && lv > this._lastLevel) { this.hud.levelUp(lv); sfx.go(); }
+    if (this._lastLevel && lv > this._lastLevel) { this.hud.levelUp(lv); sfx.levelUp(); }
     this._lastLevel = lv;
   }
   matchProfileEvent(kind) { return this.match.phase === 'play' ? profile.onObjective(kind) : []; }
@@ -1075,6 +1092,8 @@ export class Game {
       const lk = this.killcam.lastKill;
       if (lk && this.settings.killcam !== false && this.time - lk.t < 15) this.killcam.start(lk, true);
       const ea = this.modeCtl && this.modeCtl.endAnnounce && this.modeCtl.endAnnounce();
+      const wt = this.match.winnerTeam, won = this.teams ? wt === this.local.team : this.match.winner === this.selfId;
+      if (won) sfx.win(); else if (this.teams && !wt) sfx.go(); else sfx.lose();
       if (ea) this.hud.announce(ea[0], ea[1]);
       else if (this.teams) {
         const t = this.match.winnerTeam;
@@ -1237,7 +1256,7 @@ export class Game {
           if (h.box.tag !== 'angled' && !h.box.brk) this.effects.hole(e, h.normal, d.w === 'sniper' || W.heavy ? 1.5 : d.es ? 0.6 : 1);
         }
       });
-      sfx.shot(d.w, d.o, !!d.s);
+      sfx.shot(d.w, d.o, !!d.s); this._whiz(d.o, d.e);
     });
     net.on('nade', (d) => {
       if (this.plant && this.isHost) { const o = this.players.get(d.o); if (o && o.inv) o.inv.nades = Math.max(0, o.inv.nades - 1); }
@@ -1455,6 +1474,8 @@ export class Game {
     // --- local actions
     const canAct = L.alive && !L.afk && this.match.phase !== 'end' && !holding;
     const adsHeld = inputActive && inp.mouseR && L.alive && this.time >= L.reloadUntil && !WEAPONS[L.weapon].melee;
+    if (adsHeld && !this._adsWas) sfx.aim();
+    this._adsWas = adsHeld;
     const adsRate = WEAPONS[L.weapon].scope ? 11 : 14;
     this.view.ads += ((adsHeld ? 1 : 0) - this.view.ads) * Math.min(1, dt * adsRate);
     if (Math.abs(this.view.ads - (adsHeld ? 1 : 0)) < 0.01) this.view.ads = adsHeld ? 1 : 0;
@@ -1631,13 +1652,19 @@ export class Game {
     return [v.x, v.y, v.z];
   }
 
+  // what the player is standing on, for footstep sounds and dust
+  _surface(p) {
+    const q = p.ms.pos, h = this.world.raycast(q[0], q[1] + 0.3, q[2], 0, -1, 0, 1.2);
+    return h ? surfaceOf(h.box.mat) : 'stone';
+  }
+
   _moveEvents(p) {
     const pos = p.isLocal ? null : p.ms.pos;
     for (const e of p.ms.events) {
       if (e === 'jump') sfx.jump(pos);
       else if (e === 'djump') { sfx.djump(pos); this.effects.burst([p.ms.pos[0], p.ms.pos[1] + 0.1, p.ms.pos[2]], 12, '#ffffff', 2, 0.35, null, 2); }
       else if (e === 'land') {
-        sfx.land(pos, Math.min(1.5, (p.ms.landSpeed || 5) / 8)); if (p.isLocal) this.view.land = Math.min(0.25, (p.ms.landSpeed || 0) * 0.018);
+        sfx.land(pos, Math.min(1.5, (p.ms.landSpeed || 5) / 8), this._surface(p)); if (p.isLocal) this.view.land = Math.min(0.25, (p.ms.landSpeed || 0) * 0.018);
         if ((p.ms.landSpeed || 0) > 7) this.effects.dust(p.ms.pos, this.map.env.dust || '#cbbf9f', Math.min(10, Math.round((p.ms.landSpeed || 0) / 2)), 1.8);
       }
       else if (e === 'slide') { sfx.slide(pos); this.effects.dust(p.ms.pos, this.map.env.dust || '#cbbf9f', 5, 2.2, 0.3); }
@@ -1650,7 +1677,7 @@ export class Game {
     if (p.ms.sliding && sp > 6 && Math.random() < 0.18) this.effects.dust(p.ms.pos, this.map.env.dust || '#cbbf9f', 1, 0.8, 0.22);
     if (p.ms.onGround && !p.ms.sliding && sp > 2) {
       p.stepAcc = (p.stepAcc || 0) + sp * SIM_DT;
-      if (p.stepAcc > 2.4) { p.stepAcc = 0; sfx.step(pos); }
+      if (p.stepAcc > 2.4) { p.stepAcc = 0; sfx.step(pos, this._surface(p)); }
     } else if (p.ms.wallRun) {
       p.stepAcc = (p.stepAcc || 0) + sp * SIM_DT;
       if (p.stepAcc > 2.0) { p.stepAcc = 0; sfx.wallstep(pos); }
@@ -1757,7 +1784,9 @@ export class Game {
       blink: blinkActive ? 'active' : L.blinkCd > 0 ? 'cooldown' : 'ready', blinkPct: L.blinkCd / BLINK.cooldown, blinkCd: L.blinkCd,
       knifeReady: this.time >= L.nextMelee, knifeSub: this.ctl('meleeDamage', L) ? 'Claws · 2 hits turn' : 'One-hit melee', noNades: !!this.ctl('noNades', L),
     });
-    h.setLowHealth(L.alive && L.hp < 20);
+    const low = L.alive && L.hp < 20;
+    h.setLowHealth(low);
+    if (low && this.time - (this._heartT || 0) > 1.1) { this._heartT = this.time; sfx.heart(); }
     h.setStreak(L.streak);
     // contextual prompt
     let prompt = '', swb = null;
@@ -1864,6 +1893,7 @@ export class Game {
     if (this.modeCtl && this.modeCtl.dispose) this.modeCtl.dispose();
     this.hud.objective(null); this.hud.waypoints([]);
     if (this.minimap) this.minimap.toggle(false);
+    setAmbience(null);
     if (this.net) this.net.leave();
     this.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); });
   }

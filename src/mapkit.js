@@ -66,6 +66,14 @@ const TEX_COL = {
 export function debrisColor(mat) { return TEX_COL[mat] || (MAT_DEFS[mat] && MAT_DEFS[mat].color) || '#9a9a9a'; }
 const SOFT = new Set(['grass', 'sand', 'hedge', 'soil', 'veg', 'farGrass', 'sandbox', 'flowers', 'cloth', 'canvasRed', 'canvasBlue']);
 export function isSoft(mat) { return SOFT.has(mat); }
+// what each surface sounds like underfoot (anything not listed is stone)
+const SURF = {};
+for (const [k, list] of Object.entries({
+  grass: 'grass duskGrass farGrass moss hedge soil veg flowers', sand: 'sand dirt gravel sandbox mudflat saltcrust sandbag',
+  wood: 'wood crate plywood pallet tarwood darkwood fence trunk picket shutterA shutterB',
+  metal: 'metal steel corrugated roofsheet truss contA contB barrel rust rustred tankWhite bdoor bpanel truckRed carBlue carYellow dark blueTrim hazard buoy pad',
+})) for (const m of list.split(' ')) SURF[m] = k;
+export function surfaceOf(mat) { return SURF[mat] || 'stone'; }
 
 // ---------- geometry accumulation with world-space UVs ----------
 // Faces are only collected here; finalize() splits them into ~1 m cells, drops the parts hidden

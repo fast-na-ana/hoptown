@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Game } from './game.js';
-import { initAudio, setVolume, setUiVolume, uiSound } from './audio.js';
+import { initAudio, setVolume, setUiVolume, setAmbVolume, uiSound, warmAudio } from './audio.js';
 import { LocalNet, RtcNet } from './net.js';
 import { COLORS, WEAPONS, PRIMARIES, SECONDARIES, DEFAULT_LOADOUT } from './config.js';
 import { ICONS, niceName } from './hud.js';
@@ -247,6 +247,10 @@ settings.uiVol = store.get('uiVol', 0.6);
 bindRange('uiVol', 'uiVol', v => v > 0 ? Math.round(v * 100) + '%' : 'Off');
 $('uiVol').addEventListener('change', () => { setUiVolume(settings.uiVol); uiSound('click'); });
 setUiVolume(settings.uiVol);
+settings.ambVol = store.get('ambVol', 0.5);
+bindRange('ambVol', 'ambVol', v => v > 0 ? Math.round(v * 100) + '%' : 'Off');
+$('ambVol').addEventListener('input', () => setAmbVolume(settings.ambVol)); setAmbVolume(settings.ambVol);
+setTimeout(warmAudio, 1200);
 bindRange('resScale', 'resScale', v => Math.round(v * 100) + '%');
 $('resScale').addEventListener('change', () => { settings._dyn = 1; applyQuality(); });
 const shSeg = $('shadow-seg'), paintSh = () => shSeg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === (settings.shadows || 'auto')));
