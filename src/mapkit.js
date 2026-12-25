@@ -1,8 +1,11 @@
 // Shared map-building kit: box geometry with world-space UVs, point-symmetric placement,
 // walls with openings, props, nav graph builder, AFK box and final mesh assembly.
 import * as THREE from 'three';
-import { makeTextures, makeDesertTextures } from './textures.js';
+import { getTexture, macroNoise } from './textures.js';
 import { mergeByMaterial } from './merge.js';
+import { worldMat, U, BUILD } from './gfx.js';
+import { canopy, frond, hill, tufts, mulberry, mergeSimple, clump, paint } from './foliage.js';
+import { OccGrid, lightPoint } from './bake.js';
 
 // Depth layer per material: coplanar faces of different materials never z-fight.
 const RANK = {
@@ -16,39 +19,40 @@ const RANK = {
   stone: 4, darkwood: 3, tomb: 4, gravel: 1, dirt: 1, chain: 7, duskGrass: 0, moss: 5, rustred: 4, tankWhite: 4, lampWarm: 6, paintWhite: 6,
 };
 
+const GROUND = new Set(['grass', 'duskGrass', 'sand', 'asphalt', 'tile', 'slab', 'farGrass', 'gravel', 'dirt', 'mudflat', 'saltcrust', 'sandbox', 'soil', 'concrete']);
 const MAT_DEFS = {
-  grass: { tex: 'grass', uv: 4 }, asphalt: { tex: 'asphalt', uv: 4 }, concrete: { tex: 'concrete', uv: 2 },
-  sidingA: { tex: 'sidingA', uv: 2.4 }, sidingB: { tex: 'sidingB', uv: 2.4 }, brick: { tex: 'brick', uv: 2 },
-  wood: { tex: 'wood', uv: 2.5 }, fence: { tex: 'fence', uv: 2 }, roof: { tex: 'roof', uv: 3 },
-  interior: { tex: 'interior', uv: 2 }, hedge: { tex: 'hedge', uv: 1.5 }, metal: { tex: 'metal', uv: 2 },
-  crate: { tex: 'wood', uv: 1.2 }, picket: { color: '#f6f3ec' },
-  trim: { color: '#f4f1ea' }, white: { color: '#ffffff' }, dark: { color: '#2a2d33' },
-  truckRed: { color: '#d9483b' }, carBlue: { color: '#3d7be0' }, carYellow: { color: '#f2c230' },
+  grass: { tex: 'grass', uv: 4, macro: 0.18 }, asphalt: { tex: 'asphalt', uv: 4, macro: 0.1 }, concrete: { tex: 'concrete', uv: 2, color: '#d9d5cc', macro: 0.08 },
+  sidingA: { tex: 'sidingA', uv: 2.4, macro: 0.05 }, sidingB: { tex: 'sidingB', uv: 2.4, macro: 0.05 }, brick: { tex: 'brick', uv: 2, macro: 0.07 },
+  wood: { tex: 'wood', uv: 2.5, macro: 0.05 }, fence: { tex: 'fence', uv: 2, macro: 0.04 }, roof: { tex: 'roof', uv: 3, macro: 0.08 },
+  interior: { tex: 'interior', uv: 3, macro: 0.04 }, hedge: { tex: 'hedge', uv: 1.5, macro: 0.12 }, metal: { tex: 'panel', uv: 2, color: '#dfe5ec', macro: 0.04 },
+  crate: { tex: 'crate', uv: 1.2, fit: true }, picket: { color: '#f3efe6' },
+  trim: { color: '#efeae0' }, white: { color: '#f4f4f2' }, dark: { color: '#2c3036' },
+  truckRed: { color: '#c9402f' }, carBlue: { color: '#2f69c9' }, carYellow: { color: '#e9b626' },
   glass: { color: '#9fd6ff', emissive: '#1d3d55' }, afkglass: { color: '#dff4ff' },
-  pad: { color: '#3ff2ff', emissive: '#18c8e0' }, trunk: { color: '#7a5233' },
-  lamp: { color: '#fff4c2', emissive: '#ffe28a' }, orange: { color: '#ff8a3d' }, flowers: { color: '#ff6f9a' },
-  water: { color: '#3d8fb8', emissive: '#0d3550' }, blueTrim: { color: '#2f7fc4' },
-  shutterA: { color: '#2f5f8f' }, shutterB: { color: '#9a4436' }, soil: { color: '#5a3f2a' }, veg: { color: '#5cae3e' },
-  cream: { color: '#efe4c8' }, sandbox: { color: '#e3cf9a' },
-  slab: { tex: 'concrete', uv: 5, color: '#c4c2bc' }, shellconc: { tex: 'concrete', uv: 2.5, color: '#a9a8a2' }, corrugated: { tex: 'metal', uv: 3, color: '#8b95a1' },
-  roofsheet: { color: '#4e545c' }, truss: { color: '#3a3f47' }, skylight: { color: '#eaf4ff', emissive: '#cfe3ff' },
-  plywood: { color: '#dcc193' }, drywall: { color: '#e7e4dc' }, sandbag: { color: '#b8a477' }, pallet: { tex: 'wood', uv: 0.9, color: '#d0ac74' },
-  contA: { tex: 'metal', uv: 1.2, color: '#c9563e' }, contB: { tex: 'metal', uv: 1.2, color: '#2f7193' }, hazard: { color: '#ffd60a' }, paintA: { color: '#ff7a3d' }, paintB: { color: '#3ec1ff' },
-  targetRed: { color: '#d8332b' }, barrel: { color: '#3d6e4a' }, steel: { color: '#a9b2bd' }, farGrass: { tex: 'grass', uv: 8 }, farHouse: { color: '#d9d2c4' },
-  farRoof: { color: '#6d5a50' }, cloth: { color: '#e8eef5' }, rope: { color: '#cdb79a' }, stripeA: { color: '#ff7a3d' }, stripeB: { color: '#3ec1ff' },
+  pad: { color: '#3ff2ff', emissive: '#18c8e0', eI: 1.1 }, trunk: { tex: 'woodN', uv: 1.6, color: '#8a6243' },
+  lamp: { color: '#fff4c2', emissive: '#ffe28a', eI: 1.2 }, orange: { color: '#f07f33' }, flowers: { color: '#f2708f' },
+  water: { color: '#2f86ac' }, blueTrim: { color: '#2a6fae' },
+  shutterA: { tex: 'fence', uv: 0.8, color: '#3f73a6' }, shutterB: { tex: 'fence', uv: 0.8, color: '#a85644' }, soil: { tex: 'dirt', uv: 2, color: '#9a7a5c' }, veg: { tex: 'hedge', uv: 1, color: '#c8ffb0' },
+  cream: { color: '#ebdfc2' }, sandbox: { tex: 'sand', uv: 2 },
+  slab: { tex: 'concrete', uv: 5, color: '#d6d2ca', macro: 0.1 }, shellconc: { tex: 'concrete', uv: 2.5, color: '#bcb9b2', macro: 0.08 }, corrugated: { tex: 'ridge', uv: 3, color: '#b3bcc6' },
+  roofsheet: { tex: 'ridge', uv: 3, color: '#6c747e' }, truss: { color: '#3f4550' }, skylight: { color: '#eaf4ff', emissive: '#cfe3ff', eI: 0.9 },
+  plywood: { tex: 'plywood', uv: 2.4 }, drywall: { tex: 'interior', uv: 3, color: '#f2efe8' }, sandbag: { tex: 'burlap', uv: 1.1, color: '#fff4dd' }, pallet: { tex: 'woodN', uv: 0.9, color: '#d6af76' },
+  contA: { tex: 'ridge', uv: 2.4, color: '#d9634a' }, contB: { tex: 'ridge', uv: 2.4, color: '#3f86a8' }, hazard: { color: '#f5cd0f' }, paintA: { color: '#f0733a' }, paintB: { color: '#37b0ea' },
+  targetRed: { color: '#cc3027' }, barrel: { tex: 'ridge', uv: 0.8, color: '#5a9168' }, steel: { tex: 'panel', uv: 1.5, color: '#c4ccd6' }, farGrass: { tex: 'grass', uv: 9, macro: 0.2 }, farHouse: { color: '#d9d2c4' },
+  farRoof: { color: '#7a665a' }, cloth: { tex: 'burlap', uv: 1.5, color: '#ffffff' }, rope: { color: '#cdb79a' }, stripeA: { color: '#ff7a3d' }, stripeB: { color: '#3ec1ff' },
   // salt works
-  saltcrust: { tex: 'concrete', uv: 4, color: '#efece4' }, mudflat: { dtex: 'sand', uv: 4, color: '#a39c88' }, whitewash: { dtex: 'plaster', uv: 3, color: '#fbf8f2' },
-  tarwood: { tex: 'wood', uv: 2.5, color: '#7d7872' }, rust: { tex: 'metal', uv: 2, color: '#b06a44' }, buoy: { color: '#ff6a2b' }, net: { color: '#4a6b5d' },
-  bdoor: { color: '#5d6873' }, bpanel: { color: '#b9bec4' }, bglass: { color: '#dff4ff' },
+  saltcrust: { tex: 'salt', uv: 4.5, macro: 0.08 }, mudflat: { tex: 'mud', uv: 4.5, macro: 0.12 }, whitewash: { tex: 'plasterW', uv: 3.4, macro: 0.06 },
+  tarwood: { tex: 'woodN', uv: 2.5, color: '#9b948a' }, rust: { tex: 'rust', uv: 2, color: '#f2dccb' }, buoy: { color: '#ff6a2b' }, net: { color: '#4a6b5d' },
+  bdoor: { tex: 'panel', uv: 1.6, color: '#76828e' }, bpanel: { tex: 'panel', uv: 2, color: '#cdd2d8' }, bglass: { color: '#dff4ff' },
   // hollow pines
-  stone: { tex: 'concrete', uv: 1.6, color: '#8f8b83' }, darkwood: { tex: 'wood', uv: 2, color: '#6e5038' }, tomb: { tex: 'concrete', uv: 1, color: '#a8a49a' },
-  gravel: { tex: 'concrete', uv: 3, color: '#8d877b' }, dirt: { tex: 'grass', uv: 4, color: '#8a6a48' }, chain: { color: '#aab3bb', opacity: 0.38 },
-  duskGrass: { tex: 'grass', uv: 4, color: '#9fae8a' }, moss: { color: '#4f6b3c' }, rustred: { tex: 'metal', uv: 2, color: '#a4482f' }, tankWhite: { color: '#d9dcd6' },
-  lampWarm: { color: '#ffd9a0', emissive: '#ffb45a' }, paintWhite: { color: '#f1efe8' },
+  stone: { tex: 'stone', uv: 2.2, macro: 0.08 }, darkwood: { tex: 'woodN', uv: 2, color: '#967054' }, tomb: { tex: 'tomb', uv: 1.4 },
+  gravel: { tex: 'gravel', uv: 2.4, macro: 0.14 }, dirt: { tex: 'dirt', uv: 4, macro: 0.16 }, chain: { color: '#aab3bb', opacity: 0.38 },
+  duskGrass: { tex: 'grass', uv: 4, color: '#8f9676', macro: 0.22 }, moss: { tex: 'grass', uv: 2.2, color: '#7f9a62', macro: 0.2 }, rustred: { tex: 'rust', uv: 2, color: '#e2846a' }, tankWhite: { tex: 'panel', uv: 2, color: '#e6e9e4' },
+  lampWarm: { color: '#ffd9a0', emissive: '#ffb45a', eI: 1.4 }, paintWhite: { color: '#f1efe8' },
   // desert
-  sand: { dtex: 'sand', uv: 5 }, sandstone: { dtex: 'sandstone', uv: 3 }, sandstoneDark: { dtex: 'sandstoneDark', uv: 3 },
-  plaster: { dtex: 'plaster', uv: 3 }, ochre: { dtex: 'ochre', uv: 3 }, terracotta: { dtex: 'terracotta', uv: 3 },
-  tile: { dtex: 'tile', uv: 3 }, canvasRed: { dtex: 'canvasRed', uv: 2 }, canvasBlue: { dtex: 'canvasBlue', uv: 2 },
+  sand: { tex: 'sand', uv: 5, macro: 0.14 }, sandstone: { tex: 'sandstone', uv: 3, macro: 0.07 }, sandstoneDark: { tex: 'sandstoneDark', uv: 3, macro: 0.07 },
+  plaster: { tex: 'plaster', uv: 4, macro: 0.08 }, ochre: { tex: 'ochre', uv: 4, macro: 0.08 }, terracotta: { tex: 'terracotta', uv: 4, macro: 0.08 },
+  tile: { tex: 'tile', uv: 3, macro: 0.08 }, canvasRed: { tex: 'canvasRed', uv: 2 }, canvasBlue: { tex: 'canvasBlue', uv: 2 },
 };
 
 // representative colour of each surface, for impact debris
@@ -64,16 +68,17 @@ const SOFT = new Set(['grass', 'sand', 'hedge', 'soil', 'veg', 'farGrass', 'sand
 export function isSoft(mat) { return SOFT.has(mat); }
 
 // ---------- geometry accumulation with world-space UVs ----------
+// Faces are only collected here; finalize() splits them into ~1 m cells, drops the parts hidden
+// inside other geometry and bakes lighting into every vertex (see bake.js).
 class GeoBucket {
-  constructor() { this.pos = []; this.nor = []; this.uv = []; this.idx = []; }
+  constructor(def) { this.faces = []; this.boxes = []; this.oboxes = []; this.fit = !!(def && def.fit); this.uv = (def && def.uv) || 1; }
   addBox(min, max, uvScale) {
     const [x0, y0, z0] = min, [x1, y1, z1] = max;
     const s = 1 / uvScale;
-    const face = (verts, n, uvs) => {
-      const base = this.pos.length / 3;
-      for (let i = 0; i < 4; i++) { this.pos.push(...verts[i]); this.nor.push(...n); this.uv.push(uvs[i][0] * s, uvs[i][1] * s); }
-      this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
-    };
+    this.boxes.push([min, max]);
+    // 'fit' materials (crates) show the whole pattern on every face instead of world-space tiling
+    const fitUV = (p) => { const w = Math.hypot(p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]), h = Math.hypot(p[3][0] - p[0][0], p[3][1] - p[0][1], p[3][2] - p[0][2]); const a = Math.max(1, Math.round(w / this.uv)), b = Math.max(1, Math.round(h / this.uv)); return [[0, 0], [a, 0], [a, b], [0, b]]; };
+    const face = (p, n, uvs) => this.faces.push({ p, n, uv: this.fit ? fitUV(p) : uvs.map(u => [u[0] * s, u[1] * s]), o: false });
     face([[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], [1, 0, 0], [[-z1, y0], [-z0, y0], [-z0, y1], [-z1, y1]]);
     face([[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], [-1, 0, 0], [[z0, y0], [z1, y0], [z1, y1], [z0, y1]]);
     face([[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], [0, 1, 0], [[x0, -z1], [x1, -z1], [x1, -z0], [x0, -z0]]);
@@ -84,14 +89,11 @@ class GeoBucket {
   // box rotated about Y by `yaw` (world = c + R·local), UVs in the box's own frame
   addOBox(c, h, yaw, uvScale) {
     const s = 1 / uvScale, cs = Math.cos(yaw), sn = Math.sin(yaw);
+    this.oboxes.push([c, h, yaw]);
     const W = (lx, ly, lz) => [c[0] + lx * cs - lz * sn, c[1] + ly, c[2] + lx * sn + lz * cs];
     const N = (lx, lz) => [lx * cs - lz * sn, 0, lx * sn + lz * cs];
     const [hx, hy, hz] = h;
-    const face = (corners, n) => {
-      const base = this.pos.length / 3;
-      for (const [lx, ly, lz, u, v] of corners) { this.pos.push(...W(lx, ly, lz)); this.nor.push(...n); this.uv.push(u * s, v * s); }
-      this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
-    };
+    const face = (corners, n) => this.faces.push({ p: corners.map(([lx, ly, lz]) => W(lx, ly, lz)), n, uv: corners.map(([, , , u, v]) => [u * s, v * s]), o: true });
     face([[hx, -hy, hz, -hz, -hy], [hx, -hy, -hz, hz, -hy], [hx, hy, -hz, hz, hy], [hx, hy, hz, -hz, hy]], N(1, 0));
     face([[-hx, -hy, -hz, -hz, -hy], [-hx, -hy, hz, hz, -hy], [-hx, hy, hz, hz, hy], [-hx, hy, -hz, -hz, hy]], N(-1, 0));
     face([[-hx, hy, hz, -hx, -hz], [hx, hy, hz, hx, -hz], [hx, hy, -hz, hx, hz], [-hx, hy, -hz, -hx, hz]], [0, 1, 0]);
@@ -99,15 +101,90 @@ class GeoBucket {
     face([[-hx, -hy, hz, -hx, -hy], [hx, -hy, hz, hx, -hy], [hx, hy, hz, hx, hy], [-hx, hy, hz, -hx, hy]], N(0, 1));
     face([[hx, -hy, -hz, -hx, -hy], [-hx, -hy, -hz, hx, -hy], [-hx, hy, -hz, hx, hy], [hx, hy, -hz, -hx, hy]], N(0, -1));
   }
-  toGeometry() {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
-    g.setIndex(this.idx);
-    g.computeBoundingSphere();
-    return g;
+}
+
+// Split, cull and light one bucket's faces -> typed arrays for a BufferGeometry
+function buildFaces(faces, env, cell) {
+  const pos = [], nor = [], uv = [], bk = [], idx = [];
+  const { hide, occAll, occBox, occSky, sun, lamps, far } = env;
+  const L = (a, b, t) => a + (b - a) * t;
+  for (const f of faces) {
+    const [p0, p1, p2, p3] = f.p;
+    const lu = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]), lv = Math.hypot(p3[0] - p0[0], p3[1] - p0[1], p3[2] - p0[2]);
+    const isFar = far(f.p);
+    const nu = isFar || lu < 0.7 ? 1 : Math.min(48, Math.ceil(lu / cell)), nv = isFar || lv < 0.7 ? 1 : Math.min(48, Math.ceil(lv / cell));
+    const at = (s, t) => [0, 1, 2].map(k => L(L(p0[k], p1[k], s), L(p3[k], p2[k], s), t));
+    const uvAt = (s, t) => [0, 1].map(k => L(L(f.uv[0][k], f.uv[1][k], s), L(f.uv[3][k], f.uv[2][k], s), t));
+    // hidden cells: every sample just outside the face is buried in other solid geometry
+    const n = f.n, live = new Uint8Array(nu * nv);
+    let any = false;
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+      let hid = !isFar;
+      if (hid) for (const [a, b] of [[0.5, 0.5], [0.04, 0.04], [0.96, 0.04], [0.04, 0.96], [0.96, 0.96]]) {
+        const q = at((i + a) / nu, (j + b) / nv);
+        if (!hide.inside(q[0] + n[0] * 0.012, q[1] + n[1] * 0.012, q[2] + n[2] * 0.012)) { hid = false; break; }
+      }
+      if (!hid) { live[j * nu + i] = 1; any = true; }
+    }
+    if (!any) continue;
+    const base = pos.length / 3, vi = new Int32Array((nu + 1) * (nv + 1)).fill(-1), lit = [];
+    const vert = (i, j) => {
+      const k = j * (nu + 1) + i;
+      if (vi[k] >= 0) return vi[k];
+      const s = i / nu, t = j / nv, P = at(s, t), T = uvAt(s, t);
+      const li = isFar ? [1, 1, 0] : lightPoint(f.o ? occBox : occAll, occSky, P, n, sun, lamps);
+      vi[k] = base + lit.length; lit.push(li);
+      pos.push(P[0], P[1], P[2]); nor.push(n[0], n[1], n[2]); uv.push(T[0], T[1]);
+      bk.push(Math.round(li[0] * 255), Math.round(li[1] * 255), Math.round(li[2] * 255), 255);
+      return vi[k];
+    };
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+      if (!live[j * nu + i]) continue;
+      const a = vert(i, j), b = vert(i + 1, j), c = vert(i + 1, j + 1), d = vert(i, j + 1);
+      const A = lit[a - base], B2 = lit[b - base], C = lit[c - base], D = lit[d - base];
+      // split along the diagonal that varies least, so gradients stay smooth
+      if (Math.abs(A[0] - C[0]) + Math.abs(A[1] - C[1]) <= Math.abs(B2[0] - D[0]) + Math.abs(B2[1] - D[1])) idx.push(a, b, c, a, c, d);
+      else idx.push(a, b, d, b, c, d);
+    }
   }
+  const nV = pos.length / 3;
+  return { pos: new Float32Array(pos), nor: new Float32Array(nor), uv: new Float32Array(uv), bake: new Uint8Array(bk), idx: nV > 65535 ? new Uint32Array(idx) : new Uint16Array(idx) };
+}
+function geometryFrom(a) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(a.pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(a.nor, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(a.uv, 2));
+  g.setAttribute('bake', new THREE.BufferAttribute(a.bake, 4, true));
+  g.setIndex(new THREE.BufferAttribute(a.idx, 1));
+  g.computeBoundingSphere();
+  return g;
+}
+const bakeCache = new Map();   // face hash -> typed arrays (the menu preview and the match build the same map)
+function hashFaces(buckets) {
+  let h = 2166136261;
+  const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
+  const add = (v) => { f32[0] = v; h = Math.imul(h ^ u32[0], 16777619); };
+  for (const [name, bk] of Object.entries(buckets)) { for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 16777619); for (const f of bk.faces) { add(f.p[0][0]); add(f.p[0][1]); add(f.p[2][2]); add(f.p[2][1]); } }
+  return h >>> 0;
+}
+
+function shadowCaster(boxes, oboxes) {
+  const n = boxes.length + oboxes.length, pos = new Float32Array(n * 24), idx = new Uint32Array(n * 36);
+  const I = [0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5];
+  let k = 0;
+  const put = (f) => { for (let v = 0; v < 8; v++) { const [x, y, z] = f(v & 1, (v >> 1) & 1, (v >> 2) & 1); pos[k * 24 + v * 3] = x; pos[k * 24 + v * 3 + 1] = y; pos[k * 24 + v * 3 + 2] = z; } for (let i = 0; i < 36; i++) idx[k * 36 + i] = k * 8 + I[i]; k++; };
+  for (const [a, b] of boxes) put((x, y, z) => [x ? b[0] : a[0], y ? b[1] : a[1], z ? b[2] : a[2]]);
+  for (const [c, h, yaw] of oboxes) { const cs = Math.cos(yaw), sn = Math.sin(yaw); put((x, y, z) => { const lx = x ? h[0] : -h[0], lz = z ? h[2] : -h[2]; return [c[0] + lx * cs - lz * sn, c[1] + (y ? h[1] : -h[1]), c[2] + lx * sn + lz * cs]; }); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1));
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e4);
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+  m.castShadow = true; m.receiveShadow = false; m.frustumCulled = false; m.userData.keep = true; m.name = 'shadow-caster'; m.matrixAutoUpdate = false;
+  g.setDrawRange(0, 0);
+  m.onBeforeShadow = () => g.setDrawRange(0, Infinity);
+  m.onAfterShadow = () => g.setDrawRange(0, 0);
+  return m;
 }
 
 // 180° rotation about the origin gives perfectly fair, point-symmetric maps.
@@ -147,9 +224,8 @@ export function rasterRect(c, hx, hz, yaw, step = 0.25) {
 }
 
 export function createKit(world) {
-  let T = null, D = null;
   const buckets = {};
-  const bucket = (m) => buckets[m] || (buckets[m] = new GeoBucket());
+  const bucket = (m) => buckets[m] || (buckets[m] = new GeoBucket(MAT_DEFS[m]));
   const canopies = [], palms = [], hills = [], domeList = [];
 
   const B = {
@@ -377,57 +453,97 @@ export function createKit(world) {
   function finalize(scene, opts = {}) {
     world.build();
     const group = new THREE.Group();
+    U.uMacro.value = macroNoise();
+    // ---- lighting environment for the bake
+    const so = opts.sunOff || [28, 44, 22], sl = Math.hypot(...so), sun = so.map(v => v / sl);
+    const openRoof = new Set(opts.openRoof || []);
+    const see = (m) => MAT_DEFS[m] && (MAT_DEFS[m].opacity != null || m === 'glass' || m === 'afkglass' || m === 'bglass');
+    const casts = (m, box) => !see(m) && !openRoof.has(m) && !(GROUND.has(m) && box[1][1] <= 0.35);
+    const flat = (list) => { const o = new Float32Array(list.length * 6); list.forEach(([a, b], i) => { for (let k = 0; k < 3; k++) { o[i * 6 + k] = a[k]; o[i * 6 + 3 + k] = b[k]; } }); return o; };
+    const solid = [], caster = [], casterOb = [], lampPos = [];
+    for (const [name, bk] of Object.entries(buckets)) {
+      for (const b of bk.boxes) {
+        if (!see(name)) solid.push(b);
+        if (casts(name, b)) caster.push(b);
+        if (name === 'lamp' || name === 'lampWarm') lampPos.push([(b[0][0] + b[1][0]) / 2, (b[0][1] + b[1][1]) / 2, (b[0][2] + b[1][2]) / 2]);
+      }
+      if (!see(name) && !openRoof.has(name)) for (const o of bk.oboxes) casterOb.push(o);
+    }
+    const angled = world.boxes.filter(b => b.tag === 'angled').map(b => [b.min, b.max]);
+    // the playable area: everything clearly outside it is scenery and skips the bake
+    let bx0 = Infinity, bx1 = -Infinity, bz0 = Infinity, bz1 = -Infinity;
+    for (const b of world.boxes) if (b.tag !== 'invisible' && b.min[1] < 25) { bx0 = Math.min(bx0, b.min[0]); bx1 = Math.max(bx1, b.max[0]); bz0 = Math.min(bz0, b.min[2]); bz1 = Math.max(bz1, b.max[2]); }
+    const mg = 4;
+    const far = (p) => p.every(q => q[0] < bx0 - mg) || p.every(q => q[0] > bx1 + mg) || p.every(q => q[2] < bz0 - mg) || p.every(q => q[2] > bz1 + mg) || p.some(q => Math.abs(q[0]) > 150 || Math.abs(q[2]) > 150);
+    let lamps = null;
+    if (opts.lampK) {
+      lamps = [];
+      for (const l of lampPos) if (!lamps.some(o => Math.hypot(o[0] - l[0], o[1] - l[1], o[2] - l[2]) < 1.3)) lamps.push([...l, opts.lampR || 9.5, 1]);
+    }
+    const key = hashFaces(buckets) + '|' + sun.map(v => v.toFixed(3)).join() + '|' + (opts.lampK || 0);
+    let cached = bakeCache.get(key);
+    if (!cached) {
+      const env = { hide: new OccGrid(flat(solid)), occAll: new OccGrid(flat([...solid, ...angled])), occBox: new OccGrid(flat(solid)), occSky: new OccGrid(flat([...caster, ...angled])), sun, lamps, far };
+      cached = {};
+      for (const [name, bk] of Object.entries(buckets)) cached[name] = buildFaces(bk.faces, env, (globalThis.__bakeCell || opts.bakeCell || 1));
+      bakeCache.set(key, cached);
+    }
     for (const [name, bk] of Object.entries(buckets)) {
       const def = MAT_DEFS[name] || { color: '#ff00ff' };
-      let map = null;
-      if (def.tex) { T = T || makeTextures(); map = T[def.tex]; }
-      if (def.dtex) { D = D || makeDesertTextures(); map = D[def.dtex]; }
-      const mat = new THREE.MeshStandardMaterial({
-        map, color: def.color || '#ffffff', roughness: name === 'glass' ? 0.2 : 0.88,
-        metalness: name === 'metal' ? 0.15 : 0, emissive: def.emissive || '#000000', emissiveIntensity: def.emissive ? 0.8 : 0,
-      });
-      if (name === 'glass') { mat.transparent = true; mat.opacity = 0.75; }
-      if (name === 'water') { mat.roughness = 0.15; }
-      if (name === 'afkglass') { mat.transparent = true; mat.opacity = 0.16; mat.roughness = 0.1; mat.depthWrite = false; }
-      if (def.opacity) { mat.transparent = true; mat.opacity = def.opacity; mat.depthWrite = false; mat.side = THREE.DoubleSide; }
+      const arr = cached[name];
+      if (!arr.idx.length) continue;
+      const map = def.tex ? getTexture(def.tex) : null;
+      const mat = worldMat({ map, color: def.color || '#ffffff', emissive: def.emissive, emissiveI: def.emissive ? (def.eI ?? 0.8) : 0,
+        opacity: name === 'glass' ? 0.75 : name === 'afkglass' ? 0.16 : def.opacity, doubleSide: !!def.opacity, noDepth: name === 'afkglass' || !!def.opacity, macro: GROUND.has(name) || name === 'farGrass' ? (def.macro ?? 0.1) : 0, water: name === 'water' });
       const rank = RANK[name] ?? 3;
       if (rank > 0) { mat.polygonOffset = true; mat.polygonOffsetFactor = -0.5 * rank; mat.polygonOffsetUnits = -2 * rank; }
-      const mesh = new THREE.Mesh(bk.toGeometry(), mat);
-      mesh.castShadow = !['grass', 'sand', 'asphalt', 'tile', 'glass', 'afkglass', 'water', 'roofsheet', 'skylight', 'corrugated', 'shellconc', 'slab'].includes(name);
-      mesh.receiveShadow = true;
+      const mesh = new THREE.Mesh(geometryFrom(arr), mat);
+      mesh.receiveShadow = !see(name);
       mesh.name = 'map-' + name;
+      mesh.matrixAutoUpdate = false;
       group.add(mesh);
     }
-    const leafMat = new THREE.MeshStandardMaterial({ color: opts.leaf || '#3f9b46', roughness: 0.9, flatShading: true });
-    for (const c of canopies) {
-      for (let i = 0; i < 3; i++) {
-        const m = new THREE.Mesh(new THREE.IcosahedronGeometry(1.6 - i * 0.25, 0), leafMat);
-        m.position.set(c[0] + (i - 1) * 0.6, c[1] + i * 0.7, c[2] + (i % 2) * 0.5);
-        m.castShadow = true; group.add(m);
-      }
-    }
-    const frondMat = new THREE.MeshStandardMaterial({ color: '#4f9a3c', roughness: 0.85, flatShading: true, side: THREE.DoubleSide });
-    const trunkMat = new THREE.MeshStandardMaterial({ color: '#7a5233', roughness: 0.9 });
+    // the whole static map casts shadows as one position-only mesh (one draw call in the shadow pass, none in the main pass)
+    group.add(shadowCaster(caster, casterOb));
+    // ---- trees, palms, hills and domes (vertex-coloured, one mesh per material)
+    const rnd = mulberry(key ? parseInt(key.split('|')[0]) || 7 : 7);
+    const add = (geos, mat, cast = true) => { if (!geos.length) return; const m = new THREE.Mesh(mergeSimple(geos), mat); for (const g of geos) g.dispose(); m.castShadow = cast; m.receiveShadow = true; m.userData.keep = true; m.matrixAutoUpdate = false; group.add(m); return m; };
+    const leafMat = worldMat({ bake: false, vcol: true, flat: true, wind: 0.07, windH: 0.13 });
+    const leaves = [];
+    for (const c of canopies) for (const g of canopy(rnd, opts.leaf || '#4a9a3f', 0.95 + rnd() * 0.25)) { g.translate(c[0], c[1] + 0.2, c[2]); leaves.push(g); }
+    add(leaves, leafMat);
+    const fronds = [], trunks = [];
     for (const { p, seed, trunk } of palms) {
-      if (trunk) { const t = new THREE.Mesh(new THREE.BoxGeometry(0.4, p[1], 0.4), trunkMat); t.position.set(p[0], p[1] / 2, p[2]); group.add(t); }
-      for (let i = 0; i < 7; i++) {
-        const g = new THREE.ConeGeometry(0.5, 3.0, 4, 1); g.translate(0, 1.5, 0); g.scale(1, 1, 0.25);
-        const m = new THREE.Mesh(g, frondMat);
-        m.position.set(p[0], p[1], p[2]);
-        m.rotation.set(0, seed + i * (Math.PI * 2 / 7), 1.15 + (i % 2) * 0.25, 'YXZ');
-        m.castShadow = true; group.add(m);
+      if (trunk) { const t = new THREE.CylinderGeometry(0.16, 0.24, p[1], 7, 4); const tp2 = t.attributes.position; for (let i = 0; i < tp2.count; i++) { const y = tp2.getY(i) / p[1] + 0.5; tp2.setX(i, tp2.getX(i) + Math.sin(y * 2 + seed) * 0.25); } t.computeVertexNormals(); paint(t, () => new THREE.Color(rnd() < 0.5 ? '#7d5a3a' : '#6d4d31')); t.translate(p[0], p[1] / 2, p[2]); trunks.push(t); }
+      for (let i = 0; i < 9; i++) {
+        const g = frond(2.6 + rnd() * 0.7, 0.42, 0.8 + rnd() * 0.5, '#5c9c3a');
+        g.rotateZ(0.35 - (i % 3) * 0.12); g.rotateY(seed + i * (Math.PI * 2 / 9) + rnd() * 0.25); g.translate(p[0], p[1], p[2]); fronds.push(g);
       }
-      const nut = new THREE.Mesh(new THREE.IcosahedronGeometry(0.45, 0), frondMat); nut.position.set(p[0], p[1], p[2]); group.add(nut);
+      for (let i = 0; i < 3; i++) { const g = new THREE.IcosahedronGeometry(0.13, 0); g.deleteAttribute('uv'); paint(g, () => new THREE.Color('#6b4a2c')); const a = i * 2.1 + seed; g.translate(p[0] + Math.cos(a) * 0.2, p[1] - 0.12, p[2] + Math.sin(a) * 0.2); trunks.push(g); }
     }
-    const hillMat = new THREE.MeshStandardMaterial({ color: opts.hill || '#7fa36a', roughness: 1, flatShading: true });
-    for (const [x, z, r, h] of hills) {
-      const m = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), hillMat);
-      m.scale.set(r, h, r * 0.8); m.position.set(x, -h * 0.15, z); group.add(m);
+    add(fronds, worldMat({ bake: false, vcol: true, flat: true, wind: 0.1, windH: 0.12, doubleSide: true }));
+    add(trunks, worldMat({ bake: false, vcol: true }));
+    const hillGeos = hills.map(([x, z, r, h], i) => { const g = hill(r, h, opts.hill || '#7fa36a', i + 1); g.translate(x, -h * 0.1, z); return g; });
+    add(hillGeos, worldMat({ bake: false, vcol: true, flat: true }), false);
+    const domeGeos = domeList.map(([x, y, z, r]) => { const g = new THREE.SphereGeometry(r, 18, 9, 0, Math.PI * 2, 0, Math.PI / 2); g.deleteAttribute('uv'); const c = new THREE.Color(opts.dome || '#e8d7b5'); paint(g, (v) => c.clone().multiplyScalar(0.78 + 0.22 * Math.min(1, v.y / r))); g.translate(x, y, z); return g; });
+    add(domeGeos, worldMat({ bake: false, vcol: true }), true);
+    // short grass tufts on open lawn (visual only; skipped wherever anything covers the lawn)
+    const lawn = [];
+    if (BUILD.foliage > 0) for (const name of ['grass', 'duskGrass']) {
+      const bk = buckets[name]; if (!bk) continue;
+      const hideG = new OccGrid(flat(solid));
+      for (const [a, b] of bk.boxes) {
+        if (far([[a[0], 0, a[2]], [b[0], 0, a[2]], [a[0], 0, b[2]], [b[0], 0, b[2]]]) || b[1] > 0.6) continue;
+        const x0 = Math.max(a[0], bx0), x1 = Math.min(b[0], bx1), z0 = Math.max(a[2], bz0), z1 = Math.min(b[2], bz1);
+        const n = Math.min(5200, Math.round(Math.max(0, x1 - x0) * Math.max(0, z1 - z0) * (opts.tuftDensity ?? 1.15) * BUILD.foliage));
+        for (let i = 0; i < n; i++) {
+          const x = x0 + rnd() * (x1 - x0), z = z0 + rnd() * (z1 - z0), y = b[1];
+          if (hideG.inside(x, y + 0.015, z) || hideG.inside(x, y + 0.3, z)) continue;
+          lawn.push([x, y, z]);
+        }
+      }
     }
-    const domeMat = new THREE.MeshStandardMaterial({ color: opts.dome || '#e8d7b5', roughness: 0.8, flatShading: true });
-    for (const [x, y, z, r] of domeList) {
-      const m = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2), domeMat); m.position.set(x, y, z); group.add(m);
-    }
+    if (lawn.length) { const m = new THREE.Mesh(tufts(lawn, rnd, opts.tuft || '#5f9a3f', opts.tuftH || 0.17), worldMat({ bake: false, vcol: true, wind: 0.05, windH: 3.2, doubleSide: true })); m.receiveShadow = true; m.userData.keep = true; m.matrixAutoUpdate = false; group.add(m); }
     const ringMat = new THREE.MeshBasicMaterial({ color: '#7ff8ff', transparent: true, opacity: 0.55, depthWrite: false });
     const padRings = [];
     for (const p of world.pads) {

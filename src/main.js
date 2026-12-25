@@ -12,6 +12,7 @@ import { MAP_LIST, MAPS, mapAllowed, defaultMapFor } from './maps/index.js';
 import { MODES, RULE_OPTIONS, defaultRules, resolveRules, fmtTime, fmtLimit, timeOptions } from './modes.js';
 import { stepMovement, makeMoveState, emptyInput } from './movement.js';
 import { profile } from './profile.js';
+import { gfxProfile, pixelRatio, gpuInfo, EXPOSURE } from './gfx.js';
 import { initScreens, paintChip } from './screens.js';
 
 const $ = (id) => document.getElementById(id);
@@ -24,27 +25,27 @@ const params = new URLSearchParams(location.search);
 const settings = {
   sens: store.get('sens', 1), fov: store.get('fov', 80), volume: store.get('volume', 0.6),
   quality: store.get('quality', 'medium'), invert: store.get('invert', false), showFps: store.get('showFps', false), killcam: store.get('killcam', true),
+  resScale: store.get('resScale', 1), shadows: store.get('shadows', 'auto'), aa: store.get('aa', null), dynRes: store.get('dynRes', true), _dyn: 1,
 };
 
-const renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: params.has('test') });
+// anti-aliasing is fixed when the canvas is created, so changing it applies on the next page load
+const renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: gfxProfile(settings).aa && !params.has('noaa'), powerPreference: 'high-performance', preserveDrawingBuffer: params.has('test'), stencil: false });
+const GPU = gpuInfo(renderer);
 function applyQuality() {
-  const dpr = window.devicePixelRatio || 1;
-  const q = settings.quality;
-  renderer.setPixelRatio(q === 'low' ? Math.min(dpr, 1) * 0.75 : q === 'high' ? Math.min(dpr, 1.5) : Math.min(dpr, 1));
-  renderer.shadowMap.enabled = q !== 'low';
-  renderer.shadowMap.type = q === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+  const prof = gfxProfile(settings), had = renderer.shadowMap.enabled, t = renderer.shadowMap.type;
+  renderer.setPixelRatio(pixelRatio(settings));
+  renderer.shadowMap.enabled = prof.shadowSize > 0;
+  renderer.shadowMap.type = prof.shadows === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;   // filters: see gfx.js
   if (game) {
-    game.sun.castShadow = q !== 'low';
-    const sm = q === 'high' ? 2048 : 1024;
-    if (game.sun.shadow.mapSize.x !== sm) { game.sun.shadow.mapSize.set(sm, sm); if (game.sun.shadow.map) { game.sun.shadow.map.dispose(); game.sun.shadow.map = null; } }
-    game.scene.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.needsUpdate = true); });
+    game.applyGraphics();
+    if (had !== renderer.shadowMap.enabled || t !== renderer.shadowMap.type) game.scene.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.needsUpdate = true); });
     game.onResize();
   }
 }
 applyQuality();
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMapping = THREE.CustomToneMapping;   // graded AgX, see gfx.js
+renderer.toneMappingExposure = EXPOSURE;
 
 let game = null;
 let last = performance.now();
@@ -469,14 +470,38 @@ window.addEventListener('beforeunload', (e) => { if (game && !game.forceInput) {
 window.addEventListener('blur', () => { if (game) { game.input.keys.clear(); game.input.mouseL = false; } });
 window.addEventListener('resize', () => { if (game) game.onResize(); });
 
+// ---------------------------------------------------------------- dynamic resolution
+// Keeps the frame rate at the display's refresh rate by lowering the internal resolution (never
+// below 65%) when the GPU can't keep up. If lowering it doesn't help, the CPU is the limit and it backs off.
+const dyn = { ms: [], refresh: 1000 / 60, n: 0, sum: 0, t0: 0, prevAvg: null, hold: 0, raiseHold: 0, dir: 0 };
+function measureRefresh(d) {
+  if (!(d > 2 && d < 60)) return;
+  dyn.ms.push(d);
+  if (dyn.ms.length >= 90) { const m = dyn.ms.sort((a, b) => a - b)[Math.floor(dyn.ms.length * 0.3)]; dyn.refresh = Math.max(3.5, Math.min(dyn.refresh, m)); dyn.ms = []; }
+}
+function setDyn(k) { settings._dyn = Math.round(k * 100) / 100; renderer.setPixelRatio(pixelRatio(settings)); if (game) game.onResize(); }
+function dynTick(d, now) {
+  if (!settings.dynRes || params.has('test') || !game || game.paused || document.hidden) { dyn.n = dyn.sum = 0; dyn.t0 = now; return; }
+  if (d > 80) return;                                        // a hitch, not the steady state
+  dyn.n++; dyn.sum += d;
+  if (now - dyn.t0 < 1600) return;
+  const avg = dyn.sum / dyn.n, slow = avg > dyn.refresh * 1.13; dyn.n = dyn.sum = 0; dyn.t0 = now;
+  if (dyn.dir < 0 && dyn.prevAvg && avg > dyn.prevAvg * 0.965) { dyn.hold = now + 30000; dyn.dir = 0; setDyn(Math.min(1, settings._dyn + 0.1)); return; }   // no gain: CPU-bound
+  if (dyn.dir > 0 && slow) { dyn.raiseHold = now + 60000; dyn.dir = 0; setDyn(Math.max(0.65, settings._dyn - 0.05)); return; }
+  dyn.dir = 0; dyn.prevAvg = avg;
+  if (slow && settings._dyn > 0.651 && now > dyn.hold) { dyn.dir = -1; setDyn(Math.max(0.65, settings._dyn - 0.1)); }
+  else if (!slow && avg < dyn.refresh * 1.04 && settings._dyn < 1 && now > dyn.raiseHold) { dyn.dir = 1; setDyn(Math.min(1, settings._dyn + 0.05)); }
+}
+
 // ---------------------------------------------------------------- loop
 let lastRaf = performance.now();
-let fpsFrames = 0, fpsT = performance.now(), worst = 0;
+let fpsFrames = 0, fpsT = performance.now(), worst = 0, lastT = 0;
 function frame(t) {
   requestAnimationFrame(frame);
   lastRaf = performance.now();
+  measureRefresh(t - lastT); dynTick(t - lastT, t); lastT = t;
   fpsFrames++; worst = Math.max(worst, t - last);
-  if (t - fpsT > 500) { if (settings.showFps && game) $('fps').textContent = `${Math.round(fpsFrames * 1000 / (t - fpsT))} FPS · ${worst.toFixed(0)}ms`; fpsFrames = 0; fpsT = t; worst = 0; }
+  if (t - fpsT > 500) { if (settings.showFps && game) $('fps').textContent = `${Math.round(fpsFrames * 1000 / (t - fpsT))} FPS · ${worst.toFixed(0)}ms${settings._dyn < 1 ? ' · ' + Math.round(settings._dyn * 100) + '%' : ''}`; fpsFrames = 0; fpsT = t; worst = 0; }
   // rAF timestamps can trail performance.now() used by the fallback timer, so clamp at 0
   const now = performance.now();
   const dt = Math.max(0, Math.min(0.1, (now - last) / 1000)); last = now;
@@ -497,6 +522,7 @@ setInterval(() => {
 
 // auto-start hooks for automated testing
 if (params.has('test')) {
+  window.__THREE = THREE;
   window.__start = (mode) => start(mode);
   window.__mods = { stepMovement, makeMoveState, emptyInput };
 }

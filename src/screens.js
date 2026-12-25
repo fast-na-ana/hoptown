@@ -2,6 +2,7 @@
 // ARMORY (guns, stats and attachments — see armory.js) and PROFILE (level, career stats,
 // achievements and the account box). Plus the level chip in the menu's top bar.
 import * as THREE from 'three';
+import { EXPOSURE } from './gfx.js';
 import { profile } from './profile.js';
 import { SKINS, FINISHES, ACHIEVEMENTS, RARITY, unlockText, skinById, finishById } from './cosmetics.js';
 import { Avatar } from './avatar.js';
@@ -135,7 +136,7 @@ class SkinPreview {
   attach() {
     if (this.renderer) this.renderer.dispose();
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true });
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace; this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace; this.renderer.toneMapping = THREE.CustomToneMapping; this.renderer.toneMappingExposure = EXPOSURE;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     const down = (e) => { this.drag = e.clientX; this.canvas.setPointerCapture(e.pointerId); };
     const move = (e) => { if (this.drag !== null) { this.yaw += (e.clientX - this.drag) * 0.012; this.drag = e.clientX; } };

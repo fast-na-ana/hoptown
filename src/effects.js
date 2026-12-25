@@ -4,20 +4,6 @@
 import * as THREE from 'three';
 import { debrisColor, isSoft } from './mapkit.js';
 
-function mergeGeos(list) {
-  let n = 0, ni = 0; for (const g of list) { n += g.attributes.position.count; ni += g.index.count; }
-  const pos = new Float32Array(n * 3), uv = new Float32Array(n * 2), idx = new Uint16Array(ni);
-  let o = 0, oi = 0;
-  for (const g of list) {
-    pos.set(g.attributes.position.array, o * 3); uv.set(g.attributes.uv.array, o * 2);
-    const ix = g.index.array; for (let i = 0; i < ix.length; i++) idx[oi + i] = ix[i] + o;
-    o += g.attributes.position.count; oi += ix.length; g.dispose();
-  }
-  const m = new THREE.BufferGeometry();
-  m.setAttribute('position', new THREE.BufferAttribute(pos, 3)); m.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); m.setIndex(new THREE.BufferAttribute(idx, 1));
-  return m;
-}
-
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3();
 const _n = new THREE.Vector3(), _z = new THREE.Vector3(0, 0, 1), _qz = new THREE.Quaternion(), _c = new THREE.Color();
 
@@ -163,29 +149,6 @@ export class Effects {
     scene.add(this.light);
     this.lightTime = 0;
 
-    // ---- drifting clouds (a handful of big billboards far overhead)
-    this.clouds = new THREE.Group(); scene.add(this.clouds);
-    const cc = document.createElement('canvas'); cc.width = 256; cc.height = 128;
-    const cg = cc.getContext('2d');
-    for (let i = 0; i < 14; i++) {
-      const x = 40 + Math.random() * 176, y = 50 + Math.random() * 40, r = 22 + Math.random() * 30;
-      const grd = cg.createRadialGradient(x, y, 0, x, y, r); grd.addColorStop(0, 'rgba(255,255,255,0.9)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
-      cg.fillStyle = grd; cg.fillRect(0, 0, 256, 128);
-    }
-    const ctex = new THREE.CanvasTexture(cc); ctex.colorSpace = THREE.SRGBColorSpace;
-    // one merged mesh: vertical quads around the arena, each turned to face the middle
-    this.cloudMat = new THREE.MeshBasicMaterial({ map: ctex, transparent: true, depthWrite: false, fog: false, opacity: 0.85, side: THREE.DoubleSide });
-    const quads = [];
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2 + Math.random() * 0.5, d = 120 + Math.random() * 90;
-      const q = new THREE.PlaneGeometry(70 + Math.random() * 60, 26 + Math.random() * 16);
-      q.rotateY(-a - Math.PI / 2);
-      q.translate(Math.cos(a) * d, 70 + Math.random() * 45, Math.sin(a) * d);
-      quads.push(q);
-    }
-    const merged = mergeGeos(quads);
-    this.cloudMesh = new THREE.Mesh(merged, this.cloudMat); this.cloudMesh.frustumCulled = false; this.cloudMesh.renderOrder = -1;
-    this.clouds.add(this.cloudMesh);
     this.ambientKind = null; this.ambientAcc = 0;
   }
 
@@ -197,7 +160,7 @@ export class Effects {
     for (const s of [this.solid, this.smokeSys, this.glow]) s.points.visible = on;
   }
 
-  setAmbient(kind, tint = '#ffffff') { this.ambientKind = kind; this.cloudMat.color.set(tint); }
+  setAmbient(kind) { this.ambientKind = kind; }
 
   _flashTexture() {
     const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -382,9 +345,6 @@ export class Effects {
     this._ambient(dt, cam);
     this.solid.update(dt); this.smokeSys.update(dt); this.glow.update(dt);
     if (this.lightTime > 0) { this.lightTime -= dt; this.light.intensity = Math.max(0, this.lightTime / (this.lightMax > 60 ? 0.5 : 0.25)) * (this.lightMax || 60); }
-    this.cloudSpin = (this.cloudSpin || 0) + dt * 0.004;
-    this.clouds.rotation.y = this.cloudSpin;
-    if (cam) { this.clouds.position.set(cam.x * 0.5, 0, cam.z * 0.5); }
   }
 
   // keep point sizes right when the window resizes

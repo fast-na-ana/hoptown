@@ -1,5 +1,7 @@
 // Core game: players, combat, projectiles, match flow, networking glue and rendering.
 import * as THREE from 'three';
+import { U, BUILD, gfxProfile } from './gfx.js';
+import { makeSky, applyEnv, envMap, setupSunShadow, followSun } from './sky.js';
 import { SIM_DT, PLAYER, MOVE, WEAPONS, GRENADE, BLINK, MATCH, STREAKS, COLORS, KNIFE, PRIMARIES, SECONDARIES, GUNS, DEFAULT_LOADOUT, PLANT } from './config.js';
 import { World, rayBox } from './physics.js';
 import { buildMap, defaultMapFor } from './maps/index.js';
@@ -167,13 +169,15 @@ export class Game {
   }
 
   _applyEnv() {
-    const e = this.map.env, u = this.sky.material.uniforms;
-    u.top.value.set(e.top); u.mid.value.set(e.mid); u.bot.value.set(e.bot);
-    this.scene.fog.color.set(e.fog); this.scene.fog.near = e.fogNear || 45; this.scene.fog.far = e.fogFar || 140;
-    this.hemi.color.set(e.hemiSky); this.hemi.groundColor.set(e.hemiGround); this.hemi.intensity = e.hemiI || 1.25;
-    this.sun.color.set(e.sun); this.sun.intensity = e.sunI;
+    const e = this.map.env;
+    applyEnv(e, { sky: this.sky, fog: this.scene.fog, hemi: this.hemi, sun: this.sun });
     this.sunOff = e.sunOff || [28, 44, 22];
     if (this.effects) this.effects.setAmbient(e.ambient || null, e.cloud || '#ffffff');
+    if (this._envFor !== this.map.id) {
+      this._envFor = this.map.id;
+      if (this.scene.environment) this.scene.environment.dispose();
+      try { this.scene.environment = envMap(this.renderer, e); this.scene.environmentIntensity = 0.55; } catch (err) { console.warn('env', err); }
+    }
   }
 
   // ---------------------------------------------------------------- teams
@@ -382,30 +386,19 @@ export class Game {
   _setupScene() {
     const scene = this.scene = new THREE.Scene();
     scene.fog = new THREE.Fog('#cfe6ff', 45, 140);
-    const sky = new THREE.Mesh(new THREE.SphereGeometry(300, 24, 16), new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { top: { value: new THREE.Color('#3d8bff') }, mid: { value: new THREE.Color('#9fd0ff') }, bot: { value: new THREE.Color('#e6f2ff') }, sun: { value: new THREE.Vector3(0.45, 0.7, 0.35).normalize() } },
-      vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-      fragmentShader: `uniform vec3 top; uniform vec3 mid; uniform vec3 bot; uniform vec3 sun; varying vec3 vP;
-        void main(){ float h = vP.y; vec3 c = h > 0.0 ? mix(mid, top, pow(h, 0.6)) : mix(mid, bot, min(1.0, -h*4.0));
-        float s = max(0.0, dot(vP, sun)); c += vec3(1.0,0.9,0.7) * (pow(s, 300.0) * 2.0 + pow(s, 8.0) * 0.25);
-        gl_FragColor = vec4(c, 1.0); }`,
-    }));
-    sky.frustumCulled = false;
-    scene.add(sky); this.sky = sky;
-    this.hemi = new THREE.HemisphereLight('#d9ecff', '#6b8f4e', 1.25);
-    scene.add(this.hemi);
-    const sun = new THREE.DirectionalLight('#fff3dc', 2.4);
-    sun.position.set(28, 44, 22);
-    sun.castShadow = (this.settings.quality || 'medium') !== 'low';
-    const sm = this.settings.quality === 'high' ? 2048 : 1024;
-    sun.shadow.mapSize.set(sm, sm);
-    const sc = sun.shadow.camera; sc.left = -42; sc.right = 42; sc.top = 42; sc.bottom = -42; sc.near = 1; sc.far = 130;
-    sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03;
-    scene.add(sun); scene.add(sun.target);
-    this.sun = sun;
+    this.sky = makeSky(); scene.add(this.sky);
+    this.hemi = new THREE.HemisphereLight('#d9ecff', '#6b8f4e', 1.25); scene.add(this.hemi);
+    this.sun = new THREE.DirectionalLight('#fff3dc', 2.4); scene.add(this.sun); scene.add(this.sun.target);
+    this.applyGraphics();
     this.camera = new THREE.PerspectiveCamera(this.settings.fov || 75, 1, 0.1, 400);
     this.camera.rotation.order = 'YXZ';
+  }
+  // (re)apply shadow settings from the graphics profile
+  applyGraphics() {
+    const prof = this.prof = gfxProfile(this.settings);
+    BUILD.aniso = prof.aniso; BUILD.foliage = prof.foliage;
+    setupSunShadow(this.sun, prof);
+    if (this.effects) this.effects.density = prof.density;
   }
 
   onResize() {
@@ -448,6 +441,15 @@ export class Game {
   }
 
   simulatedHere(p) { return !!p.ms; }
+  // display position: bots run on the 120 Hz physics tick, so blend between the last two ticks
+  // (visual only) or they judder on 144 Hz screens
+  _visPos(p) {
+    if (!p.ms || !p.prevPos) return this.posOf(p);
+    const a = Math.min(1, this.acc / SIM_DT), P = p.prevPos, Q = p.ms.pos, o = p._vis || (p._vis = [0, 0, 0]);
+    if (Math.abs(Q[0] - P[0]) + Math.abs(Q[1] - P[1]) + Math.abs(Q[2] - P[2]) > 3) return Q;
+    for (let i = 0; i < 3; i++) o[i] = P[i] + (Q[i] - P[i]) * a;
+    return o;
+  }
   posOf(p) { return p.ms ? p.ms.pos : p.rpos; }
   crouchOf(p) { return p.ms ? p.ms.crouching : p.rc; }
   eyeOf(p, out = [0, 0, 0]) {
@@ -1598,7 +1600,7 @@ export class Game {
       if (p.isLocal) continue;
       if (!p.ms) this._interpRemote(p);
       if (kcDrive) continue;
-      const pos = this.posOf(p);
+      const pos = this._visPos(p);
       const vel = p.ms ? p.ms.vel : p.rvel;
       const air = p.ms ? !p.ms.onGround : !p.rg;
       p.avatar.update(dt, { pos, yaw: p.yaw, pitch: p.pitch, vel, crouched: this.crouchOf(p), airborne: air, sliding: p.ms ? p.ms.sliding : p.rs, alive: p.alive, weapon: p.weapon });
@@ -1699,10 +1701,9 @@ export class Game {
     this.vm.camera.fov = 60 * (1 + (WEAPONS[L.weapon].adsFov - 1) * v.ads * 0.5);
     this.vm.camera.updateProjectionMatrix();
     setListener(cam.position.x, cam.position.y, cam.position.z, v.yaw);
-    const so = this.sunOff || [28, 44, 22];
-    this.sun.position.set(cam.position.x + so[0], so[1], cam.position.z + so[2]);
-    this.sun.target.position.set(cam.position.x, 0, cam.position.z);
+    followSun(this.sun, this.sunOff || [28, 44, 22], cam.position.x, cam.position.y, cam.position.z, -Math.sin(cam.rotation.y), -Math.cos(cam.rotation.y));
     this.sky.position.copy(cam.position);
+    U.uTime.value = this.time % 3600;
   }
 
   // plant mode / knocked out of an infection round: ride along with a living player (click cycles).
