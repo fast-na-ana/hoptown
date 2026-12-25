@@ -162,7 +162,7 @@ await run('infect', 4, async () => {
   await until(() => I.st.ph === 'live', 30); await wait(0.3);
   c.split30 = Z().length === 2 && all().length === 5;            // round(5 * .3) = 2 (halves up)
   c.zombieHp = Z().every(p => p.maxHp === 120 && p.weapon === 'knife');
-  c.clockShown = document.getElementById('topclock').style.display === 'flex' && /SURVIVE|INFECT/.test(document.getElementById('tc-label').textContent);
+  c.clockShown = getComputedStyle(document.getElementById('topclock')).display !== 'none' && /surviv|infect/i.test(document.getElementById('tc-label').textContent);
   // a survivor killed by the infected turns and comes back infected
   const s1 = all().find(p => p.team === 'A' && p !== L && p.isBot), z0 = Z()[0];
   g.kill(s1, z0.id, 'knife'); await wait(0.1);

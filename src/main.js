@@ -12,8 +12,8 @@ import { MAP_LIST, MAPS, mapAllowed, defaultMapFor } from './maps/index.js';
 import { MODES, RULE_OPTIONS, defaultRules, resolveRules, fmtTime, fmtLimit, timeOptions } from './modes.js';
 import { stepMovement, makeMoveState, emptyInput } from './movement.js';
 import { profile } from './profile.js';
-import { gfxProfile, pixelRatio, gpuInfo, EXPOSURE } from './gfx.js';
-import { initScreens, paintChip, close as closeScreen, open as openScreen } from './screens.js';
+import { gfxProfile, pixelRatio, gpuInfo, probeGpu } from './gfx.js';
+import { initScreens, paintChip, close as closeScreen, warmThumbs } from './screens.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -29,23 +29,23 @@ const settings = {
 };
 
 // anti-aliasing is fixed when the canvas is created, so changing it applies on the next page load
+// On integrated graphics it costs more than it gives, so it defaults to off there
+settings._igpu = probeGpu().integrated;
 const renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: gfxProfile(settings).aa && !params.has('noaa'), powerPreference: 'high-performance', preserveDrawingBuffer: params.has('test'), stencil: false });
 const GPU = gpuInfo(renderer);
 function applyQuality() {
-  const prof = gfxProfile(settings), had = renderer.shadowMap.enabled, t = renderer.shadowMap.type;
+  const prof = gfxProfile(settings);
   renderer.setPixelRatio(pixelRatio(settings));
   renderer.shadowMap.enabled = prof.shadowSize > 0;
-  renderer.shadowMap.type = prof.shadows === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;   // filters: see gfx.js
+  renderer.shadowMap.type = THREE.BasicShadowMap;   // one hard sample per texel, see gfx.js
   if (game) {
     game.applyGraphics();
-    if (had !== renderer.shadowMap.enabled || t !== renderer.shadowMap.type) game.scene.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.needsUpdate = true); });
     game.onResize();
   }
 }
 applyQuality();
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.CustomToneMapping;   // graded AgX, see gfx.js
-renderer.toneMappingExposure = EXPOSURE;
+renderer.toneMapping = THREE.NoToneMapping;   // colours are authored in display space, see gfx.js
 
 let game = null;
 let last = performance.now();
@@ -302,6 +302,8 @@ function paintLoadout() { $('lo-sum').innerHTML = `<span class="lo-gun">${ICONS[
 function setMenuLoadout(lo) { loadout = validLoadout({ ...loadout, ...lo }); store.set('loadout', loadout); paintLoadout(); }
 paintLoadout();
 initScreens({ onNav: (n) => setNav(n || page), getColor: () => color, getName: () => ($('name').value || 'Player').trim().slice(0, 16) || 'Player', getLoadout: () => loadout, setLoadout: (lo) => setMenuLoadout(lo) });
+// draw the locker portraits in a quiet moment, so opening it is instant
+if (!params.has('test')) (window.requestIdleCallback || ((f) => setTimeout(f, 2500)))(() => { if (!game) warmThumbs(); }, { timeout: 6000 });
 $('name').addEventListener('input', () => paintChip());
 profile.onChange(() => { loadout = validLoadout(loadout); paintLoadout(); if (game && game.local) { game.local.att = profile.d.equip.att; game.refreshAttachments(); } });
 
@@ -562,15 +564,15 @@ function dynTick(d, now) {
 // ---------------------------------------------------------------- loop
 let lastRaf = performance.now();
 let fpsFrames = 0, fpsT = performance.now(), worst = 0, lastT = 0;
-function frame(t) {
+function frame(t = performance.now()) {
   requestAnimationFrame(frame);
   lastRaf = performance.now();
   measureRefresh(t - lastT); dynTick(t - lastT, t); lastT = t;
   fpsFrames++; worst = Math.max(worst, t - last);
   if (t - fpsT > 500) { if (settings.showFps && game) $('fps').textContent = `${Math.round(fpsFrames * 1000 / (t - fpsT))} FPS · ${worst.toFixed(0)}ms${settings._dyn < 1 ? ' · ' + Math.round(settings._dyn * 100) + '%' : ''}`; fpsFrames = 0; fpsT = t; worst = 0; }
   // rAF timestamps can trail performance.now() used by the fallback timer, so clamp at 0
-  const now = performance.now();
-  const dt = Math.max(0, Math.min(0.1, (now - last) / 1000)); last = now;
+  // step by the display's own frame times: they are evenly spaced, so motion is too
+  const dt = Math.max(0, Math.min(0.1, (t - last) / 1000)); last = Math.max(last, t);
   if (!game) return;
   const reps = window.__speed || 1;   // tests only: run the sim faster than it renders
   for (let i = 0; i < reps; i++) game.update(dt);

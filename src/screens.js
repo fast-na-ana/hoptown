@@ -2,11 +2,13 @@
 // 3D preview), ARMORY (guns, stats and attachments, see armory.js) and PROFILE (level, career
 // stats, achievements and the account box). Plus the level chip in the nav.
 import * as THREE from 'three';
-import { EXPOSURE } from './gfx.js';
+import { studioLight } from './gfx.js';
 import { profile } from './profile.js';
 import { SKINS, FINISHES, ACHIEVEMENTS, RARITY, unlockText, skinById, finishById } from './cosmetics.js';
 import { Avatar } from './avatar.js';
-import { finishTex } from './viewmodel.js';
+import { make } from './props.js';
+import { PLATE, GLOW } from './pixbox.js';
+import { thumb, thumbsReady, buildThumbs } from './thumbs.js';
 import { ICONS } from './hud.js';
 import { renderArmory, wireArmory, mountArmory, stopArmory } from './armory.js';
 
@@ -18,6 +20,8 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 let ctx = null;   // { onNav, getColor, getName, getLoadout, setLoadout }
 let current = null;
 let preview = null;
+// portraits are drawn once per player colour: in a quiet moment after the page loads, or when the locker opens
+export function warmThumbs() { if (!thumbsReady(ctx.getColor())) buildThumbs(ctx.getColor(), finishById(profile.finish)); }
 
 export function initScreens(opts) {
   ctx = opts;
@@ -54,7 +58,7 @@ export function close() {
   if (!current) return;
   const was = current; current = null; leave(was);
   $('screen').hidden = true;
-  stopPreview(); stopArmory(); peek = null;
+  stopPreview(); stopArmory(); peek = null; studioLight(false);
   ctx.onNav(null); paintChip();
 }
 
@@ -63,6 +67,8 @@ const head = (title, sub) => `<div class="scr-head"><h2>${title}</h2><span>${sub
 function render() {
   const el = $('screen');
   if (current !== 'locker') stopPreview();
+  if (current === 'locker') warmThumbs();
+  studioLight(current === 'locker' || current === 'armory');
   if (current === 'locker') el.innerHTML = lockerHtml();
   else if (current === 'profile') el.innerHTML = profileHtml();
   else if (current === 'armory') el.innerHTML = head('Armory', 'Pick your guns and fit attachments') + renderArmory(ctx);
@@ -72,15 +78,8 @@ function render() {
 
 // ---------------------------------------------------------------- LOCKER
 function lock(u) { return `<span class="lockline">${ICONS.lock}${esc(unlockText(u))}</span>`; }
-function skinSwatch(s) {
-  return `<span class="skin-sw" style="--suit:${s.suit};--dark:${s.dark};--visor:${s.visor || ctx.getColor()};--plate:${ctx.getColor()}"><i class="h"></i><i class="v"></i><i class="b"></i>${s.glow ? `<i class="g" style="background:${s.glow}"></i>` : ''}</span>`;
-}
-let finishUrls = {};
-function finishSwatch(f) {
-  let bg = f.poly;
-  if (f.tex) { const k = f.tex + (f.tint || ''); if (!finishUrls[k]) finishUrls[k] = finishTex(f.tex, f.tint).image.toDataURL(); bg = `url(${finishUrls[k]}) center/48px`; }
-  return `<span class="fin-sw" style="background:${bg}"><i style="background:${f.metal}"></i>${f.shiny ? '<b class="shine"></b>' : ''}</span>`;
-}
+const skinSwatch = (s) => `<img class="th sk" src="${thumb('skin', s.id)}" alt="">`;
+const finishSwatch = (f) => `<img class="th fn" src="${thumb('finish', f.id)}" alt="">`;
 function lockerHtml() {
   const eqS = profile.skin, eqF = profile.finish;
   const card = (kind, it, eq, sw) => {
@@ -122,13 +121,10 @@ function stopPreview() { if (preview) { preview.dispose(); preview = null; } }
 
 class SkinPreview {
   constructor(canvas) {
-    this.canvas = canvas; this.yaw = 0.6; this.drag = null;
+    this.canvas = canvas; this.yaw = Math.PI - 0.55; this.drag = null;
     this.scene = new THREE.Scene();
-    this.scene.add(new THREE.HemisphereLight('#ffffff', '#6b6b5a', 1.6));
-    const d = new THREE.DirectionalLight('#fff4e0', 2.4); d.position.set(2, 4, 3); this.scene.add(d);
-    const r = new THREE.DirectionalLight('#9fd0ff', 1.2); r.position.set(-3, 2, -2); this.scene.add(r);
-    const floor = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.95, 0.08, 32), new THREE.MeshStandardMaterial({ color: '#111111', roughness: 0.6 }));
-    floor.position.y = -0.04; this.scene.add(floor);
+    this.stand = make((B) => { B(1.7, 0.1, 1.7, '#3b465c', PLATE, 0, -0.05, 0); B(1.9, 0.08, 1.9, '#2a3345', PLATE, 0, -0.13, 0); for (const e of [-1, 1]) { B(1.72, 0.03, 0.05, 'tint', GLOW, 0, -0.03, e * 0.85); B(0.05, 0.03, 1.72, 'tint', GLOW, e * 0.85, -0.03, 0); } }, { tpm: 16 });
+    this.stand.tint(ctx.getColor()); this.scene.add(this.stand);
     this.cam = new THREE.PerspectiveCamera(32, 1, 0.1, 50);
     this.cam.position.set(0, 1.35, 4.3); this.cam.lookAt(0, 1.0, 0);
     this.attach();
@@ -139,7 +135,7 @@ class SkinPreview {
   attach() {
     if (this.renderer) this.renderer.dispose();
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true });
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace; this.renderer.toneMapping = THREE.CustomToneMapping; this.renderer.toneMappingExposure = EXPOSURE;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     const down = (e) => { this.drag = e.clientX; this.canvas.setPointerCapture(e.pointerId); };
     const move = (e) => { if (this.drag !== null) { this.yaw += (e.clientX - this.drag) * 0.012; this.drag = e.clientX; } };
@@ -148,7 +144,7 @@ class SkinPreview {
   }
   setSkin(id) {
     if (this.av) this.av.dispose(this.scene);
-    this.av = new Avatar(ctx.getColor(), '', id); this.av.tag.visible = false; this.scene.add(this.av.root);
+    this.av = new Avatar(ctx.getColor(), '', id); this.av.tag.visible = false; this.scene.add(this.av.root); this.stand.tint(ctx.getColor());
     this.av.update(0.016, { pos: [0, 0, 0], yaw: this.yaw, pitch: -0.05, vel: [0, 0, 0], crouched: false, airborne: false, sliding: false, alive: true, weapon: 'rifle' });
   }
   frame() {
@@ -156,6 +152,7 @@ class SkinPreview {
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
     if (w && h && (this.canvas.width !== Math.floor(w * this.renderer.getPixelRatio()) || this.canvas.height !== Math.floor(h * this.renderer.getPixelRatio()))) { this.renderer.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); }
     if (this.drag === null) this.yaw += dt * 0.5;
+    this.stand.rotation.y = this.yaw;
     if (this.av) { this.av.tag.visible = false; this.av.update(dt, { pos: [0, 0, 0], yaw: this.yaw, pitch: -0.05, vel: [0, 0, 0], crouched: false, airborne: false, sliding: false, alive: true, weapon: 'rifle' }); }
     this.renderer.render(this.scene, this.cam);
   }

@@ -32,7 +32,7 @@ export function buildMap(id, world, scene) {
   STAIR_LOG.length = 0;
   const built = m.build(world, scene);
   built.stairs = STAIR_LOG.slice();
-  built.id = m.info.id; built.info = m.info;
+  built.id = m.info.id; built.info = m.info; built.light = built.group.userData;   // sun casters + light probe
   return built;
 }
 

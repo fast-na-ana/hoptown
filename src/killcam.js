@@ -76,10 +76,10 @@ export class Killcam {
   _avatarFor(p) {
     const g = this.g;
     if (!p.isLocal) return p.avatar;
-    const col = g.displayColor(p);
-    if (!this.localAv || this.localAvKey !== col + (p.skin || '')) {
+    const col = g.displayColor(p), key = col + g.skinOf(p);
+    if (!this.localAv || this.localAvKey !== key) {
       if (this.localAv) this.localAv.dispose(g.scene);
-      this.localAv = new Avatar(col, p.name, p.skin); this.localAvKey = col + (p.skin || '');
+      this.localAv = new Avatar(col, p.name, g.skinOf(p)); this.localAvKey = key;
       g.scene.add(this.localAv.root);
     }
     return this.localAv;
@@ -101,14 +101,15 @@ export class Killcam {
       if (!av) continue;
       const st = this._state(a, b, k, p.id);
       if (!st) { av.root.visible = false; continue; }
+      st.zombie = g.ctl('isZombie', p); st.ground = g._groundY;
       av.update(dt * (slow ? SLOW : 1), st);
     }
     // replay the shots fired in this slice of time
     for (const s of this.shots) {
       if (s.t <= prev || s.t > A.pt) continue;
-      s.ends.forEach((e, i) => { if (s.ends.length === 1 || i % 2 === 0) g.effects.tracer(s.from, e, s.ends.length > 1 ? 0.6 : 1); });
-      g.effects.muzzleFlash(s.from, 0.6);
-      const sp = g.players.get(s.id), av = sp && this._avatarFor(sp);
+      const sp = g.players.get(s.id), av = sp && this._avatarFor(sp), from = av && av.root.visible ? av.muzzleWorld().toArray() : s.from;
+      s.ends.forEach((e, i) => { if (s.ends.length === 1 || i % 2 === 0) g.effects.tracer(from, e, s.ends.length > 1 ? 0.6 : 1); });
+      g.effects.muzzleFlash(from, 0.6);
       if (av) av.shoot();
     }
     // camera over the killer's shoulder (or the victim's if the killer left)

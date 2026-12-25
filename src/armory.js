@@ -1,13 +1,12 @@
 // ARMORY page: every gun by class, a live 3D preview, real stats, and per-gun attachments that
 // unlock with kills. Equip a primary + sidearm for the loadout modes.
 import * as THREE from 'three';
-import { EXPOSURE } from './gfx.js';
 import { WEAPONS, PRIMARIES, SECONDARIES, GUN_CLASS } from './config.js';
 import { ICONS } from './hud.js';
 import { profile } from './profile.js';
 import { GUN_UNLOCKS } from './cosmetics.js';
 import { SLOTS, attachmentsFor, effectiveWeapon, gunMastery, ATT_BY_ID } from './attachments.js';
-import { gunModel } from './viewmodel.js';
+import { gunModel, VML } from './guns.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -131,12 +130,9 @@ class GunPreview {
   constructor() {
     this.canvas = document.createElement('canvas'); this.canvas.className = 'ar-canvas';
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true });
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace; this.renderer.toneMapping = THREE.CustomToneMapping; this.renderer.toneMappingExposure = EXPOSURE;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.scene = new THREE.Scene();
-    this.scene.add(new THREE.HemisphereLight('#ffffff', '#5a5a50', 1.7));
-    const d = new THREE.DirectionalLight('#fff4e0', 2.6); d.position.set(1.5, 3, 2.5); this.scene.add(d);
-    const r = new THREE.DirectionalLight('#9fd0ff', 1.4); r.position.set(-2.5, 1, -2); this.scene.add(r);
     this.cam = new THREE.PerspectiveCamera(30, 2, 0.05, 20);
     this.cam.position.set(0, 0.25, 2.6); this.cam.lookAt(0, 0, 0);
     this.pivot = new THREE.Group(); this.scene.add(this.pivot);
@@ -158,7 +154,7 @@ class GunPreview {
       this.gun.g.traverse(o => { if (!o.isMesh) return; for (let q = o; q; q = q.parent) if (!q.visible) return; o.geometry.computeBoundingBox(); tmp.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld); bx.union(tmp); });
       const c = bx.getCenter(new THREE.Vector3()), sz = bx.getSize(new THREE.Vector3());
       this.gun.g.position.sub(c);
-      const k = 1.55 / Math.max(sz.z, sz.y * 2.2, 0.3);
+      const k = 1.95 / Math.max(sz.z, sz.y * 2.3, 0.3);
       this.wrap = new THREE.Group(); this.wrap.add(this.gun.g); this.wrap.scale.setScalar(k);
       this.pivot.clear(); this.pivot.add(this.wrap);
       this.yaw = 0;
@@ -173,6 +169,7 @@ class GunPreview {
     if (this.drag === null) this.yaw += dt * 0.35;
     // side-on view that slowly turns; barrel points left at yaw 0
     this.pivot.rotation.set(0.12 + Math.sin(now / 1400) * 0.03, Math.PI / 2 + Math.sin(this.yaw) * 0.75, 0);
+    VML.uProbe.value.set(1, 1, 0, 1); VML.uNRot.value.identity(); VML.uFlash.value.set(0, 0, 0);
     this.renderer.render(this.scene, this.cam);
   }
   dispose() {

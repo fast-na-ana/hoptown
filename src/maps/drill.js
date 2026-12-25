@@ -179,7 +179,7 @@ export function build(world, scene) {
   crate([-12.0, 0, -0.7], [-10.8, 0, 0.7], HALF); crate([10.8, 0, -0.7], [12.0, 0, 0.7], HALF);
 
   const afkSpawns = K.afkBox(60);
-  const { group, padRings } = K.finalize(scene, { leaf: '#5d9a3f', sunOff: [28, 44, 22], openRoof: ['roofsheet', 'skylight', 'corrugated', 'shellconc', 'slab'] });
+  const { group, padRings } = K.finalize(scene, { sunOff: [28, 44, 22], openRoof: ['roofsheet', 'skylight', 'corrugated', 'shellconc', 'slab'] });
 
   const MZ = 'z';
   const teamA = [[-4, 0, -26], [4, 0, -26], [-1.5, 0, -23.6], [1.5, 0, -23.6], [-12.3, 0, -25.6], [12.3, 0, -25.6]];
@@ -208,7 +208,7 @@ export function build(world, scene) {
 
   return {
     group, padRings, spawns, teamSpawns, flags, afkSpawns, nav, bounds: { minY: -15 }, mmBounds: { minX: -W - 0.4, maxX: W + 0.4, minZ: -L - 0.4, maxZ: L + 0.4 },
-    env: { bounce: 0.35, hemiI: 1.05, ambient: 'motes', dust: '#bdb6a8', cloud: '#ffffff', top: '#6f7884', mid: '#a9b0b8', bot: '#c9ccd0', fog: '#b8bcc2', hemiSky: '#f2f4f7', hemiGround: '#8a8174', sun: '#fff0d8', sunI: 1.7 },
+    env: { ambient: 'motes', dust: '#d5d0c4', top: '#5e93c9', mid: '#a9cbe6', horizon: '#dfeaf2', sun: '#ffeccb', sunK: 0.4, shade: '#c3cfe2', shadeK: 0.96, indoor: '#a3adc2', indoorK: 0.9, fogNear: 60, fogFar: 200 },
     preview: { radius: 9, height: 7.5 },
   };
 }

@@ -114,9 +114,9 @@ R.r5 = await p.evaluate(async () => {
   const { g, I, until, wait, all, go } = T; const c = {};
   await until(() => I.st.r === 4 && I.st.ph === 'pre', 20);
   await until(() => I.st.ph === 'live', 15);
-  c.noLzYet = !I.vis.lzRing.visible;
+  c.noLzYet = !(I.vis.lzRing && I.vis.lzRing.visible);
   I.st.t = 59; await wait(0.3);
-  c.lzShown = I.vis.lzRing.visible && document.getElementById('tc-label').textContent.includes('Get to') || document.getElementById('tc-label').textContent.includes('Stop');
+  c.lzShown = (I.vis.lzRing && I.vis.lzRing.visible) && document.getElementById('tc-label').textContent.includes('Get to') || document.getElementById('tc-label').textContent.includes('Stop');
   I.st.t = 29; await wait(0.5);
   c.heli = I.vis.heli.visible;
   const z = I.cfg.lz[I.st.lz];

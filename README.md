@@ -17,7 +17,9 @@ A fast-movement multiplayer arena shooter that runs in the browser, built with T
 - **Attachments:** each gun has muzzle, barrel, magazine and grip slots (suppressor, compensator, long barrel, extended mag, laser and more). Attachments unlock with kills on that gun.
 - **Progression:** you level up from XP for kills, objectives and wins. Levels unlock guns, character skins and weapon finishes, and 21 achievements unlock special skins. There is an end-of-match XP breakdown and award shout-outs (MVP, best streak and so on).
 - **Menus:** a Locker (skins and finishes, with a 3D preview), an Armory (every gun, live stats, attachments and a 3D preview) and a Profile (career stats and achievements). For now your account is a local guest profile, and you can back it up with a save code.
-- **Settings:** sensitivity, field of view, volume, graphics quality, invert Y, FPS counter, killcam and fullscreen key lock, plus rebindable controls. They live on the home page and in the pause menu (**SETTINGS & CONTROLS**), and every change applies straight away.
+- **Look:** blocky pixel art, all of it drawn in code. Every wall, tree, car, gun and character uses the same pixel grid, and sunlight and shadows follow that grid too (see [How it is drawn](#how-it-is-drawn)).
+- **Sound:** every effect is synthesised in the browser: gunshots with room echo, footsteps that change with the surface, reload stages, bullets cracking past, and a background for each map.
+- **Settings:** four tabs (General, Graphics, Audio, Controls) on the home page and in the pause menu. Every change applies straight away, and every key can be rebound.
 - **Killcam:** after you die, a replay from your killer's view with slow motion at the moment of the kill. A final killcam plays at the end of the match.
 - **Utility:** frag grenades (with knockback) and a blink disc you throw and then teleport to
 - **Maps** (original layouts, built from classic arena-design principles):
@@ -94,14 +96,14 @@ Medium and Hard sit in between. Other parameters cover turn speed, spray control
 ## Development
 ```
 npm install
-npm run build   # bundles src/ -> dist/game.js
+npm run build   # bundles src/ -> dist/ and stamps index.html so browsers fetch the new files
 npm run serve   # http://localhost:8123
 ```
 Add `?local=1` to the URL to test multiplayer between tabs of the same browser without WebRTC. It swaps the network layer for a `BroadcastChannel` transport behind the same interface.
 
 ### Tests
 
-`test/` has 56 headless-browser scripts (Puppeteer). They open several game clients in one browser over the local transport and check real behaviour: joining, mode rules, rounds and the plant economy, host migration (close the host and check the match continues), map integrity, combat, movement and frame-time performance. Start the dev server, then run any script:
+`test/` has over 60 headless-browser scripts (Puppeteer). They open several game clients in one browser over the local transport and check real behaviour: joining, mode rules, rounds and the plant economy, host migration (close the host and check the match continues), map integrity, combat, movement and frame-time performance. Start the dev server, then run any script:
 
 ```
 npm run serve &
@@ -110,15 +112,24 @@ node test/migrate.mjs
 
 The scripts expect Chrome at `/usr/bin/google-chrome`.
 
-Fonts: Archivo and Space Mono (SIL Open Font License), self-hosted in `fonts/`.
+Font: Rubik (SIL Open Font License), self-hosted in `fonts/`.
 
 ## Rooms
 - **Host tools:** pause with Esc and the player list appears. The host can send a player to the **AFK box**, a sealed glass room above the map where nobody can shoot or be shot, or **kick** them.
 - **AFK:** in an online room, a player who sends no input for 60 seconds is moved to the AFK box automatically. Press **Enter** to rejoin.
 
+## How it is drawn
+Almost everything goes through one small shader (`src/gfx.js`).
+
+- **Tiles:** small pixel-art textures painted in code (`src/textures.js`), 16 pixels per metre on every surface, with sharp but anti-aliased pixel edges.
+- **Light:** worked out once per pixel of the art rather than per screen pixel. Corners, open sky and lamps are baked when a map loads. The sun never moves, so the whole map's shadows are drawn once, and only moving things are redrawn after that.
+- **Characters** (`src/avatar.js`): one mesh and 15 body parts, posed in code. Feet are placed on the ground with inverse kinematics so they don't slide, and both hands are solved onto whichever gun is held.
+- **Guns** (`src/guns.js`): one set of models is used in first person, in other players' hands, in the Armory and for the Locker pictures.
+
 ## Performance
-- **Settings → Graphics quality:** Low turns shadows off and lowers resolution. Medium is the default. High sharpens shadows and resolution.
-- **Settings → Show FPS:** shows frame rate and the worst frame time.
+- **Settings → Graphics** has a quality preset, render resolution, dynamic resolution, shadows, anti-aliasing and an FPS counter. It also shows **which graphics card the browser is using**.
+- **Laptop with two graphics cards?** Windows often gives the browser the weak one. If the Graphics tab shows an Intel or integrated AMD card, open Windows **Settings → System → Display → Graphics**, add your browser, choose **High performance**, then restart the browser.
+- A frame with 9 bots takes about 0.7 ms of JavaScript and 80 to 100 draw calls on the test machine.
 
 ## Credits
 

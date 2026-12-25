@@ -12,10 +12,9 @@
 // Metrics: doors 1.8–2.5 m, chokes 3–5 m, cover 0.9 / 1.1 / 1.4 m, walls 4 m, roofs at 4.3 m.
 import * as THREE from 'three';
 import { createKit, buildNav, rasterRect } from '../mapkit.js';
-import { worldMat, BUILD } from '../gfx.js';
+import { pixMat, BUILD } from '../gfx.js';
 import { getTexture } from '../textures.js';
-import { pine as pineGeo, clump, paint, tufts as grassTufts, mulberry, mergeSimple } from '../foliage.js';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mulberry, pineBlocks, rockBlocks, bushBlocks, spriteField } from '../foliage.js';
 
 export const info = { id: 'hollowpines', name: 'HOLLOW PINES', blurb: 'Abandoned research station in the pines at dusk, built for Infection: hold the fence, fall back to the radio room, catch the helicopter.', size: 'LARGE', tags: ['INFECTION', 'ROUNDS', 'EXTRACTION'], modes: ['infect'] };
 
@@ -79,7 +78,7 @@ export function build(world, scene) {
 
   // ------------------------------------------------------------------ ground + bounds
   B.box([-MX, -1, -MZ], [MX, 0, MZ], 'duskGrass');
-  B.visual([-160, -1.5, -160], [160, -0.08, 160], 'farGrass');
+  B.visual([-160, -1.5, -160], [160, -0.08, 160], 'farDusk');
   for (const [mn, mx] of [[[-MX - 1, 0, -MZ - 1], [MX + 1, 40, -MZ]], [[-MX - 1, 0, MZ], [MX + 1, 40, MZ + 1]], [[-MX - 1, 0, -MZ], [-MX, 40, MZ]], [[MX, 0, -MZ], [MX + 1, 40, MZ]]]) world.add(mn, mx, 'invisible');
   // inside the fence: gravel yard; paths of packed dirt out to the hold points; the road south + east
   B.visual([-FX, 0, -FZ], [FX, 0.02, FZ], 'gravel');
@@ -464,7 +463,7 @@ export function build(world, scene) {
   }
 
   const afkSpawns = K.afkBox(60);
-  const { group, padRings } = K.finalize(scene, { leaf: '#2f5a3a', hill: '#4a5d47', sunOff: [46, 26, 18], lampK: 1, tuft: '#6f7f45', tuftDensity: 0.7 });
+  const { group, padRings } = K.finalize(scene, { hill: 'hillDusk', sunOff: [46, 26, 18], lampK: 1, tuft: '#7f955b', tuftDensity: 0.4 });
 
   // ------------------------------------------------------------------ spawns + objectives
   const survivors = [[-6, 0, -6.5], [6, 0, -6.5], [-6, 0, 4], [3, 0, 3.8], [-4.5, 0, -1], [5, 0, -1.5], [0, 0, -8.5], [0, 0, 8.5],
@@ -551,43 +550,27 @@ export function build(world, scene) {
   }
   world.build();
 
-  // ------------------------------------------------------------------ non-box scenery meshes (visual only, own RNG)
+  // ------------------------------------------------------------------ the woods themselves (visual only, own RNG)
   const vr = mulberry(4711);
-  const put = (list, mat, cast = true) => { if (!list.length) return; const m = new THREE.Mesh(mergeSimple(list), mat); for (const g of list) g.dispose(); m.castShadow = cast; m.receiveShadow = true; m.matrixAutoUpdate = false; group.add(m); };
-  const tint = (g, hex, k = 1) => { const c = new THREE.Color(hex).multiplyScalar(k); return paint(g, () => c); };
-  const near = [], farP = [], bark = [];
-  for (const [x, z, h, r, far] of pines) {
-    const base = r < 0.33 ? '#35603c' : r < 0.66 ? '#2f5538' : '#44703f';
-    for (const g of pineGeo(h, h * 0.27, vr, base)) { g.rotateY(r * 6); g.translate(x, 0, z); (far ? farP : near).push(g); }
-    if (far) { const t = new THREE.CylinderGeometry(0.16, 0.26, h * 0.4, 6); t.deleteAttribute('uv'); tint(t, '#5a412c', 0.8 + vr() * 0.3); t.translate(x, h * 0.2, z); bark.push(t); }
-  }
-  put(near, worldMat({ bake: false, vcol: true, flat: true, wind: 0.05, windH: 0.09 }));
-  put(farP, worldMat({ bake: false, vcol: true, flat: true, wind: 0.05, windH: 0.09 }), false);
-  for (const [x, z] of trunkGeo) { const t = new THREE.CylinderGeometry(0.25, 0.33, 2.6, 7, 3); t.deleteAttribute('uv'); paint(t, (v) => new THREE.Color('#6a4b33').multiplyScalar(0.7 + vr() * 0.35 + (v.y > 0 ? 0.08 : 0))); t.rotateY(vr() * 6); t.translate(x, 1.2, z); bark.push(t); }
-  put(bark, worldMat({ bake: false, vcol: true, flat: true }));
-  const rk = rocks.map(([x, z, s2, a]) => {
-    const g = clump(s2, vr, { squash: 0.78, rough: 0.5, detail: 1 }); const k = 0.75 + vr() * 0.3;
-    paint(g, (v) => { const t = Math.max(0, Math.min(1, v.y / s2 + 0.4)); return new THREE.Color('#5d5a55').lerp(new THREE.Color('#9a968c'), t).multiplyScalar(k); });
-    g.rotateY(a); g.translate(x, s2 * 0.18, z); return g;
+  K.late(group, (add, addO) => {
+    for (const [x, z, h, r, far] of pines) pineBlocks(add, x, z, h, vr, { far });
+    for (const [x, z, s2] of rocks) rockBlocks(add, x, z, s2, vr, 'stone');
+    for (const [x, z, s2] of bushes) bushBlocks(add, x, z, s2, vr, 'pine');
+    for (const [x, z, len, yaw] of logs) { addO([x, 0.36, z], [len / 2, 0.36, 0.36], yaw, 'trunk'); addO([x, 0.36, z], [len / 2 + 0.02, 0.27, 0.27], yaw, 'plywood'); }
+    // storage tanks: a stack of slabs that reads as a round barrel on its side
+    for (const [x, y, z, r, len] of tanks) for (const [w, h] of [[1, 0.42], [0.92, 0.7], [0.7, 0.92], [0.42, 1]]) add([x - r * w, y - r * h, z - len / 2 - (h - 0.4) * 0.2], [x + r * w, y + r * h, z + len / 2 + (h - 0.4) * 0.2], 'tankWhite');
   });
-  put(rk, worldMat({ bake: false, vcol: true, flat: true }));
-  const bu = bushes.map(([x, z, s2, a]) => { const g = clump(s2, vr, { squash: 0.75, rough: 0.4 }); paint(g, (v) => { const t = Math.max(0, Math.min(1, v.y / s2 + 0.5)); return new THREE.Color('#2a4526').lerp(new THREE.Color('#62833f'), t); }); g.rotateY(a * 6); g.translate(x, s2 * 0.45, z); return g; });
-  put(bu, worldMat({ bake: false, vcol: true, flat: true, wind: 0.04, windH: 0.6 }));
   const tg = [];
-  for (const [x, z] of tufts) if (vr() < 0.35 + BUILD.foliage * 0.65) tg.push([x, 0, z], [x + (vr() - 0.5) * 0.7, 0, z + (vr() - 0.5) * 0.7]);
-  if (tg.length) { const m = new THREE.Mesh(grassTufts(tg, vr, '#76884a', 0.34), worldMat({ bake: false, vcol: true, wind: 0.06, windH: 2.6, doubleSide: true })); m.receiveShadow = true; m.matrixAutoUpdate = false; group.add(m); }
-  const tk = tanks.map(([x, y, z, r, len]) => { const g = new THREE.CylinderGeometry(r, r, len, 24); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * Math.PI * r, uv.getY(i) * len / 2); g.rotateX(Math.PI / 2); g.translate(x, y, z); return g; });
-  if (tk.length) { const m = new THREE.Mesh(mergeGeometries(tk), worldMat({ bake: false, map: getTexture('panel'), color: '#e4e7e2' })); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; group.add(m); }
-  const lg = logs.map(([x, z, len, yaw]) => { const g = new THREE.CylinderGeometry(0.36, 0.4, len, 9, 4); g.deleteAttribute('uv'); paint(g, (v) => new THREE.Color(Math.abs(v.y) > len / 2 - 0.01 ? '#b08a5e' : '#6d4e35').multiplyScalar(0.75 + vr() * 0.3)); g.rotateZ(Math.PI / 2); g.rotateY(-yaw); g.translate(x, 0.36, z); return g; });
-  put(lg, worldMat({ bake: false, vcol: true, flat: true }));
+  for (const [x, z] of tufts) if (vr() < 0.35 + BUILD.foliage * 0.65) tg.push([x, 0, z, Math.floor(vr() * 4)], [x + (vr() - 0.5) * 0.7, 0, z + (vr() - 0.5) * 0.7, Math.floor(vr() * 4)]);
+  if (tg.length) { const m = new THREE.Mesh(spriteField(tg, vr, 0.5), pixMat({ tex: getTexture('tufts'), color: '#7f955b', cut: true, double: true, flatLit: true, wind: [0.05, 16] })); m.matrixAutoUpdate = false; group.add(m); }
 
   return {
     group, padRings, spawns, teamSpawns, afkSpawns, nav, breakables: brk, infection,
     flags: { A: [0, 0, 8], B: [0, 0, -8] },
     bounds: { minY: -15 },
     mmBounds: { minX: -MX, maxX: MX, minZ: -MZ, maxZ: MZ },
-    env: { ambient: 'fireflies', dust: '#8b7b5e', cloud: '#f2b8a0', clouds: 0.7, glow: 1.6, top: '#26305a', mid: '#8d5b78', horizon: '#d99a86', fog: '#d99a86', fogNear: 26, fogFar: 135,
-      hemiSky: '#c9b8e0', hemiGround: '#6b6450', hemiI: 1.7, sun: '#ffb27a', sunI: 2.6, sunOff: [46, 26, 18], lampK: 2.2, lampC: '#ffb765' },
+    env: { ambient: 'fireflies', dust: '#a08d70', top: '#272a5e', mid: '#7d4f96', horizon: '#ff9f80', fog: '#c98195', fogNear: 30, fogFar: 140, cloud: '#f6b3ac', cloudGlow: 0.3, stars: 1, disc: '#ffe0a8',
+      sun: '#ff9d55', sunK: 0.5, shade: '#8d8ad2', shadeK: 0.86, indoor: '#7b78a6', indoorK: 0.84, lampC: '#ffb65a', lampK: 0.75 },
     preview: { radius: 58, height: 34 },
   };
 }

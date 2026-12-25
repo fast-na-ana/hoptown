@@ -210,7 +210,7 @@ export function build(world, scene) {
   K.scenery({ ix: 47, iz: 27, ground: 'sand', bodies: ['sandstone', 'plaster', 'ochre', 'sandstoneDark'], roof: 'sandstoneDark', window: 'dark', trees: false, palmsToo: true, flatRoof: true, tall: true, domes: true, hillsAt: 120, seed: 23 });
 
   const afkSpawns = K.afkBox(60);
-  const { group, padRings } = K.finalize(scene, { leaf: '#5d9a3f', hill: '#d9b77e', dome: '#e8d7b5', sunOff: [28, 44, 22] });
+  const { group, padRings } = K.finalize(scene, { hill: 'hillSand', sunOff: [28, 44, 22] });
 
   const spawns = mirrorList([
     [-38, 0, -6], [-38, 0, 6], [-28.5, 0, 8.7], [-14, 3.6, 8.5], [-30, 0, 20], [-17.5, 2.6, 23.5],
@@ -261,7 +261,7 @@ export function build(world, scene) {
         { id: 'B', min: [12, -0.5, -24], max: [26, 4, -16], mark: [21, 0, -18] },
       ],
     },
-    env: { ambient: 'sand', dust: '#e2c48c', cloud: '#fff2de', top: '#3f86d8', mid: '#bcd8ec', bot: '#f2e2c2', fog: '#eadcbd', hemiSky: '#fff1da', hemiGround: '#b08a55', sun: '#ffe7c0', sunI: 2.7 },
+    env: { ambient: 'sand', dust: '#f0d49a', top: '#3a93ea', mid: '#93d3f5', horizon: '#ffedc9', cloud: '#fff4e2', sun: '#ffe0a0', sunK: 0.46, shade: '#b9aee0', shadeK: 0.92, indoor: '#c7a488', indoorK: 0.86, fogNear: 60, fogFar: 190 },
     preview: { radius: 56, height: 26 },
   };
 }

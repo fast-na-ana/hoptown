@@ -4,25 +4,7 @@
 // line-of-sight all follow the current state.
 import * as THREE from 'three';
 import { sfx } from './audio.js';
-
-const MATS = {};
-function mat(kind) {
-  if (MATS[kind]) return MATS[kind];
-  const m = {
-    door: new THREE.MeshStandardMaterial({ color: '#5d6873', metalness: 0.45, roughness: 0.45 }),
-    doorStripe: new THREE.MeshStandardMaterial({ color: '#ffd60a', roughness: 0.6 }),
-    panel: new THREE.MeshStandardMaterial({ color: '#b9bec4', metalness: 0.2, roughness: 0.7 }),
-    glass: new THREE.MeshStandardMaterial({ color: '#bfe6ff', transparent: true, opacity: 0.32, roughness: 0.05, metalness: 0.1, depthWrite: false }),
-    switch: new THREE.MeshStandardMaterial({ color: '#2b2f36', roughness: 0.5 }),
-    board: new THREE.MeshStandardMaterial({ color: '#8a6440', roughness: 0.9 }),
-    boardDark: new THREE.MeshStandardMaterial({ color: '#5e4229', roughness: 0.95 }),
-    barrel: new THREE.MeshStandardMaterial({ color: '#c8352a', roughness: 0.55, metalness: 0.25 }),
-    barrelBand: new THREE.MeshStandardMaterial({ color: '#ffd60a', roughness: 0.6 }),
-    lightOn: new THREE.MeshBasicMaterial({ color: '#2bd66a' }),
-    lightOff: new THREE.MeshBasicMaterial({ color: '#ff3b30' }),
-  }[kind];
-  MATS[kind] = m; return m;
-}
+import { barrelProp, boardProp, panelProp, glassProp, doorProp, switchProp } from './props.js';
 
 export class Breakables {
   constructor(game, defs) {
@@ -33,38 +15,12 @@ export class Breakables {
       const b = { ...d, hp: d.hp, maxHp: d.hp, state: d.kind === 'door' ? 'open' : 'intact', anim: 0, meshes: [], cooldown: 0, brokenAt: 0 };
       const size = [d.max[0] - d.min[0], d.max[1] - d.min[1], d.max[2] - d.min[2]];
       const centre = [(d.min[0] + d.max[0]) / 2, (d.min[1] + d.max[1]) / 2, (d.min[2] + d.max[2]) / 2];
-      let m;
-      if (d.kind === 'barrel') {   // explosive drum: red cylinder with a hazard band
-        m = new THREE.Mesh(new THREE.CylinderGeometry(size[0] / 2, size[0] / 2, size[1], 12), mat('barrel'));
-        const band = new THREE.Mesh(new THREE.CylinderGeometry(size[0] / 2 + 0.01, size[0] / 2 + 0.01, 0.16, 12), mat('barrelBand')); band.position.y = size[1] * 0.18; m.add(band);
-      } else if (d.kind === 'board') {   // a backing of dark planks with three lighter ones nailed across
-        m = new THREE.Mesh(new THREE.BoxGeometry(...size), mat('boardDark'));
-        const thinX = size[0] < size[2], span = thinX ? size[2] : size[0];
-        for (let i = 0; i < 3; i++) {
-          const pl = new THREE.Mesh(new THREE.BoxGeometry(thinX ? 0.05 : span * 1.08, 0.22, thinX ? span * 1.08 : 0.05), mat('board'));
-          pl.position.set(thinX ? size[0] / 2 + 0.02 : 0, (i - 1) * size[1] * 0.3, thinX ? 0 : size[2] / 2 + 0.02);
-          pl.rotation[thinX ? 'x' : 'z'] = (i - 1) * 0.12 + 0.05;
-          m.add(pl);
-          const pl2 = pl.clone(); pl2.position[thinX ? 'x' : 'z'] *= -1; m.add(pl2);
-        }
-      } else m = new THREE.Mesh(new THREE.BoxGeometry(...size), mat(d.kind === 'door' ? 'door' : d.kind));
-      m.position.set(...centre); m.castShadow = d.kind !== 'glass'; m.receiveShadow = true;
-      this.group.add(m); b.mesh = m; b.home = centre; b.size = size;
-      if (d.kind === 'door') {   // hazard stripes on both faces
-        const thinX = size[0] < size[2];
-        for (const s of [-1, 1]) {
-          const st = new THREE.Mesh(new THREE.BoxGeometry(thinX ? 0.02 : size[0] * 0.98, 0.25, thinX ? size[2] * 0.98 : 0.02), mat('doorStripe'));
-          st.position.set(thinX ? s * (size[0] / 2 + 0.01) : 0, -size[1] / 2 + 0.4, thinX ? 0 : s * (size[2] / 2 + 0.01));
-          m.add(st);
-        }
-        b.switchMeshes = (d.switches || []).map(p => {
-          const sw = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.42, 0.3), mat('switch'));
-          sw.position.set(p[0], p[1] + 1.2, p[2]); this.group.add(sw);
-          const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.1, 0.32), mat('lightOn'));
-          lamp.position.y = 0.16; sw.add(lamp); sw.userData.lamp = lamp;
-          return sw;
-        });
-      }
+      const m = d.kind === 'barrel' ? barrelProp(size[0] / 2, size[1]) : d.kind === 'board' ? boardProp(size) : d.kind === 'glass' ? glassProp(size) : d.kind === 'door' ? doorProp(size) : panelProp(size);
+      m.position.set(...centre);
+      // light from the open side: the middle of a wall panel is inside the wall
+      const thin = size[0] < size[2] ? 0 : 2, q = [...centre]; if (d.kind !== 'barrel') q[thin] += size[thin] / 2 + 0.35; else q[1] += size[1] / 2 + 0.2;
+      m.relight(1, ...q); this.group.add(m); b.mesh = m; b.home = centre; b.size = size;
+      if (d.kind === 'door') b.switchMeshes = (d.switches || []).map(p => { const sw = switchProp(); sw.position.set(p[0], p[1] + 1.2, p[2]); sw.relight(1, p[0], p[1] + 1.6, p[2]); this.group.add(sw); return sw; });
       for (const box of d.boxes) box.brk = b;
       this.list.push(b); this.byId.set(b.id, b);
       this._apply(b, true);
@@ -108,7 +64,7 @@ export class Breakables {
     if (b.kind === 'door' && b.state === 'broken') b.mesh.visible = false;
     else if (b.kind === 'door') b.mesh.visible = true;
     if (instant) b.anim = solid ? 1 : 0;
-    if (b.switchMeshes) for (const sw of b.switchMeshes) sw.userData.lamp.material = b.state === 'open' ? mat('lightOn') : mat('lightOff');
+    if (b.switchMeshes) for (const sw of b.switchMeshes) sw.tint(b.state === 'open' ? '#3ee07a' : '#ff4a3a');
   }
 
   // ---------------------------------------------------------------- interaction
@@ -190,7 +146,7 @@ export class Breakables {
       return;
     }
     if (broke) {
-      const col = b.kind === 'glass' ? '#dff4ff' : b.kind === 'door' ? '#5d6873' : b.kind === 'board' ? '#8a6440' : '#b9bec4';
+      const col = b.kind === 'glass' ? '#dff4ff' : b.kind === 'door' ? '#748098' : b.kind === 'board' ? '#b27e48' : '#c9cedb';
       g.effects.burst(c, b.kind === 'glass' ? 30 : 40, col, 5, 0.9, null, 9, b.kind === 'glass' ? 0.06 : 0.1);
       g.effects.smoke(c, [0, 0.6, 0], '#bbbbbb', 1.4, 0.9, 2.5, 0.5);
       if (b.kind !== 'glass') g.effects.sparks(c, 16, null);
@@ -217,12 +173,9 @@ export class Breakables {
       b.anim += Math.sign(target - b.anim) * Math.min(Math.abs(target - b.anim), dt / 0.6);
       // door rises out of the floor slot
       b.mesh.position.y = b.home[1] - (1 - b.anim) * (b.size[1] - 0.12);
-      // tint with damage
-      const k = b.hp / b.maxHp;
-      if (b.mesh.material === mat('door') && k < 0.999) { b.mesh.material = b.mesh.material.clone(); }
-      if (b.mesh.material !== mat('door')) b.mesh.material.color.setRGB(0.36 + (1 - k) * 0.3, 0.41 * (0.6 + 0.4 * k), 0.45 * (0.6 + 0.4 * k));
+      const k = b.hp / b.maxHp; b.mesh.L.tint.set(0.455 + (1 - k) * 0.3, 0.502 * (0.55 + 0.45 * k), 0.596 * (0.5 + 0.5 * k));   // reddens with damage
     }
   }
 
-  dispose() { this.g.scene.remove(this.group); }
+  dispose() { this.g.scene.remove(this.group); for (const c of this.group.children) c.free(); }
 }

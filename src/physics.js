@@ -93,8 +93,8 @@ export class World {
   // all = also hit see-through blockers (noRay: chain-link fences) — used for walkability, not bullets/sight
   raycast(ox, oy, oz, dx, dy, dz, maxDist = 200, all = false) {
     // Walk the grid cells along the ray (2D DDA in XZ), testing boxes in each.
-    let best = null, bestT = maxDist;
-    const c = this.cell;
+    let best = null, bestT = maxDist, ba = -1, bs = 0;
+    const c = this.cell, marks = this._marks;
     let cx = Math.floor(ox / c), cz = Math.floor(oz / c);
     const stepX = dx > 0 ? 1 : -1, stepZ = dz > 0 ? 1 : -1;
     const tDeltaX = Math.abs(dx) > 1e-9 ? Math.abs(c / dx) : Infinity;
@@ -106,12 +106,13 @@ export class World {
     for (let i = 0; i < 400; i++) {
       const arr = this.grid.get(cx * 4096 + cz);
       if (arr) {
-        for (const b of arr) {
-          if (this._marks[b.id] === stamp) continue;
-          this._marks[b.id] = stamp;
+        for (let q = 0; q < arr.length; q++) {
+          const b = arr[q];
+          if (marks[b.id] === stamp) continue;
+          marks[b.id] = stamp;
           if (b.off || (b.noRay && !all)) continue;
-          const r = rayBox(ox, oy, oz, dx, dy, dz, b.min, b.max);
-          if (r && r.t < bestT) { bestT = r.t; best = { t: r.t, box: b, normal: r.normal }; }
+          const t = rayHit(ox, oy, oz, dx, dy, dz, b.min, b.max);
+          if (t >= 0 && t < bestT) { bestT = t; best = b; ba = HIT_AXIS; bs = HIT_SIGN; }
         }
       }
       if (best && bestT <= tCell) break;
@@ -119,7 +120,9 @@ export class World {
       else { tCell = tMaxZ; tMaxZ += tDeltaZ; cz += stepZ; }
       if (tCell > bestT || tCell > maxDist) break;
     }
-    return best;
+    if (!best) return null;
+    const normal = [0, 0, 0]; if (ba >= 0) normal[ba] = bs;
+    return { t: bestT, box: best, normal };
   }
 
   lineOfSight(a, b, all = false) {
@@ -131,24 +134,30 @@ export class World {
   }
 }
 
-export function rayBox(ox, oy, oz, dx, dy, dz, min, max) {
+// Distance to a box along a ray, or -1 for a miss; the face that was hit is left in HIT_AXIS / HIT_SIGN
+// (axis -1 = started inside). Written without allocations: this runs thousands of times a second.
+let HIT_AXIS = -1, HIT_SIGN = 0;
+function rayHit(ox, oy, oz, dx, dy, dz, min, max) {
   let tmin = -Infinity, tmax = Infinity, axis = -1, sign = 0;
-  const o = [ox, oy, oz], d = [dx, dy, dz];
   for (let i = 0; i < 3; i++) {
-    if (Math.abs(d[i]) < 1e-12) {
-      if (o[i] < min[i] || o[i] > max[i]) return null;
+    const o = i === 0 ? ox : i === 1 ? oy : oz, d = i === 0 ? dx : i === 1 ? dy : dz;
+    if (Math.abs(d) < 1e-12) {
+      if (o < min[i] || o > max[i]) return -1;
     } else {
-      let t1 = (min[i] - o[i]) / d[i], t2 = (max[i] - o[i]) / d[i];
-      let s = -1;
+      let t1 = (min[i] - o) / d, t2 = (max[i] - o) / d, s = -1;
       if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; s = 1; }
       if (t1 > tmin) { tmin = t1; axis = i; sign = s; }
       if (t2 < tmax) tmax = t2;
-      if (tmin > tmax) return null;
+      if (tmin > tmax) return -1;
     }
   }
-  if (tmax < 0) return null;
-  if (tmin < 0) return { t: 0, normal: [0, 0, 0] }; // started inside
-  const normal = [0, 0, 0];
-  if (axis >= 0) normal[axis] = sign;
-  return { t: tmin, normal };
+  if (tmax < 0) return -1;
+  if (tmin < 0) { HIT_AXIS = -1; return 0; }   // started inside
+  HIT_AXIS = axis; HIT_SIGN = sign;
+  return tmin;
+}
+export function rayBox(ox, oy, oz, dx, dy, dz, min, max) {
+  const t = rayHit(ox, oy, oz, dx, dy, dz, min, max); if (t < 0) return null;
+  const normal = [0, 0, 0]; if (HIT_AXIS >= 0) normal[HIT_AXIS] = HIT_SIGN;
+  return { t, normal };
 }
