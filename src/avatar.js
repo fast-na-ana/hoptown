@@ -199,7 +199,7 @@ export class Avatar {
 
   // st: { pos, yaw, pitch, vel, crouched, airborne, sliding, alive, weapon } + optional { reload 0..1, protect, zombie, hp, ground(x, y, z) }
   update(dt, st) {
-    dt = Math.min(dt, 0.1); this.t += dt; this.age += dt;
+    dt = Math.max(0, Math.min(dt || 0, 0.1)); this.t += dt; this.age += dt;
     const a = this.bones, L = this.L, dead = !st.alive;
     // ---- alive <-> dead
     if (dead && !this.dead) { this.dead = true; this.deadT = 0; this.tag.visible = false; this.fall = st.pos[1]; this.fallV = 0; this.floor = st.ground ? st.ground(st.pos[0], st.pos[1], st.pos[2]) : st.pos[1]; this.gunV = [(Math.random() - 0.5) * 1.6, 2.2, (Math.random() - 0.5) * 1.6]; this.gunSpin = (Math.random() - 0.5) * 9; this.G0 = this.G.clone(); }

@@ -564,7 +564,7 @@ function dynTick(d, now) {
 // ---------------------------------------------------------------- loop
 let lastRaf = performance.now();
 let fpsFrames = 0, fpsT = performance.now(), worst = 0, lastT = 0;
-function frame(t) {
+function frame(t = performance.now()) {
   requestAnimationFrame(frame);
   lastRaf = performance.now();
   measureRefresh(t - lastT); dynTick(t - lastT, t); lastT = t;

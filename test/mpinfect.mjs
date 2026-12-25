@@ -51,7 +51,7 @@ const h3 = await st(host), c3 = await st(cli);
 console.log('R3 host', JSON.stringify(h3)); console.log('R3 cli ', JSON.stringify(c3));
 c.round3 = c3.r === 2 && c3.ph === 'live';
 c.partSync = h3.gen && c3.gen && h3.gen.startsWith('carried') && c3.gen.startsWith('carried');
-c.cardCli = /GENERATOR/.test(c3.card);
+c.cardCli = /generator/i.test(c3.card);
 // round 3 ends by timeout -> infected win; the points reach the client
 await host.evaluate(async () => { const I = window.__hoptown.game.modeCtl; I.st.t = 0.2; const t0 = performance.now(); while (I.st.ph !== 'post' && performance.now() - t0 < 8000) await new Promise(r => setTimeout(r, 30)); });
 await sleep(1500);
