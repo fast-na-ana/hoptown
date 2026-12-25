@@ -274,7 +274,7 @@ export function build(world, scene) {
   B.visual([-120, -1, -200], [120, -0.6, -40], 'water');
 
   const afkSpawns = K.afkBox(60);
-  const { group, padRings } = K.finalize(scene, { leaf: '#5d9a3f', sunOff: [28, 44, 22] });
+  const { group, padRings } = K.finalize(scene, { sunOff: [28, 44, 22] });
 
   // ------------------------------------------------------------------ spawns, flags, nav
   const atk = [[-6, 0, 42], [0, 0, 42.5], [6, 0, 42], [-3, 0, 38.5], [3, 0, 38.5], [-9, 0, 38.5], [9, 0, 38.5]];
@@ -334,7 +334,7 @@ export function build(world, scene) {
         { id: 'B', min: [-46, -1.8, -9.5], max: [-29, 2.5, 3], mark: [-40.5, FB, -2.5], floor: FB + 0.04 },
       ],
     },
-    env: { ambient: 'motes', dust: '#e9e4d8', cloud: '#ffffff', top: '#4f8fd0', mid: '#b8d6ea', bot: '#eef3f5', fog: '#d4e3ea', hemiSky: '#eef6ff', hemiGround: '#a79f8c', sun: '#fff4e2', sunI: 2.15, bounce: 0.6, clouds: 0.45 },
+    env: { ambient: 'motes', dust: '#f1ece0', top: '#2f97ec', mid: '#8fdcf8', horizon: '#e4fbff', sun: '#fff0cc', sunK: 0.4, shade: '#abc6ee', shadeK: 0.97, indoor: '#b9b3b4', indoorK: 0.87, fogNear: 60, fogFar: 190 },
     preview: { radius: 52, height: 30 },
   };
 }

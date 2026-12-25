@@ -1,7 +1,6 @@
 // ARMORY page: every gun by class, a live 3D preview, real stats, and per-gun attachments that
 // unlock with kills. Equip a primary + sidearm for the loadout modes.
 import * as THREE from 'three';
-import { EXPOSURE } from './gfx.js';
 import { WEAPONS, PRIMARIES, SECONDARIES, GUN_CLASS } from './config.js';
 import { ICONS } from './hud.js';
 import { profile } from './profile.js';
@@ -131,7 +130,7 @@ class GunPreview {
   constructor() {
     this.canvas = document.createElement('canvas'); this.canvas.className = 'ar-canvas';
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true });
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace; this.renderer.toneMapping = THREE.CustomToneMapping; this.renderer.toneMappingExposure = EXPOSURE;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.scene = new THREE.Scene();
     this.scene.add(new THREE.HemisphereLight('#ffffff', '#5a5a50', 1.7));

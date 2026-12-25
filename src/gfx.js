@@ -1,139 +1,279 @@
-// Graphics core: shared uniforms, the world material (Lambert + baked lighting), quality profiles
-// and GPU detection. Everything static in a map is lit by three things:
-//   baked ambient  - per-vertex ambient occlusion x how much sky the spot can see (rooms are darker)
-//   the sun        - live shadow map near the camera, fading to baked per-vertex sun shadows further out
-//   baked lamps    - light pools from lamps (used by the dusk map)
-// so the per-pixel cost stays close to a plain diffuse material.
+// Graphics core. One small shader draws everything in the game, in a pixel-art style:
+//   - textures are tiny tiles at 16 texels per metre, with crisp but anti-aliased texel edges
+//   - light is worked out once per texel, so shadows and shading follow the same pixel grid
+//   - colours are authored directly in display space (what you pick is what you see, no tone mapping)
+// Light = ambient (blue outdoors, warm indoors, darkened by baked occlusion) + sun x shadow + lamps.
+// The sun never moves, so the whole map's shadows are rendered once into one map; only players and
+// other moving things are redrawn into a second, small shadow map.
 import * as THREE from 'three';
 
+export const TPM = 16;   // texels per metre on every world surface
+const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); WHITE.needsUpdate = true;
+export const rgb = (hex, k = 1) => { const c = new THREE.Color(hex).convertLinearToSRGB(); return new THREE.Vector3(c.r * k, c.g * k, c.b * k); };
+
 export const U = {
-  uShC: { value: new THREE.Vector2(0, 0) },        // centre of the live shadow map on the ground
-  uShF: { value: new THREE.Vector2(20, 27) },      // blend from live to baked sun shadows over this distance
-  uMacro: { value: null },                         // tileable low-frequency noise for large-scale colour variation
-  uTime: { value: 0 },
-  uLampC: { value: new THREE.Color('#ffd9a0') },
-  uLampK: { value: 0 },                            // baked lamp strength (0 = off, day maps)
-  uWind: { value: 1 },
-  uBounce: { value: new THREE.Color(0.3, 0.3, 0.3) },   // light bouncing around inside rooms (keeps ceilings from going black)
+  uTime: { value: 0 }, uWind: { value: 1 },
+  uSunDir: { value: new THREE.Vector3(0.48, 0.76, 0.38).normalize() },
+  uSunC: { value: rgb('#ffe9c0', 0.42) },          // added where the sun reaches
+  uSkyC: { value: rgb('#b4c6ec', 0.92) },          // ambient under open sky
+  uInC: { value: rgb('#b8a99c', 0.86) },           // ambient deep indoors
+  uLampC: { value: new THREE.Vector3() },          // lamp light (dusk map)
+  uFogC: { value: rgb('#cfe6ff') }, uFogR: { value: new THREE.Vector2(45, 140) },
+  uSunMap: { value: WHITE }, uSunMat: { value: new THREE.Matrix4() },
+  uBlast: { value: new THREE.Vector4(0, 0, 0, 0) }, uBlastC: { value: new THREE.Vector3() },   // one moving light (explosions): position, radius
+  uDynMap: { value: WHITE }, uDynMat: { value: new THREE.Matrix4() }, uDyn: { value: new THREE.Vector3() },   // centre x, z, radius (0 = off)
 };
+const ID3 = new THREE.Matrix3();
 
 // build-time quality knobs (set from the graphics profile before a map is built)
 export const BUILD = { foliage: 0.75, aniso: 4 };
-export const EXPOSURE = 1.6;
 
-// Filmic look: AgX (soft highlight roll-off, readable interiors) with a punchy grade so it doesn't look washed out
-THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', () => {
-  const src = THREE.ShaderChunk.tonemapping_pars_fragment, a = src.indexOf('vec3 AgXToneMapping( vec3 color ) {'), b = src.indexOf('\n}', a) + 2;
-  return src.slice(a, b).replace('AgXToneMapping', 'CustomToneMapping').replace('color = agxDefaultContrastApprox( color );', `color = agxDefaultContrastApprox( color );
-	color = pow( color, vec3( 1.18 ) ); { float gl = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) ); color = max( vec3( 0.0 ), gl + ( color - gl ) * 1.32 ); }`);
-});
+const VERT = `
+varying vec2 vP; varying vec3 vW; varying vec3 vN; varying vec2 vF;
+#ifdef BAKE
+attribute vec4 bake; varying vec4 vB;
+#endif
+#ifdef DETAIL
+attribute vec4 px; attribute vec2 mk; varying vec2 vS; varying vec2 vMk;
+#endif
+#ifdef USE_COLOR
+varying vec3 vC;
+#endif
+uniform vec3 uSunDir; uniform mat3 uNRot;
+#ifdef WIND
+uniform float uTime; uniform float uWind; uniform vec2 uWindA;
+#endif
+void main() {
+  #ifdef USE_INSTANCING
+  vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0); vec3 n = mat3(modelMatrix) * mat3(instanceMatrix) * normal;
+  #else
+  vec4 w = modelMatrix * vec4(position, 1.0); vec3 n = mat3(modelMatrix) * normal;
+  #endif
+  n = normalize(uNRot * n);
+  #ifdef WIND
+  { float k = uWindA.y > 0.0 ? clamp(uv.y / uWindA.y, 0.0, 1.0) : 1.0, a = w.x * 0.55 + w.z * 0.4;
+    w.x += (sin(uTime * 1.5 + a) + 0.5 * sin(uTime * 2.7 + a * 2.1 + w.y * 0.7)) * uWindA.x * uWind * k;
+    w.z += cos(uTime * 1.25 + a * 1.3) * uWindA.x * uWind * k * 0.7; }
+  #endif
+  vW = w.xyz; vN = n; vP = uv;
+  // each side of a box gets its own flat shade; the sun side is lifted well above the rest
+  float nl = dot(n, uSunDir);
+  vF = vec2(n.y > 0.0 ? 0.86 + 0.14 * n.y + 0.05 * abs(n.x) : 0.86 + 0.14 * n.y + 0.05 * abs(n.x), smoothstep(0.0, 0.12, nl) * (0.42 + 0.58 * nl));
+  #ifdef FLATLIT
+  vF = vec2(1.0, 0.92);
+  #endif
+  #ifdef BAKE
+  vB = bake;
+  #endif
+  #ifdef DETAIL
+  vP = px.xy; vS = px.zw; vMk = mk;
+  #endif
+  #ifdef USE_COLOR
+  vC = color;
+  #endif
+  gl_Position = projectionMatrix * viewMatrix * w;
+}`;
 
-// Shadow filters: Medium = one bilinear tap (4 reads, crisp), High = a 4x4 tent (16 reads, soft).
-// three.js' own medium filter does 17 reads for every pixel.
-{
-  let c = THREE.ShaderChunk.shadowmap_pars_fragment;
-  const fn = `
-	float shBilinear( sampler2D m, vec2 size, vec2 uv, float z ) {
-		vec2 st = uv * size - 0.5, f = fract( st ), t = 1.0 / size, b = ( floor( st ) + 0.5 ) * t;
-		vec4 d = vec4( texture2DCompare( m, b, z ), texture2DCompare( m, b + vec2( t.x, 0.0 ), z ), texture2DCompare( m, b + vec2( 0.0, t.y ), z ), texture2DCompare( m, b + t, z ) );
-		return mix( mix( d.x, d.y, f.x ), mix( d.z, d.w, f.x ), f.y );
-	}
-	float shTent( sampler2D m, vec2 size, vec2 uv, float z ) {
-		vec2 st = uv * size - 0.5, f = fract( st ), t = 1.0 / size, b = ( floor( st ) + 0.5 ) * t;
-		vec4 wx = vec4( 1.0 - f.x, 1.0, 1.0, f.x ), wy = vec4( 1.0 - f.y, 1.0, 1.0, f.y );
-		float s = 0.0;
-		for ( int j = 0; j < 4; j ++ ) for ( int i = 0; i < 4; i ++ ) s += wx[ i ] * wy[ j ] * texture2DCompare( m, b + vec2( float( i ) - 1.0, float( j ) - 1.0 ) * t, z );
-		return s / 9.0;
-	}
-	float getShadow(`;
-  c = c.replace('float getShadow(', fn);
-  c = c.replace(/#if defined\( SHADOWMAP_TYPE_PCF \)[\s\S]*?#elif defined\( SHADOWMAP_TYPE_VSM \)/, `#if defined( SHADOWMAP_TYPE_PCF )
-			shadow = shBilinear( shadowMap, shadowMapSize, shadowCoord.xy, shadowCoord.z );
-		#elif defined( SHADOWMAP_TYPE_PCF_SOFT )
-			shadow = shTent( shadowMap, shadowMapSize, shadowCoord.xy, shadowCoord.z );
-		#elif defined( SHADOWMAP_TYPE_VSM )`);
-  if (!c.includes('shBilinear( shadowMap') || !c.includes('float shTent(')) console.warn('gfx: three.js shadow chunk changed, using its filter');
-  else THREE.ShaderChunk.shadowmap_pars_fragment = c;
+const FRAG = `
+#include <packing>
+varying vec2 vP; varying vec3 vW; varying vec3 vN; varying vec2 vF;
+#ifdef BAKE
+varying vec4 vB;
+#else
+uniform vec4 uProbe;   // ambient occlusion, sky visibility, lamp light, sun visibility
+#endif
+#ifdef DETAIL
+varying vec2 vS; varying vec2 vMk;
+#endif
+#ifdef USE_COLOR
+varying vec3 vC;
+#endif
+#ifdef MAP
+uniform sampler2D map; uniform vec2 uTex;
+#endif
+uniform vec3 uColor; uniform float uEmis; uniform float uOpac; uniform vec3 uFlash;
+#ifdef LIVE
+uniform float uGone;   // 0 solid .. 1 dissolved, pixel by pixel
+#endif
+#ifdef FINISH
+uniform sampler2D uFin; uniform float uFinK;
+#endif
+uniform vec3 uSunC; uniform vec3 uSkyC; uniform vec3 uInC; uniform vec3 uLampC; uniform vec3 uFogC; uniform vec2 uFogR; uniform float uTime; uniform vec4 uBlast; uniform vec3 uBlastC;
+#ifndef NOSHADOW
+uniform sampler2D uSunMap; uniform mat4 uSunMat; uniform sampler2D uDynMap; uniform mat4 uDynMat; uniform vec3 uDyn;
+#endif
+float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+void main() {
+  // ---- the texel grid: vP is measured in texels
+  vec2 p = vP, gx = dFdx(p), gy = dFdy(p), fw = abs(gx) + abs(gy) + 1e-6;
+  float zoom = max(fw.x, fw.y);                        // texels per screen pixel
+  vec3 c = uColor; float a = uOpac, em = uEmis;
+  #ifdef WATER
+  { // slow pixel ripples: bright lines where two drifting patterns meet
+    float t = floor(uTime * 5.0) / 5.0; vec2 cell = floor(p);
+    float w1 = sin(cell.x * 0.31 + t * 1.1 + sin(cell.y * 0.23 + t * 0.7) * 2.0), w2 = sin(cell.y * 0.37 - t * 0.9 + sin(cell.x * 0.19 - t * 0.6) * 2.0);
+    float r = abs(w1 + w2); c *= 1.0 + (r < 0.16 ? 0.34 : r > 1.55 ? -0.07 : 0.0) * clamp(1.6 - zoom, 0.0, 1.0); }
+  #endif
+  #ifdef MAP
+  { vec2 s = floor(p + 0.5); vec2 q = s + clamp((p - s) / fw, -0.5, 0.5);
+    vec4 t = texture2D(map, q / uTex);
+    #ifdef CUT
+    if (t.a < 0.5) discard;
+    #endif
+    c *= t.rgb; a *= t.a; }
+  #endif
+  #ifdef USE_COLOR
+  c *= vC;
+  #endif
+  #ifdef DETAIL
+  { // painted-on pixels for characters, guns and props: bevelled edges, grain, trims
+    vec2 cell = floor(p), sz = floor(vS + 0.5); float kind = floor(vMk.x + 0.5), k = clamp(1.7 - zoom * 1.1, 0.0, 1.0), n = hash(cell + vMk.y * 17.0) - 0.5;
+    #ifdef LIVE
+    if (uGone > 0.0 && hash(cell * 1.31 + vMk.y * 3.7 + 0.5) < uGone) discard;
+    #endif
+    #ifdef FINISH
+    if (uFinK > 0.5) c = texture2D(uFin, (cell + 0.5) / 16.0).rgb;
+    #endif
+    float top = step(sz.y - 1.5, cell.y), bot = 1.0 - step(0.5, cell.y), lef = 1.0 - step(0.5, cell.x), rig = step(sz.x - 1.5, cell.x);
+    float big = step(4.5, min(sz.x, sz.y)), v = 0.0;
+    if (kind < 0.5) v = n * 0.13 + top * 0.07 - bot * 0.12;                                                       // cloth
+    else if (kind < 1.5) { v = n * 0.05 + top * 0.2 + lef * 0.08 - bot * 0.2 - rig * 0.08;                       // armour plate, with rivets on big ones
+      vec2 e = min(cell, sz - 1.0 - cell); if (big > 0.5 && abs(e.x - 1.0) < 0.5 && abs(e.y - 1.0) < 0.5) v -= 0.22; }
+    else if (kind < 2.5) em = 1.0;                                                                               // glowing trim
+    else if (kind < 3.5) { float d = mod(cell.x + cell.y * 1.0, 11.0); v = (d < 2.5 ? 0.34 : d < 3.5 ? 0.14 : 0.0) + top * 0.18 - bot * 0.15; em = max(em, 0.55); }   // visor / lens
+    else if (kind < 4.5) v = n * 0.06 + top * 0.24 - bot * 0.18 + (cell.y / max(sz.y, 1.0) - 0.5) * 0.12;            // gunmetal
+    else if (kind < 5.5) v = (hash(vec2(floor(cell.x / 5.0 + hash(vec2(cell.y, vMk.y)) * 4.0), cell.y)) - 0.5) * 0.24 + top * 0.1 - bot * 0.12;   // wood
+    else v = n * 0.03 + top * 0.12 - bot * 0.12;                                                                 // plain
+    c *= 1.0 + v * k; }
+  #endif
+  if (uFlash.x + uFlash.y + uFlash.z > 0.0) c += uFlash;
+  // ---- light, evaluated at the centre of the texel
+  vec2 ab = vec2(0.0);
+  if (zoom < 1.0) { vec2 d = floor(p) + 0.5 - p; float det = gx.x * gy.y - gx.y * gy.x; if (abs(det) > 1e-10) ab = clamp(vec2(d.x * gy.y - d.y * gy.x, gx.x * d.y - gx.y * d.x) / det, -60.0, 60.0); }
+  vec3 W = vW + dFdx(vW) * ab.x + dFdy(vW) * ab.y;
+  #ifdef GRID
+  if (zoom < 1.0) W = mix((floor(W * ${TPM}.0) + 0.5) / ${TPM}.0, W, step(vec3(0.5), abs(vN)));
+  #endif
+  #ifdef BAKE
+  vec4 b = clamp(vB + dFdx(vB) * ab.x + dFdy(vB) * ab.y, 0.0, 1.0);
+  #else
+  vec4 b = uProbe;
+  #endif
+  vec3 L = mix(uInC, uSkyC, b.y) * (b.x * vF.x) + uLampC * b.z;
+  float s = vF.y;
+  #ifdef BAKE
+  #define SUNVIS 1.0
+  #else
+  #define SUNVIS b.w
+  #endif
+  if (s > 0.0) {
+    float lit = SUNVIS;
+    #ifndef NOSHADOW
+    vec3 q = W + vN * 0.03, k = (uSunMat * vec4(q, 1.0)).xyz;
+    if (k.x > 0.0 && k.x < 1.0 && k.y > 0.0 && k.y < 1.0) lit *= step(k.z, unpackRGBAToDepth(texture2D(uSunMap, k.xy)));
+    if (lit > 0.0 && distance(W.xz, uDyn.xy) < uDyn.z) { k = (uDynMat * vec4(q, 1.0)).xyz; lit *= step(k.z, unpackRGBAToDepth(texture2D(uDynMap, k.xy))); }
+    #endif
+    L += uSunC * (s * lit * (0.75 + 0.25 * b.x));
+  }
+  if (uBlast.w > 0.0) { float r = max(0.0, 1.0 - distance(W, uBlast.xyz) / uBlast.w); L += uBlastC * r * r; }
+  c *= mix(L, vec3(1.0), min(em, 1.0)) + max(em - 1.0, 0.0);
+  #ifndef NOFOG
+  c = mix(c, uFogC, smoothstep(uFogR.x, uFogR.y, distance(vW, cameraPosition)) * 0.96);
+  #endif
+  gl_FragColor = vec4(c, a);
+}`;
+
+const PROBE = () => new THREE.Vector4(1, 1, 0, 1);
+// o: tex (pixel tile), color, emis (0 lit .. 1 full bright, >1 glows), opacity, cut (alpha-tested), vcol, detail,
+//    bake (baked occlusion attribute), grid (texels aligned to the world grid), wind [metres, texel height of a full sway],
+//    water, double, noFog, noShadow, flatLit (sprites that ignore their normal)
+export function pixMat(o = {}) {
+  const d = {};
+  if (o.tex) d.MAP = ''; if (o.cut) d.CUT = ''; if (o.detail) d.DETAIL = ''; if (o.bake) d.BAKE = ''; if (o.grid) d.GRID = '';
+  if (o.wind) d.WIND = ''; if (o.water) d.WATER = ''; if (o.noFog) d.NOFOG = ''; if (o.noShadow) d.NOSHADOW = ''; if (o.flatLit) d.FLATLIT = ''; if (o.live) d.LIVE = ''; if (o.finish) d.FINISH = '';
+  const m = new THREE.ShaderMaterial({
+    vertexShader: VERT, fragmentShader: FRAG, defines: d, vertexColors: !!o.vcol, fog: false, lights: false, toneMapped: false,
+    side: o.double ? THREE.DoubleSide : THREE.FrontSide,
+    uniforms: { ...U, uNRot: { value: ID3 }, uColor: { value: rgb(o.color || '#ffffff') }, uEmis: { value: o.emis || 0 }, uOpac: { value: o.opacity ?? 1 }, uFlash: { value: new THREE.Vector3() },
+      uProbe: { value: PROBE() }, uWindA: { value: new THREE.Vector2(...(o.wind || [0, 0])) }, uGone: { value: 0 }, uFin: { value: WHITE }, uFinK: { value: 0 }, map: { value: o.tex || null }, uTex: { value: o.tex ? o.tex.userData.size : new THREE.Vector2(1, 1) } },
+  });
+  if (o.fog) m.uniforms.uFogR = { value: new THREE.Vector2(...o.fog) };   // its own fog range (far scenery)
+  if (o.opacity != null && o.opacity < 1) { m.transparent = true; m.depthWrite = !o.noDepth; }
+  m.userData.pix = true;
+  return m;
+}
+// a colour change that keeps the shader's display-space convention
+export function setColor(m, hex) { m.uniforms.uColor.value.copy(rgb(hex)); }
+
+// ---------------------------------------------------------------- sun shadows
+// The map's shadow map: every static box, seen from the sun, drawn once when the map loads.
+const _z = new THREE.Vector3(), _x = new THREE.Vector3(), _y = new THREE.Vector3(), _v = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+const BIAS = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+export function renderSunMap(renderer, caster, sunOff, bounds, size = 2048) {
+  _z.set(...sunOff).normalize(); _x.crossVectors(UP, _z).normalize(); _y.crossVectors(_z, _x);
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const x of [bounds.x0, bounds.x1]) for (const y of [0, bounds.y1]) for (const z of [bounds.z0, bounds.z1]) {
+    _v.set(x, y, z); const a = _v.dot(_x), b = _v.dot(_y), c = _v.dot(_z);
+    x0 = Math.min(x0, a); x1 = Math.max(x1, a); y0 = Math.min(y0, b); y1 = Math.max(y1, b); z0 = Math.min(z0, c); z1 = Math.max(z1, c);
+  }
+  const cam = new THREE.OrthographicCamera((x0 - x1) / 2, (x1 - x0) / 2, (y1 - y0) / 2, (y0 - y1) / 2, 0.1, z1 - z0 + 60);
+  cam.position.copy(_x).multiplyScalar((x0 + x1) / 2).addScaledVector(_y, (y0 + y1) / 2).addScaledVector(_z, z1 + 40);
+  cam.up.copy(_y); cam.lookAt(_v.copy(cam.position).sub(_z)); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+  const rt = new THREE.WebGLRenderTarget(size, size, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthBuffer: true });
+  const scene = new THREE.Scene(); scene.background = null;
+  const mesh = new THREE.Mesh(caster, new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.BackSide })); mesh.frustumCulled = false; scene.add(mesh);
+  const oldT = renderer.getRenderTarget(), oldC = renderer.getClearColor(new THREE.Color()), oldA = renderer.getClearAlpha(), oldS = renderer.shadowMap.enabled, oldAC = renderer.autoClear;
+  renderer.shadowMap.enabled = false; renderer.autoClear = true; renderer.setRenderTarget(rt); renderer.setClearColor(0xffffff, 1); renderer.clear(); renderer.render(scene, cam);
+  renderer.setRenderTarget(oldT); renderer.setClearColor(oldC, oldA); renderer.shadowMap.enabled = oldS; renderer.autoClear = oldAC;
+  mesh.material.dispose();
+  const mat = new THREE.Matrix4().multiplyMatrices(BIAS, cam.projectionMatrix).multiply(cam.matrixWorldInverse);
+  mat.elements[14] -= 0.02 / (cam.far - cam.near);   // 2 cm of slack against rounding
+  return { rt, mat, use() { U.uSunMap.value = rt.texture; U.uSunMat.value.copy(mat); U.uSunDir.value.set(...sunOff).normalize(); }, dispose() { if (U.uSunMap.value === rt.texture) U.uSunMap.value = WHITE; rt.dispose(); } };
+}
+export function clearSunMap() { U.uSunMap.value = WHITE; U.uDyn.value.z = 0; U.uDynMap.value = WHITE; }
+
+// Moving things: a normal three.js directional shadow camera that follows the player, snapped to its own texels.
+export function setupDynShadow(sun, prof) {
+  sun.castShadow = prof.shadowSize > 0;
+  const R = prof.shadowR || 24;
+  sun.shadow.mapSize.set(prof.shadowSize || 512, prof.shadowSize || 512);
+  Object.assign(sun.shadow.camera, { left: -R, right: R, top: R, bottom: -R, near: 1, far: 150 }); sun.shadow.camera.updateProjectionMatrix();
+  if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+  sun.userData.R = R; U.uDyn.value.z = 0; U.uDynMap.value = WHITE;
+}
+export function followDyn(sun, sunOff, x, y, z) {
+  const R = sun.userData.R || 24, texel = 2 * R / sun.shadow.mapSize.x;
+  _z.set(sunOff[0], sunOff[1], sunOff[2]).normalize(); _x.crossVectors(UP, _z).normalize(); _y.crossVectors(_z, _x);
+  _v.set(x, y, z); const a = _v.dot(_x), b = _v.dot(_y);
+  _v.addScaledVector(_x, Math.round(a / texel) * texel - a).addScaledVector(_y, Math.round(b / texel) * texel - b);
+  sun.target.position.copy(_v); sun.target.updateMatrixWorld();
+  sun.position.copy(_v).addScaledVector(_z, 70); sun.updateMatrixWorld();
+  sun.userData.at = [_v.x, _v.z];
+}
+// after a frame that redrew the shadow map: hand it to the shader
+export function useDyn(sun) {
+  if (!sun.castShadow || !sun.shadow.map) { U.uDyn.value.z = 0; return; }
+  U.uDynMap.value = sun.shadow.map.texture; U.uDynMat.value.copy(sun.shadow.matrix); U.uDynMat.value.elements[14] -= 0.03 / 149;
+  U.uDyn.value.set(sun.userData.at[0], sun.userData.at[1], sun.userData.R * 0.92);
 }
 
-// lights_fragment_begin with the directional shadow line swapped for a live/baked blend
-const LIGHTS = THREE.ShaderChunk.lights_fragment_begin.replace(
-  /#if defined\( USE_SHADOWMAP \) && \( UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS \)\s*directionalLightShadow = directionalLightShadows\[ i \];\s*directLight\.color \*= ([^;]+);\s*#endif/,
-  (all, expr) => `
-		#if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS )
-		directionalLightShadow = directionalLightShadows[ i ];
-		{
-			// only read the shadow map where the sun can matter: lit faces inside the live range
-			float shLive = 0.0;
-			if ( dot( geometryNormal, directLight.direction ) > 0.0 ) {
-				#ifdef HAS_BAKE
-				float shFade = smoothstep( uShF.x, uShF.y, length( vWPos.xz - uShC ) );
-				shLive = vBake.y;
-				if ( shFade < 1.0 && vBake.y > 0.0 ) shLive = mix( ${expr}, vBake.y, shFade );
-				else if ( shFade < 1.0 ) shLive = mix( ${expr}, 0.0, shFade );
-				#else
-				shLive = ${expr};
-				#endif
-			}
-			directLight.color *= shLive;
-		}
-		#elif defined( HAS_BAKE )
-		directLight.color *= vBake.y;
-		#endif`);
-if (!LIGHTS.includes('HAS_BAKE')) console.warn('gfx: three.js light chunk changed, baked sun shadows disabled');
-
-// opts: map, color, emissive, emissiveI, opacity, doubleSide, macro (0..1 colour variation), wind (metres), windH, bake, flat, vcol
-export function worldMat(o = {}) {
-  const m = new THREE.MeshLambertMaterial({
-    map: o.map || null, color: o.color || '#ffffff', emissive: o.emissive || '#000000', emissiveIntensity: o.emissiveI ?? (o.emissive ? 0.8 : 0),
-    flatShading: !!o.flat, vertexColors: !!o.vcol,
-  });
-  if (o.opacity != null && o.opacity < 1) { m.transparent = true; m.opacity = o.opacity; }
-  if (o.doubleSide) m.side = THREE.DoubleSide;
-  if (o.noDepth) m.depthWrite = false;
-  const bake = o.bake !== false, macro = o.macro || 0, wind = o.wind || 0, windH = o.windH ?? 1;
-  m.userData.world = true;
-  m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, U, { uMacroK: { value: macro }, uWindA: { value: wind }, uWindH: { value: windH } });
-    s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>
-        ${bake ? 'attribute vec4 bake; varying vec4 vBake;' : ''}
-        varying vec3 vWPos; uniform float uTime; uniform float uWind; uniform float uWindA; uniform float uWindH;`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        ${wind ? `{ float ww = clamp(position.y * uWindH, 0.0, 1.0); float ph = position.x * 0.45 + position.z * 0.35;
-          transformed.x += (sin(uTime * 1.6 + ph) + 0.5 * sin(uTime * 3.1 + ph * 2.3)) * uWindA * uWind * ww;
-          transformed.z += (cos(uTime * 1.3 + ph * 1.2)) * uWindA * uWind * ww * 0.7; }` : ''}`)
-      .replace('#include <project_vertex>', `#include <project_vertex>
-        vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
-        ${bake ? 'vBake = bake;' : ''}`);
-    s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>
-        ${bake ? '#define HAS_BAKE\n        varying vec4 vBake;' : ''}
-        varying vec3 vWPos; uniform vec2 uShC; uniform vec2 uShF; uniform sampler2D uMacro; uniform float uMacroK; uniform vec3 uLampC; uniform float uLampK; uniform vec3 uBounce; uniform float uTime;`)
-      .replace('#include <map_fragment>', `#include <map_fragment>
-        ${macro ? `{ vec3 wn = abs(normalize(cross(dFdx(vWPos), dFdy(vWPos))));
-          vec2 mu = wn.y > 0.6 ? vWPos.xz : (wn.x > wn.z ? vWPos.zy : vWPos.xy);
-          vec3 mt = texture2D(uMacro, mu * 0.045).rgb; float mn = mt.r * 0.6 + mt.g * 0.4;
-          diffuseColor.rgb *= 1.0 + (mn - 0.5) * 2.0 * uMacroK; }` : ''}
-        ${o.water ? `{ vec2 wp = vWPos.xz; float w1 = texture2D(uMacro, wp * 0.23 + uTime * vec2(0.012, 0.008)).g, w2 = texture2D(uMacro, wp * 0.31 - uTime * vec2(0.009, 0.013)).g;
-          float rip = abs(w1 - w2); float caus = smoothstep(0.05, 0.0, rip); float fr = pow(1.0 - abs(dot(normalize(cameraPosition - vWPos), vec3(0.0, 1.0, 0.0))), 3.0);
-          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.6 + 0.12, caus * 0.45); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.78, 0.9), fr * 0.7); }` : ''}`)
-      .replace('#include <lights_fragment_begin>', LIGHTS)
-      .replace('#include <aomap_fragment>', bake ? `
-        reflectedLight.indirectDiffuse *= vBake.x;
-        reflectedLight.indirectDiffuse += uBounce * vBake.x * BRDF_Lambert(material.diffuseColor);
-        reflectedLight.directDiffuse *= mix(1.0, vBake.x, 0.18);
-        reflectedLight.indirectDiffuse += uLampC * (vBake.z * uLampK) * BRDF_Lambert(material.diffuseColor);` : '#include <aomap_fragment>');
-  };
-  m.customProgramCacheKey = () => `world|${bake ? 1 : 0}|${macro ? 1 : 0}|${wind ? 1 : 0}|${o.water ? 1 : 0}`;
-  return m;
+// neutral studio light for the locker, armory and thumbnails (they draw with their own renderer)
+let saved = null;
+export function studioLight(on) {
+  if (on && !saved) {
+    saved = {}; for (const k in U) saved[k] = U[k].value && U[k].value.clone && !U[k].value.isTexture ? U[k].value.clone() : U[k].value;
+    clearSunMap(); U.uSunDir.value.set(0.35, 0.75, 0.55).normalize(); U.uSunC.value.copy(rgb('#fff0d8', 0.4)); U.uSkyC.value.copy(rgb('#c4cee6', 0.95)); U.uFogR.value.set(900, 1000); U.uLampC.value.set(0, 0, 0);
+  } else if (!on && saved) {
+    for (const k in U) { if (U[k].value && U[k].value.copy && !U[k].value.isTexture) U[k].value.copy(saved[k]); else U[k].value = saved[k]; }
+    saved = null;
+  }
 }
 
 // ---------------------------------------------------------------- quality
 export const PRESETS = {
   low:    { scale: 0.75, dprCap: 1, aa: false, shadows: 'off', shadowSize: 0,    shadowR: 0,  aniso: 2, density: 0.55, foliage: 0.4 },
-  medium: { scale: 1,    dprCap: 1, aa: true,  shadows: 'on',  shadowSize: 1024, shadowR: 28, aniso: 4, density: 0.85, foliage: 0.75 },
-  high:   { scale: 1,    dprCap: 1.5, aa: true, shadows: 'high', shadowSize: 2048, shadowR: 38, aniso: 8, density: 1,   foliage: 1 },
+  medium: { scale: 1,    dprCap: 1, aa: true,  shadows: 'on',  shadowSize: 1024, shadowR: 24, aniso: 4, density: 0.85, foliage: 0.75 },
+  high:   { scale: 1,    dprCap: 1.5, aa: true, shadows: 'high', shadowSize: 2048, shadowR: 34, aniso: 8, density: 1,   foliage: 1 },
 };
 // merge the preset with the player's overrides
 export function gfxProfile(s) {
@@ -144,7 +284,7 @@ export function gfxProfile(s) {
     renderScale: Math.max(0.4, Math.min(1.5, (s.resScale || 1) * P.scale)),
     shadows: sh,
     shadowSize: sh === 'off' ? 0 : sh === 'high' ? 2048 : 1024,
-    shadowR: sh === 'high' ? 38 : 28,
+    shadowR: sh === 'high' ? 34 : 24,
     aa: s.aa === undefined || s.aa === null ? P.aa : !!s.aa,
   };
 }

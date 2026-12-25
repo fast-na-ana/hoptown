@@ -2,7 +2,7 @@
 // 3D preview), ARMORY (guns, stats and attachments, see armory.js) and PROFILE (level, career
 // stats, achievements and the account box). Plus the level chip in the nav.
 import * as THREE from 'three';
-import { EXPOSURE } from './gfx.js';
+import { studioLight } from './gfx.js';
 import { profile } from './profile.js';
 import { SKINS, FINISHES, ACHIEVEMENTS, RARITY, unlockText, skinById, finishById } from './cosmetics.js';
 import { Avatar } from './avatar.js';
@@ -54,7 +54,7 @@ export function close() {
   if (!current) return;
   const was = current; current = null; leave(was);
   $('screen').hidden = true;
-  stopPreview(); stopArmory(); peek = null;
+  stopPreview(); stopArmory(); peek = null; studioLight(false);
   ctx.onNav(null); paintChip();
 }
 
@@ -63,6 +63,7 @@ const head = (title, sub) => `<div class="scr-head"><h2>${title}</h2><span>${sub
 function render() {
   const el = $('screen');
   if (current !== 'locker') stopPreview();
+  studioLight(current === 'locker' || current === 'armory');
   if (current === 'locker') el.innerHTML = lockerHtml();
   else if (current === 'profile') el.innerHTML = profileHtml();
   else if (current === 'armory') el.innerHTML = head('Armory', 'Pick your guns and fit attachments') + renderArmory(ctx);
@@ -139,7 +140,7 @@ class SkinPreview {
   attach() {
     if (this.renderer) this.renderer.dispose();
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true });
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace; this.renderer.toneMapping = THREE.CustomToneMapping; this.renderer.toneMappingExposure = EXPOSURE;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     const down = (e) => { this.drag = e.clientX; this.canvas.setPointerCapture(e.pointerId); };
     const move = (e) => { if (this.drag !== null) { this.yaw += (e.clientX - this.drag) * 0.012; this.drag = e.clientX; } };

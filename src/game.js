@@ -1,7 +1,7 @@
 // Core game: players, combat, projectiles, match flow, networking glue and rendering.
 import * as THREE from 'three';
-import { U, BUILD, gfxProfile } from './gfx.js';
-import { makeSky, applyEnv, envMap, setupSunShadow, followSun } from './sky.js';
+import { U, BUILD, gfxProfile, renderSunMap, clearSunMap, setupDynShadow, followDyn, useDyn, pixMat } from './gfx.js';
+import { addSky, applyEnv, updateSky } from './sky.js';
 import { SIM_DT, PLAYER, MOVE, WEAPONS, GRENADE, BLINK, MATCH, STREAKS, COLORS, KNIFE, PRIMARIES, SECONDARIES, GUNS, DEFAULT_LOADOUT, PLANT } from './config.js';
 import { World, rayBox } from './physics.js';
 import { buildMap, defaultMapFor } from './maps/index.js';
@@ -21,7 +21,7 @@ import { ViewModel } from './viewmodel.js';
 import { Effects } from './effects.js';
 import { Hud, niceName } from './hud.js';
 import { sfx, setListener, setAmbience, setSpace } from './audio.js';
-import { surfaceOf } from './mapkit.js';
+import { surfaceOf, shadowCaster } from './mapkit.js';
 import { Bot, BOT_NAMES } from './bots.js';
 import { PlantMode } from './plant.js';
 import { loadoutHtml, LOADOUT_KEYS } from './panels.js';
@@ -174,15 +174,15 @@ export class Game {
 
   _applyEnv() {
     const e = this.map.env;
-    applyEnv(e, { sky: this.sky, fog: this.scene.fog, hemi: this.hemi, sun: this.sun });
-    this.sunOff = e.sunOff || [28, 44, 22];
+    applyEnv(e, this.sky);
+    this.sunOff = this.map.light.sun.sunOff;
+    if (this._sunFor !== this.map) {   // the whole map's sun shadows, drawn once
+      this._sunFor = this.map; if (this.sunMap) this.sunMap.dispose();
+      const g = shadowCaster(this.map.light.sun); this.sunMap = renderSunMap(this.renderer, g, this.sunOff, this.map.light.sun.bounds); g.dispose();
+    }
+    this.sunMap.use();
     const [bed, room] = AMBIENCE[this.map.id || this.mapId] || AMBIENCE.maple; setAmbience(bed); setSpace(room);
     if (this.effects) this.effects.setAmbient(e.ambient || null, e.cloud || '#ffffff');
-    if (this._envFor !== this.map.id) {
-      this._envFor = this.map.id;
-      if (this.scene.environment) this.scene.environment.dispose();
-      try { this.scene.environment = envMap(this.renderer, e); this.scene.environmentIntensity = 0.55; } catch (err) { console.warn('env', err); }
-    }
   }
 
   // ---------------------------------------------------------------- teams
@@ -342,7 +342,7 @@ export class Game {
     if (mapChanged2) {
       this._builtMap = mapId;
       this.scene.remove(this.map.group);
-      this.map.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (m.map) m.map.dispose(); m.dispose(); }); });
+      this.map.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.dispose()); });   // tiles are shared between maps
       this.world = new World();
       this.brk.dispose();
       this.map = buildMap(this.mapId, this.world, this.scene);
@@ -390,10 +390,8 @@ export class Game {
   // ---------------------------------------------------------------- scene
   _setupScene() {
     const scene = this.scene = new THREE.Scene();
-    scene.fog = new THREE.Fog('#cfe6ff', 45, 140);
-    this.sky = makeSky(); scene.add(this.sky);
-    this.hemi = new THREE.HemisphereLight('#d9ecff', '#6b8f4e', 1.25); scene.add(this.hemi);
-    this.sun = new THREE.DirectionalLight('#fff3dc', 2.4); scene.add(this.sun); scene.add(this.sun.target);
+    this.sky = addSky(scene);
+    this.sun = new THREE.DirectionalLight('#ffffff', 1); scene.add(this.sun, this.sun.target);   // only used as the camera for moving shadows
     this.applyGraphics();
     this.camera = new THREE.PerspectiveCamera(this.settings.fov || 75, 1, 0.1, 400);
     this.camera.rotation.order = 'YXZ';
@@ -402,7 +400,7 @@ export class Game {
   applyGraphics() {
     const prof = this.prof = gfxProfile(this.settings);
     BUILD.aniso = prof.aniso; BUILD.foliage = prof.foliage;
-    setupSunShadow(this.sun, prof);
+    setupDynShadow(this.sun, prof); this._shT = -1;
     if (this.effects) this.effects.density = prof.density;
   }
 
@@ -1734,8 +1732,7 @@ export class Game {
     this.vm.camera.fov = 60 * (1 + (WEAPONS[L.weapon].adsFov - 1) * v.ads * 0.5);
     this.vm.camera.updateProjectionMatrix();
     setListener(cam.position.x, cam.position.y, cam.position.z, v.yaw);
-    followSun(this.sun, this.sunOff || [28, 44, 22], cam.position.x, cam.position.y, cam.position.z, -Math.sin(cam.rotation.y), -Math.cos(cam.rotation.y));
-    this.sky.position.copy(cam.position);
+    updateSky(this.sky, cam.position, this.time);
     U.uTime.value = this.time % 3600;
   }
 
@@ -1881,7 +1878,13 @@ export class Game {
   }
 
   render() {
-    const r = this.renderer;
+    const r = this.renderer, sun = this.sun, now = performance.now();
+    // players and other moving things: their shadow map is redrawn about 75 times a second at most
+    r.shadowMap.autoUpdate = false;
+    if (sun.castShadow && (this._shT < 0 || now - this._shT > (this.prof.shadows === 'high' ? 6 : 12))) {
+      this._shT = now; const c = this.camera.position, y = this.camera.rotation.y, R = sun.userData.R * 0.35;
+      followDyn(sun, this.sunOff, c.x - Math.sin(y) * R, c.y - 1, c.z - Math.cos(y) * R); sun.shadow.updateMatrices(sun); useDyn(sun); r.shadowMap.needsUpdate = true;
+    }
     r.autoClear = false;
     r.clear();
     r.render(this.scene, this.camera);
@@ -1895,6 +1898,7 @@ export class Game {
     if (this.minimap) this.minimap.toggle(false);
     setAmbience(null);
     if (this.net) this.net.leave();
-    this.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+    if (this.sunMap) this.sunMap.dispose(); clearSunMap();
+    this.scene.traverse(o => { if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); });
   }
 }

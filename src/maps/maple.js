@@ -177,7 +177,7 @@ export function build(world, scene) {
   for (const x of [-14.6, 14.6]) for (let z = -4.2; z < 4.3; z += 1.2) B.visual([x - 0.5, 0.02, z], [x + 0.5, 0.03, z + 0.6], 'white');   // crossings
   K.scenery({ ix: 31, iz: 28, bodies: ['farHouse', 'sidingA', 'sidingB'], roof: 'farRoof', seed: 11 });
   const afkSpawns = K.afkBox(60);
-  const { group, padRings } = K.finalize(scene, { hill: '#86ad6f', leaf: '#4f9e3e', tuft: '#58933a', sunOff: [28, 44, 22] });
+  const { group, padRings } = K.finalize(scene, { tuft: '#74c654', flowers: 0.1, sunOff: [28, 44, 22] });
 
   const spawns = mirrorList([
     [-3, F1, -14], [4, F2, -17.5], [-13.5, 0, -16], [-8, 0, -25], [8, 0, -25], [-26, 0, -12], [22, 0, -11], [-26, 0, -2.5],
@@ -212,7 +212,7 @@ export function build(world, scene) {
 
   return {
     group, padRings, spawns, teamSpawns, flags, afkSpawns, nav, bounds: { minY: -15 },
-    env: { ambient: 'leaves', dust: '#c9bd9c', cloud: '#ffffff', top: '#3d8bff', mid: '#9fd0ff', bot: '#e6f2ff', fog: '#cfe6ff', hemiSky: '#d9ecff', hemiGround: '#6b8f4e', sun: '#fff0d4', sunI: 2.4, clouds: 0.6 },
+    env: { ambient: 'leaves', dust: '#e3d7b2', top: '#3c8cff', mid: '#85c6ff', horizon: '#d4efff', sun: '#ffe9b8', sunK: 0.42, shade: '#a9bdec', shadeK: 0.96, indoor: '#d8cabd', indoorK: 0.98, fogNear: 55, fogFar: 170 },
     preview: { radius: 40, height: 19 },
   };
 }

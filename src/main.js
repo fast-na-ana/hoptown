@@ -12,7 +12,7 @@ import { MAP_LIST, MAPS, mapAllowed, defaultMapFor } from './maps/index.js';
 import { MODES, RULE_OPTIONS, defaultRules, resolveRules, fmtTime, fmtLimit, timeOptions } from './modes.js';
 import { stepMovement, makeMoveState, emptyInput } from './movement.js';
 import { profile } from './profile.js';
-import { gfxProfile, pixelRatio, gpuInfo, EXPOSURE } from './gfx.js';
+import { gfxProfile, pixelRatio, gpuInfo } from './gfx.js';
 import { initScreens, paintChip, close as closeScreen, open as openScreen } from './screens.js';
 
 const $ = (id) => document.getElementById(id);
@@ -32,20 +32,18 @@ const settings = {
 const renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: gfxProfile(settings).aa && !params.has('noaa'), powerPreference: 'high-performance', preserveDrawingBuffer: params.has('test'), stencil: false });
 const GPU = gpuInfo(renderer);
 function applyQuality() {
-  const prof = gfxProfile(settings), had = renderer.shadowMap.enabled, t = renderer.shadowMap.type;
+  const prof = gfxProfile(settings);
   renderer.setPixelRatio(pixelRatio(settings));
   renderer.shadowMap.enabled = prof.shadowSize > 0;
-  renderer.shadowMap.type = prof.shadows === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;   // filters: see gfx.js
+  renderer.shadowMap.type = THREE.BasicShadowMap;   // one hard sample per texel, see gfx.js
   if (game) {
     game.applyGraphics();
-    if (had !== renderer.shadowMap.enabled || t !== renderer.shadowMap.type) game.scene.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.needsUpdate = true); });
     game.onResize();
   }
 }
 applyQuality();
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.CustomToneMapping;   // graded AgX, see gfx.js
-renderer.toneMappingExposure = EXPOSURE;
+renderer.toneMapping = THREE.NoToneMapping;   // colours are authored in display space, see gfx.js
 
 let game = null;
 let last = performance.now();

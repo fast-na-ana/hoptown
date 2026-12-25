@@ -1,7 +1,6 @@
 // Load-time lighting bake for box maps. Faces are split into ~1 m cells and every vertex gets
-//   r = ambient (occlusion by nearby geometry x how much sky it can see)
-//   g = sun visibility (soft, 0..1)
-//   b = lamp light pools
+//   r = occlusion by nearby geometry (corners and creases), g = how much open sky it can see, b = lamp light
+// Sun shadows are not baked here: they come from one shadow map of the whole level (gfx.js renderSunMap).
 // Results are cached per map so the menu preview and the match share one bake.
 
 // Boxes in a uniform XZ grid, for fast any-hit / nearest-hit rays. Box list: Float32Array [x0,y0,z0,x1,y1,z1]*n
@@ -89,8 +88,8 @@ const HEMI = (() => {
 })();
 const SKY = [[0, 1, 0], [0.62, 0.785, 0], [-0.62, 0.785, 0], [0, 0.785, 0.62], [0, 0.785, -0.62], [0.55, 0.62, 0.56], [-0.55, 0.62, -0.56]];
 
-// Light one point: returns [ambient, sun, lamp]
-export function lightPoint(occAO, occSky, P, N, sun, lamps, R = 2.0, AMB_MIN = 0.46) {
+// Light one point: returns [occlusion, sky visibility, lamp light], all 0..1 in display brightness
+export function lightPoint(occAO, occSky, P, N, lamps, R = 2.0) {
   const ox = P[0] + N[0] * 0.03, oy = P[1] + N[1] * 0.03, oz = P[2] + N[2] * 0.03;
   // tangent frame
   let tx, ty, tz;
@@ -104,36 +103,37 @@ export function lightPoint(occAO, occSky, P, N, sun, lamps, R = 2.0, AMB_MIN = 0
     const t = occAO.ray(ox, oy, oz, dx, dy, dz, R, false);
     if (t < R) { const k = 1 - t / R; occ += k * k * 0.55 + k * 0.45; }
   }
-  const ao = Math.max(0.28, 1 - (occ / HEMI.length) * 0.92);
-  // sky visibility (weighted by the face orientation; ceilings see none)
+  const ao = Math.max(0.56, 1 - (occ / HEMI.length) * 0.66);
+  return [ao, skyAt(occSky, ox, oy, oz, N), lampsAt(occSky, lamps, P, N)];
+}
+// how much open sky a surface facing N can see (N null = any direction, for players and guns)
+export function skyAt(occSky, x, y, z, N = null) {
   let w = 0, v = 0;
   for (const d of SKY) {
-    const nd = d[0] * N[0] + d[1] * N[1] + d[2] * N[2];
+    const nd = N ? d[0] * N[0] + d[1] * N[1] + d[2] * N[2] : d[1];
     if (nd <= 0.05) continue;
-    w += nd; if (!occSky.blocked(ox, oy, oz, d[0], d[1], d[2], 60)) v += nd;
+    w += nd; if (!occSky.blocked(x, y, z, d[0], d[1], d[2], 60)) v += nd;
   }
-  const sky = w > 0 ? v / w : 0;
-  // walls and ceilings see part of the sky anyway through the hemisphere light
-  const amb = ao * (AMB_MIN + (1 - AMB_MIN) * sky);
-  // sun: three slightly spread rays for a soft edge
-  let s = 0;
-  const nl = N[0] * sun[0] + N[1] * sun[1] + N[2] * sun[2];
-  if (nl > 0) {
-    const sx = ox + N[0] * 0.02, sy = oy + N[1] * 0.02, sz = oz + N[2] * 0.02;
-    if (!occSky.blocked(sx, sy, sz, sun[0], sun[1], sun[2], 90)) s += 0.5;
-    if (!occSky.blocked(sx, sy, sz, sun[0] + 0.035, sun[1], sun[2] - 0.035, 90)) s += 0.25;
-    if (!occSky.blocked(sx, sy, sz, sun[0] - 0.035, sun[1], sun[2] + 0.035, 90)) s += 0.25;
-  }
-  // lamps
+  return w > 0 ? v / w : 0;
+}
+export function lampsAt(occSky, lamps, P, N = null) {
   let L = 0;
   if (lamps) for (const l of lamps) {
     const lx = l[0] - P[0], ly = l[1] - P[1], lz = l[2] - P[2], d = Math.hypot(lx, ly, lz);
     if (d > l[3] || d < 0.05) continue;
-    const nd = (lx * N[0] + ly * N[1] + lz * N[2]) / d;
+    const nd = N ? (lx * N[0] + ly * N[1] + lz * N[2]) / d : 0.7;
     if (nd <= 0) continue;
-    if (d > 0.6 && occSky.blocked(ox, oy, oz, lx / d, ly / d, lz / d, d - 0.45)) continue;
+    if (d > 0.6 && occSky.blocked(P[0] + (N ? N[0] * 0.03 : 0), P[1] + (N ? N[1] * 0.03 : 0), P[2] + (N ? N[2] * 0.03 : 0), lx / d, ly / d, lz / d, d - 0.45)) continue;
     const f = 1 - (d / l[3]) * (d / l[3]);
-    L += nd * f * f * (l[4] || 1);
+    L += (0.35 + 0.65 * nd) * f * (l[4] || 1);
   }
-  return [Math.min(1, amb), s, Math.min(1, L)];
+  return Math.min(1, L);
+}
+// smooth 3D value noise, 0..1
+function h3(x, y, z) { const h = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return h - Math.floor(h); }
+export function vnoise(x, y, z) {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z), f = (t) => t * t * (3 - 2 * t);
+  const xf = f(x - xi), yf = f(y - yi), zf = f(z - zi), l = (a, b, t) => a + (b - a) * t, H = h3;
+  return l(l(l(H(xi, yi, zi), H(xi + 1, yi, zi), xf), l(H(xi, yi + 1, zi), H(xi + 1, yi + 1, zi), xf), yf),
+    l(l(H(xi, yi, zi + 1), H(xi + 1, yi, zi + 1), xf), l(H(xi, yi + 1, zi + 1), H(xi + 1, yi + 1, zi + 1), xf), yf), zf);
 }

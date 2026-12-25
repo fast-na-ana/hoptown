@@ -1,104 +1,82 @@
-// Sky dome, sun/ambient light rig and the environment map used by shiny materials.
-// Shared by the match and the menu background so both look identical.
+// Pixel sky: a dithered gradient with a square sun (and stars at dusk), blocky drifting clouds, and
+// the function that turns a map's `env` block into light, fog and sky colours.
 import * as THREE from 'three';
-import { U } from './gfx.js';
-import { macroNoise } from './textures.js';
+import { U, rgb, pixMat } from './gfx.js';
+import { mulberry } from './foliage.js';
 
-const SKY_VS = 'varying vec3 vP; void main(){ vP = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }';
 const SKY_FS = `
-uniform vec3 top; uniform vec3 mid; uniform vec3 hor; uniform vec3 sunDir; uniform vec3 sunCol; uniform vec3 cloudCol;
-uniform float cloudAmt; uniform float time; uniform float glow; uniform sampler2D noiseTex; varying vec3 vP;
-float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-void main(){
+uniform vec3 top; uniform vec3 mid; uniform vec3 hor; uniform vec3 sunCol; uniform vec3 uSunDir; uniform float stars; varying vec3 vP;
+float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float bayer(vec2 p) { p = mod(p, 4.0); vec2 h = floor(p / 2.0), l = mod(p, 2.0); float a = l.x + l.y * 2.0 - 2.0 * l.x * l.y * 2.0, b = h.x + h.y * 2.0 - 2.0 * h.x * h.y * 2.0; return (mod(a + 4.0, 4.0) * 4.0 + mod(b + 4.0, 4.0) + 0.5) / 16.0; }
+void main() {
   vec3 d = normalize(vP);
-  float h = max(d.y, 0.0);
-  vec3 c = mix(hor, mid, smoothstep(0.0, 0.18, h));
-  c = mix(c, top, smoothstep(0.08, 0.75, h));
-  float s = max(0.0, dot(d, sunDir));
-  c += sunCol * (pow(s, 6.0) * 0.12 * glow + pow(s, 64.0) * 0.28 * glow);
-  float cov = 0.0;
-  if (cloudAmt > 0.0 && d.y > 0.015) {
-    vec2 uv = d.xz / (d.y + 0.16) * 0.22 + vec2(time * 0.0035, time * 0.0016);
-    float big = texture2D(noiseTex, uv).b;
-    float n = big * 0.62 + texture2D(noiseTex, uv * 2.7 + 0.31).g * 0.26 + 0.06;
-    float n2 = n + (texture2D(noiseTex, uv + sunDir.xz * 0.045).b - big) * 0.62;   // one extra read, towards the sun, for lit edges
-    float t = 1.0 - cloudAmt * 0.62;
-    cov = smoothstep(t, t + 0.22, n) * smoothstep(0.02, 0.16, d.y);
-    float lit = clamp(0.72 + (n - n2) * 3.4, 0.45, 1.15);
-    c = mix(c, mix(hor, cloudCol, 0.72) * lit + sunCol * pow(s, 8.0) * 0.25 * cov, cov * 0.94);
-  }
-  c += sunCol * smoothstep(0.99955, 0.99975, s) * 6.0 * (1.0 - cov);
-  c += (hash(gl_FragCoord.xy) - 0.5) / 255.0;
-  gl_FragColor = vec4(c, 1.0);   // colours are authored in display space, exactly like the fog colour
+  // square sky pixels, about a third of a degree each
+  vec2 g = vec2(atan(d.z, d.x), asin(clamp(d.y, -1.0, 1.0))) * 150.0, cell = floor(g);
+  float h = max(0.0, sin((cell.y + 0.5) / 150.0)), n = 64.0;
+  float k = floor(sqrt(h) * n + bayer(cell)) / n; k *= k;
+  vec3 c = mix(hor, mid, smoothstep(0.0, 0.2, k)); c = mix(c, top, smoothstep(0.12, 0.8, k));
+  // sun: a bright square with a softer square around it
+  vec3 sx = normalize(cross(vec3(0.0, 1.0, 0.0), uSunDir)), sy = cross(uSunDir, sx);
+  float f = dot(d, uSunDir);
+  if (f > 0.0) { vec2 s = floor(vec2(dot(d, sx), dot(d, sy)) / f * 110.0 + 0.5) / 110.0; float r = max(abs(s.x), abs(s.y));
+    c = mix(c, sunCol, r < 0.047 ? 1.0 : r < 0.075 ? 0.5 : r < 0.12 ? 0.22 : r < 0.2 ? 0.09 : 0.0); }
+  if (stars > 0.0) { float s = hash(cell); if (s > 0.9965 && d.y > 0.12) c += vec3(0.75, 0.8, 1.0) * stars * smoothstep(0.12, 0.5, d.y) * (s - 0.9965) * 285.0; }
+  gl_FragColor = vec4(c, 1.0);
 }`;
-const raw = (u, hex) => u.value.set(hex).convertLinearToSRGB();
 
 export function makeSky() {
   const m = new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, depthTest: true, fog: false,
-    uniforms: {
-      top: { value: new THREE.Color('#3d8bff') }, mid: { value: new THREE.Color('#9fd0ff') }, hor: { value: new THREE.Color('#cfe6ff') },
-      sunDir: { value: new THREE.Vector3(0.45, 0.7, 0.35).normalize() }, sunCol: { value: new THREE.Color('#fff1d6') }, cloudCol: { value: new THREE.Color('#ffffff') },
-      cloudAmt: { value: 0.6 }, glow: { value: 1 }, time: U.uTime, noiseTex: { value: macroNoise() },
-    },
-    vertexShader: SKY_VS, fragmentShader: SKY_FS,
+    side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false,
+    uniforms: { top: { value: rgb('#3f8dff') }, mid: { value: rgb('#86c5ff') }, hor: { value: rgb('#d6efff') }, sunCol: { value: rgb('#fff6d8') }, uSunDir: U.uSunDir, stars: { value: 0 } },
+    vertexShader: 'varying vec3 vP; void main() { vP = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }', fragmentShader: SKY_FS,
   }));
-  m.frustumCulled = false; m.renderOrder = 100; m.name = 'sky';   // last of the opaque objects, so covered pixels are skipped
+  m.frustumCulled = false; m.renderOrder = 100; m.name = 'sky';   // after everything opaque, so covered pixels are skipped
+  // clouds ride along with the sky: two copies of one tile drift past and wrap around
+  const g = cloudGeo(), mat = pixMat({ color: '#ffffff', emis: 0.42, noShadow: true, fog: [170, 380] });
+  m.userData.clouds = [0, 1].map(() => { const c = new THREE.Mesh(g, mat); c.frustumCulled = false; c.renderOrder = 99; return c; });
+  m.userData.cloudMat = mat;
   return m;
 }
+const CELL = 13, NC = 30;
+let _cg = null;
+function cloudGeo() {
+  if (_cg) return _cg;
+  const rnd = mulberry(77), v = Array.from({ length: 100 }, () => rnd()), at = (x, y, f) => { const u = x / NC * f, w = y / NC * f, x0 = Math.floor(u), y0 = Math.floor(w), a = u - x0, b = w - y0, s = a * a * (3 - 2 * a), t = b * b * (3 - 2 * b), q = (i, j) => v[(((j % f) + f) % f) * 10 + ((i % f) + f) % f]; return (q(x0, y0) * (1 - s) + q(x0 + 1, y0) * s) * (1 - t) + (q(x0, y0 + 1) * (1 - s) + q(x0 + 1, y0 + 1) * s) * t; };
+  const on = (x, y, t) => at(((x % NC) + NC) % NC, ((y % NC) + NC) % NC, 9) * 0.7 + at(((x % NC) + NC) % NC, ((y % NC) + NC) % NC, 5) * 0.3 > t;
+  const pos = [], nor = [], idx = [];
+  const face = (a, b, c, d, n) => { const o = pos.length / 3; for (const p of [a, b, c, d]) { pos.push(...p); nor.push(...n); } idx.push(o, o + 1, o + 2, o, o + 2, o + 3); };
+  for (const [t, y0, y1] of [[0.6, 0, 4], [0.7, 4, 7.5]]) for (let z = 0; z < NC; z++) for (let x = 0; x < NC; x++) {
+    if (!on(x, z, t)) continue;
+    const X0 = (x - NC / 2) * CELL, X1 = X0 + CELL, Z0 = (z - NC / 2) * CELL, Z1 = Z0 + CELL;
+    face([X0, y0, Z0], [X1, y0, Z0], [X1, y0, Z1], [X0, y0, Z1], [0, -1, 0]);
+    if (!on(x + 1, z, t)) face([X1, y0, Z1], [X1, y0, Z0], [X1, y1, Z0], [X1, y1, Z1], [1, 0, 0]);
+    if (!on(x - 1, z, t)) face([X0, y0, Z0], [X0, y0, Z1], [X0, y1, Z1], [X0, y1, Z0], [-1, 0, 0]);
+    if (!on(x, z + 1, t)) face([X0, y0, Z1], [X1, y0, Z1], [X1, y1, Z1], [X0, y1, Z1], [0, 0, 1]);
+    if (!on(x, z - 1, t)) face([X1, y0, Z0], [X0, y0, Z0], [X0, y1, Z0], [X1, y1, Z0], [0, 0, -1]);
+  }
+  _cg = new THREE.BufferGeometry(); _cg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); _cg.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); _cg.setIndex(idx); _cg.userData.shared = true;
+  return _cg;
+}
+export function addSky(scene) { const s = makeSky(); scene.add(s, ...s.userData.clouds); return s; }
+// call once a frame with the camera position
+export function updateSky(sky, cam, t) {
+  sky.position.copy(cam);
+  const W = NC * CELL, x = (t * 1.1) % W; sky.userData.clouds.forEach((c, i) => c.position.set(x - i * W, 74, 0));
+}
 
-// Copy a map's `env` block onto the sky, fog and lights
-export function applyEnv(e, { sky, fog, hemi, sun }) {
-  const so = e.sunOff || [28, 44, 22], u = sky.material.uniforms;
-  raw(u.top, e.top); raw(u.mid, e.mid); raw(u.hor, e.horizon || e.fog);
-  u.sunDir.value.set(so[0], so[1], so[2]).normalize(); raw(u.sunCol, e.sun); raw(u.cloudCol, e.cloud || '#ffffff');
-  u.cloudAmt.value = e.clouds ?? 0.55; u.glow.value = e.glow ?? 1;
-  if (fog) { fog.color.set(e.horizon || e.fog); fog.near = e.fogNear || 45; fog.far = e.fogFar || 140; }
-  hemi.color.set(e.hemiSky); hemi.groundColor.set(e.hemiGround); hemi.intensity = (e.hemiI || 1.25) * 1.18;
-  sun.color.set(e.sun); sun.intensity = e.sunI;
-  U.uLampK.value = e.lampK || 0; U.uLampC.value.set(e.lampC || '#ffc98a');
+// Copy a map's `env` block onto the shader. Colours are display colours; *K = strength.
+export function applyEnv(e, sky) {
+  const u = sky.material.uniforms, hor = e.horizon || e.fog;
+  u.top.value.copy(rgb(e.top)); u.mid.value.copy(rgb(e.mid)); u.hor.value.copy(rgb(hor)); u.sunCol.value.copy(rgb(e.disc || '#fff6d8')); u.stars.value = e.stars || 0;
+  U.uSunDir.value.set(...(e.sunOff || [28, 44, 22])).normalize();
+  U.uSunC.value.copy(rgb(e.sun || '#ffedc4', e.sunK ?? 0.42));
+  U.uSkyC.value.copy(rgb(e.shade || '#aebfe8', e.shadeK ?? 0.95));
+  U.uInC.value.copy(rgb(e.indoor || '#bfae9f', e.indoorK ?? 0.88));
+  U.uLampC.value.copy(rgb(e.lampC || '#ffb75e', e.lampK || 0));
+  U.uFogC.value.copy(rgb(e.fog || hor)); U.uFogR.value.set(e.fogNear || 45, e.fogFar || 150);
   U.uWind.value = e.wind ?? 1;
-  // bounce = a little of the ground and sky colours mixed, strength per map
-  U.uBounce.value.set(e.hemiGround).lerp(new THREE.Color(e.hemiSky), 0.55).multiplyScalar(e.bounce ?? 0.85);
-}
-
-// A tiny blurred environment for reflections: sky above, ground colour below
-export function envMap(renderer, e) {
-  const s = new THREE.Scene();
-  const c = (h) => new THREE.Color(h);
-  const top = c(e.top), mid = c(e.mid), hor = c(e.horizon || e.fog), gnd = c(e.hemiGround), sun = c(e.sun), so = new THREE.Vector3(...(e.sunOff || [28, 44, 22])).normalize();
-  const m = new THREE.Mesh(new THREE.SphereGeometry(5, 32, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, uniforms: { top: { value: top }, mid: { value: mid }, hor: { value: hor }, gnd: { value: gnd }, sun: { value: sun }, sd: { value: so } },
-    vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform vec3 top, mid, hor, gnd, sun; uniform vec3 sd; varying vec3 vP; void main(){ vec3 d = normalize(vP); vec3 c = d.y > 0.0 ? mix(mix(hor, mid, smoothstep(0.0, 0.2, d.y)), top, smoothstep(0.1, 0.8, d.y)) : mix(hor * 0.7, gnd, smoothstep(0.0, -0.25, d.y));
-      c += sun * pow(max(0.0, dot(d, sd)), 40.0) * 3.0; gl_FragColor = vec4(c * 1.4, 1.0); }` }));
-  s.add(m);
-  const pm = new THREE.PMREMGenerator(renderer), rt = pm.fromScene(s, 0.03);
-  pm.dispose(); m.geometry.dispose(); m.material.dispose();
-  return rt.texture;
-}
-
-// Directional shadow camera that follows a point, snapped to whole shadow-map texels so edges don't crawl
-const _z = new THREE.Vector3(), _x = new THREE.Vector3(), _y = new THREE.Vector3(), _c = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
-export function setupSunShadow(sun, prof) {
-  sun.castShadow = prof.shadowSize > 0;
-  const R = prof.shadowR || 28;
-  sun.shadow.mapSize.set(prof.shadowSize || 512, prof.shadowSize || 512);
-  Object.assign(sun.shadow.camera, { left: -R, right: R, top: R, bottom: -R, near: 1, far: 190 });
-  sun.shadow.camera.updateProjectionMatrix();
-  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.022; sun.shadow.radius = prof.shadows === 'high' ? 1.6 : 1.2;
-  if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
-  sun.userData.R = R;
-  // without live shadows everything uses the baked sun visibility
-  U.uShF.value.set(prof.shadowSize ? R * 0.68 : 0.001, prof.shadowSize ? R * 0.92 : 0.002);
-}
-export function followSun(sun, sunOff, x, y, z, fx = 0, fz = 0) {
-  const R = sun.userData.R || 28, texel = 2 * R / sun.shadow.mapSize.x;
-  _z.set(sunOff[0], sunOff[1], sunOff[2]).normalize();
-  _x.crossVectors(UP, _z).normalize(); _y.crossVectors(_z, _x);
-  _c.set(x + fx * R * 0.3, 0, z + fz * R * 0.3);
-  const a = _c.dot(_x), b = _c.dot(_y);
-  _c.addScaledVector(_x, Math.round(a / texel) * texel - a).addScaledVector(_y, Math.round(b / texel) * texel - b);
-  sun.target.position.copy(_c); sun.target.updateMatrixWorld();
-  sun.position.copy(_c).addScaledVector(_z, 95); sun.updateMatrixWorld();
-  U.uShC.value.set(_c.x, _c.z);
+  for (const c of sky.userData.clouds) c.visible = (e.clouds ?? 1) > 0;
+  sky.userData.cloudMat.uniforms.uFogC = { value: rgb(hor) };
+  sky.userData.cloudMat.uniforms.uEmis.value = e.cloudGlow ?? 0.42;
+  sky.userData.cloudMat.uniforms.uColor.value.copy(rgb(e.cloud || '#ffffff'));
 }
