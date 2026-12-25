@@ -6,7 +6,9 @@ import { studioLight } from './gfx.js';
 import { profile } from './profile.js';
 import { SKINS, FINISHES, ACHIEVEMENTS, RARITY, unlockText, skinById, finishById } from './cosmetics.js';
 import { Avatar } from './avatar.js';
-import { finishTex } from './viewmodel.js';
+import { make } from './props.js';
+import { PLATE, GLOW } from './pixbox.js';
+import { finishTex } from './guns.js';
 import { ICONS } from './hud.js';
 import { renderArmory, wireArmory, mountArmory, stopArmory } from './armory.js';
 
@@ -125,11 +127,8 @@ class SkinPreview {
   constructor(canvas) {
     this.canvas = canvas; this.yaw = 0.6; this.drag = null;
     this.scene = new THREE.Scene();
-    this.scene.add(new THREE.HemisphereLight('#ffffff', '#6b6b5a', 1.6));
-    const d = new THREE.DirectionalLight('#fff4e0', 2.4); d.position.set(2, 4, 3); this.scene.add(d);
-    const r = new THREE.DirectionalLight('#9fd0ff', 1.2); r.position.set(-3, 2, -2); this.scene.add(r);
-    const floor = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.95, 0.08, 32), new THREE.MeshStandardMaterial({ color: '#111111', roughness: 0.6 }));
-    floor.position.y = -0.04; this.scene.add(floor);
+    this.stand = make((B) => { B(1.7, 0.1, 1.7, '#3b465c', PLATE, 0, -0.05, 0); B(1.9, 0.08, 1.9, '#2a3345', PLATE, 0, -0.13, 0); for (const e of [-1, 1]) { B(1.72, 0.03, 0.05, 'tint', GLOW, 0, -0.03, e * 0.85); B(0.05, 0.03, 1.72, 'tint', GLOW, e * 0.85, -0.03, 0); } }, { tpm: 16 });
+    this.stand.tint(ctx.getColor()); this.scene.add(this.stand);
     this.cam = new THREE.PerspectiveCamera(32, 1, 0.1, 50);
     this.cam.position.set(0, 1.35, 4.3); this.cam.lookAt(0, 1.0, 0);
     this.attach();
@@ -149,7 +148,7 @@ class SkinPreview {
   }
   setSkin(id) {
     if (this.av) this.av.dispose(this.scene);
-    this.av = new Avatar(ctx.getColor(), '', id); this.av.tag.visible = false; this.scene.add(this.av.root);
+    this.av = new Avatar(ctx.getColor(), '', id); this.av.tag.visible = false; this.scene.add(this.av.root); this.stand.tint(ctx.getColor());
     this.av.update(0.016, { pos: [0, 0, 0], yaw: this.yaw, pitch: -0.05, vel: [0, 0, 0], crouched: false, airborne: false, sliding: false, alive: true, weapon: 'rifle' });
   }
   frame() {
@@ -157,6 +156,7 @@ class SkinPreview {
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
     if (w && h && (this.canvas.width !== Math.floor(w * this.renderer.getPixelRatio()) || this.canvas.height !== Math.floor(h * this.renderer.getPixelRatio()))) { this.renderer.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); }
     if (this.drag === null) this.yaw += dt * 0.5;
+    this.stand.rotation.y = this.yaw;
     if (this.av) { this.av.tag.visible = false; this.av.update(dt, { pos: [0, 0, 0], yaw: this.yaw, pitch: -0.05, vel: [0, 0, 0], crouched: false, airborne: false, sliding: false, alive: true, weapon: 'rifle' }); }
     this.renderer.render(this.scene, this.cam);
   }

@@ -39,12 +39,17 @@ attribute vec4 px; attribute vec2 mk; varying vec2 vS; varying vec2 vMk;
 #ifdef USE_COLOR
 varying vec3 vC;
 #endif
+#ifdef BONES
+attribute float bone; uniform mat4 uBones[BONES];   // rigid parts: one matrix per body part, relative to the character
+#endif
 uniform vec3 uSunDir; uniform mat3 uNRot;
 #ifdef WIND
 uniform float uTime; uniform float uWind; uniform vec2 uWindA;
 #endif
 void main() {
-  #ifdef USE_INSTANCING
+  #ifdef BONES
+  mat4 B = uBones[int(bone + 0.5)]; vec4 w = modelMatrix * (B * vec4(position, 1.0)); vec3 n = mat3(modelMatrix) * (mat3(B) * normal);
+  #elif defined(USE_INSTANCING)
   vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0); vec3 n = mat3(modelMatrix) * mat3(instanceMatrix) * normal;
   #else
   vec4 w = modelMatrix * vec4(position, 1.0); vec3 n = mat3(modelMatrix) * normal;
@@ -94,6 +99,7 @@ uniform sampler2D map; uniform vec2 uTex;
 uniform vec3 uColor; uniform float uEmis; uniform float uOpac; uniform vec3 uFlash;
 #ifdef LIVE
 uniform float uGone;   // 0 solid .. 1 dissolved, pixel by pixel
+uniform vec3 uTint;    // the player / team colour, used by every part marked for it (kind + 8)
 #endif
 #ifdef FINISH
 uniform sampler2D uFin; uniform float uFinK;
@@ -127,7 +133,11 @@ void main() {
   #endif
   #ifdef DETAIL
   { // painted-on pixels for characters, guns and props: bevelled edges, grain, trims
-    vec2 cell = floor(p), sz = floor(vS + 0.5); float kind = floor(vMk.x + 0.5), k = clamp(1.7 - zoom * 1.1, 0.0, 1.0), n = hash(cell + vMk.y * 17.0) - 0.5;
+    vec2 cell = floor(p), sz = floor(vS + 0.5); float kind = floor(vMk.x + 0.5);
+    #ifdef LIVE
+    if (kind > 7.5) { kind -= 8.0; c *= uTint; }
+    #endif
+    float k = clamp(1.7 - zoom * 1.1, 0.0, 1.0), n = hash(cell + vMk.y * 17.0) - 0.5;
     #ifdef LIVE
     if (uGone > 0.0 && hash(cell * 1.31 + vMk.y * 3.7 + 0.5) < uGone) discard;
     #endif
@@ -143,7 +153,8 @@ void main() {
     else if (kind < 3.5) { float d = mod(cell.x + cell.y * 1.0, 11.0); v = (d < 2.5 ? 0.34 : d < 3.5 ? 0.14 : 0.0) + top * 0.18 - bot * 0.15; em = max(em, 0.55); }   // visor / lens
     else if (kind < 4.5) v = n * 0.06 + top * 0.24 - bot * 0.18 + (cell.y / max(sz.y, 1.0) - 0.5) * 0.12;            // gunmetal
     else if (kind < 5.5) v = (hash(vec2(floor(cell.x / 5.0 + hash(vec2(cell.y, vMk.y)) * 4.0), cell.y)) - 0.5) * 0.24 + top * 0.1 - bot * 0.12;   // wood
-    else v = n * 0.03 + top * 0.12 - bot * 0.12;                                                                 // plain
+    else if (kind < 6.5) v = n * 0.03 + top * 0.12 - bot * 0.12;                                                   // plain
+    else { float q = hash(floor((cell + 0.5) / 3.0) + floor(vMk.y)); c *= q < 0.34 ? vec3(0.62, 0.68, 0.58) : q < 0.56 ? vec3(1.34, 1.36, 1.12) : vec3(1.0); v = n * 0.08 - bot * 0.1; }   // camouflage
     c *= 1.0 + v * k; }
   #endif
   if (uFlash.x + uFlash.y + uFlash.z > 0.0) c += uFlash;
@@ -171,7 +182,9 @@ void main() {
     #ifndef NOSHADOW
     vec3 q = W + vN * 0.03, k = (uSunMat * vec4(q, 1.0)).xyz;
     if (k.x > 0.0 && k.x < 1.0 && k.y > 0.0 && k.y < 1.0) lit *= step(k.z, unpackRGBAToDepth(texture2D(uSunMap, k.xy)));
+    #ifndef LIVE   // characters and props don't shadow themselves with the coarse moving-shadow map
     if (lit > 0.0 && distance(W.xz, uDyn.xy) < uDyn.z) { k = (uDynMat * vec4(q, 1.0)).xyz; lit *= step(k.z, unpackRGBAToDepth(texture2D(uDynMap, k.xy))); }
+    #endif
     #endif
     L += uSunC * (s * lit * (0.75 + 0.25 * b.x));
   }
@@ -190,17 +203,23 @@ const PROBE = () => new THREE.Vector4(1, 1, 0, 1);
 export function pixMat(o = {}) {
   const d = {};
   if (o.tex) d.MAP = ''; if (o.cut) d.CUT = ''; if (o.detail) d.DETAIL = ''; if (o.bake) d.BAKE = ''; if (o.grid) d.GRID = '';
-  if (o.wind) d.WIND = ''; if (o.water) d.WATER = ''; if (o.noFog) d.NOFOG = ''; if (o.noShadow) d.NOSHADOW = ''; if (o.flatLit) d.FLATLIT = ''; if (o.live) d.LIVE = ''; if (o.finish) d.FINISH = '';
+  if (o.wind) d.WIND = ''; if (o.water) d.WATER = ''; if (o.noFog) d.NOFOG = ''; if (o.noShadow) d.NOSHADOW = ''; if (o.flatLit) d.FLATLIT = ''; if (o.live) d.LIVE = ''; if (o.bones) d.BONES = o.bones; if (o.finish) d.FINISH = '';
   const m = new THREE.ShaderMaterial({
     vertexShader: VERT, fragmentShader: FRAG, defines: d, vertexColors: !!o.vcol, fog: false, lights: false, toneMapped: false,
     side: o.double ? THREE.DoubleSide : THREE.FrontSide,
     uniforms: { ...U, uNRot: { value: ID3 }, uColor: { value: rgb(o.color || '#ffffff') }, uEmis: { value: o.emis || 0 }, uOpac: { value: o.opacity ?? 1 }, uFlash: { value: new THREE.Vector3() },
-      uProbe: { value: PROBE() }, uWindA: { value: new THREE.Vector2(...(o.wind || [0, 0])) }, uGone: { value: 0 }, uFin: { value: WHITE }, uFinK: { value: 0 }, map: { value: o.tex || null }, uTex: { value: o.tex ? o.tex.userData.size : new THREE.Vector2(1, 1) } },
+      uProbe: { value: PROBE() }, uWindA: { value: new THREE.Vector2(...(o.wind || [0, 0])) }, uGone: { value: 0 }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uBones: { value: null }, uFin: { value: WHITE }, uFinK: { value: 0 }, map: { value: o.tex || null }, uTex: { value: o.tex ? o.tex.userData.size : new THREE.Vector2(1, 1) } },
   });
   if (o.fog) m.uniforms.uFogR = { value: new THREE.Vector2(...o.fog) };   // its own fog range (far scenery)
   if (o.opacity != null && o.opacity < 1) { m.transparent = true; m.depthWrite = !o.noDepth; }
   m.userData.pix = true;
   return m;
+}
+// the same bones for the shadow pass
+export function boneDepthMat(n) {
+  return new THREE.ShaderMaterial({ defines: { BONES: n }, uniforms: { uBones: { value: null } },
+    vertexShader: 'attribute float bone; uniform mat4 uBones[BONES]; void main() { gl_Position = projectionMatrix * viewMatrix * (modelMatrix * (uBones[int(bone + 0.5)] * vec4(position, 1.0))); }',
+    fragmentShader: '#include <packing>\nvoid main() { gl_FragColor = packDepthToRGBA(gl_FragCoord.z); }' });
 }
 // a colour change that keeps the shader's display-space convention
 export function setColor(m, hex) { m.uniforms.uColor.value.copy(rgb(hex)); }
@@ -219,13 +238,20 @@ export function renderSunMap(renderer, caster, sunOff, bounds, size = 2048) {
   const cam = new THREE.OrthographicCamera((x0 - x1) / 2, (x1 - x0) / 2, (y1 - y0) / 2, (y0 - y1) / 2, 0.1, z1 - z0 + 60);
   cam.position.copy(_x).multiplyScalar((x0 + x1) / 2).addScaledVector(_y, (y0 + y1) / 2).addScaledVector(_z, z1 + 40);
   cam.up.copy(_y); cam.lookAt(_v.copy(cam.position).sub(_z)); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
-  const rt = new THREE.WebGLRenderTarget(size, size, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthBuffer: true });
-  const scene = new THREE.Scene(); scene.background = null;
-  const mesh = new THREE.Mesh(caster, new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.BackSide })); mesh.frustumCulled = false; scene.add(mesh);
+  // Stored depth = half way between where the sun enters a solid and where it leaves it again. Lit surfaces
+  // and surfaces tucked under a roof both end up well clear of it, so there is neither acne nor light leaking in.
+  const target = () => new THREE.WebGLRenderTarget(size, size, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthBuffer: true });
+  const rt = target(), a = target(), b = target(), scene = new THREE.Scene(), flat = new THREE.Scene();
+  const mesh = new THREE.Mesh(caster, null); mesh.frustumCulled = false; scene.add(mesh);
+  const mid = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { a: { value: a.texture }, b: { value: b.texture } }, vertexShader: 'varying vec2 v; void main() { v = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: '#include <packing>\nvarying vec2 v; uniform sampler2D a; uniform sampler2D b; void main() { float p = unpackRGBAToDepth(texture2D(a, v)), q = unpackRGBAToDepth(texture2D(b, v)); gl_FragColor = packDepthToRGBA(p > 0.9999 ? 1.0 : mix(p, max(p, min(q, p + 0.05)), 0.5)); }' });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mid); quad.frustumCulled = false; flat.add(quad);
   const oldT = renderer.getRenderTarget(), oldC = renderer.getClearColor(new THREE.Color()), oldA = renderer.getClearAlpha(), oldS = renderer.shadowMap.enabled, oldAC = renderer.autoClear;
-  renderer.shadowMap.enabled = false; renderer.autoClear = true; renderer.setRenderTarget(rt); renderer.setClearColor(0xffffff, 1); renderer.clear(); renderer.render(scene, cam);
+  renderer.shadowMap.enabled = false; renderer.autoClear = true; renderer.setClearColor(0xffffff, 1);
+  for (const [t, side] of [[a, THREE.FrontSide], [b, THREE.BackSide]]) { mesh.material = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side }); renderer.setRenderTarget(t); renderer.clear(); renderer.render(scene, cam); mesh.material.dispose(); }
+  renderer.setRenderTarget(rt); renderer.render(flat, cam);
   renderer.setRenderTarget(oldT); renderer.setClearColor(oldC, oldA); renderer.shadowMap.enabled = oldS; renderer.autoClear = oldAC;
-  mesh.material.dispose();
+  a.dispose(); b.dispose(); mid.dispose(); quad.geometry.dispose();
   const mat = new THREE.Matrix4().multiplyMatrices(BIAS, cam.projectionMatrix).multiply(cam.matrixWorldInverse);
   mat.elements[14] -= 0.02 / (cam.far - cam.near);   // 2 cm of slack against rounding
   return { rt, mat, use() { U.uSunMap.value = rt.texture; U.uSunMat.value.copy(mat); U.uSunDir.value.set(...sunOff).normalize(); }, dispose() { if (U.uSunMap.value === rt.texture) U.uSunMap.value = WHITE; rt.dispose(); } };
@@ -257,13 +283,16 @@ export function useDyn(sun) {
   U.uDyn.value.set(sun.userData.at[0], sun.userData.at[1], sun.userData.R * 0.92);
 }
 
+// the current map's light probe, for everything that moves (null = studio light)
+export const WORLD = { light: null };
 // neutral studio light for the locker, armory and thumbnails (they draw with their own renderer)
 let saved = null;
 export function studioLight(on) {
   if (on && !saved) {
-    saved = {}; for (const k in U) saved[k] = U[k].value && U[k].value.clone && !U[k].value.isTexture ? U[k].value.clone() : U[k].value;
+    saved = { _w: WORLD.light }; WORLD.light = null; for (const k in U) saved[k] = U[k].value && U[k].value.clone && !U[k].value.isTexture ? U[k].value.clone() : U[k].value;
     clearSunMap(); U.uSunDir.value.set(0.35, 0.75, 0.55).normalize(); U.uSunC.value.copy(rgb('#fff0d8', 0.4)); U.uSkyC.value.copy(rgb('#c4cee6', 0.95)); U.uFogR.value.set(900, 1000); U.uLampC.value.set(0, 0, 0);
   } else if (!on && saved) {
+    WORLD.light = saved._w;
     for (const k in U) { if (U[k].value && U[k].value.copy && !U[k].value.isTexture) U[k].value.copy(saved[k]); else U[k].value = saved[k]; }
     saved = null;
   }

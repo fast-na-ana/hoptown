@@ -15,6 +15,7 @@
 import * as THREE from 'three';
 import { TEAMS } from './modes.js';
 import { sfx } from './audio.js';
+import { partProp, ringProp, lampProp, heliProp } from './props.js';
 
 export const ROUNDS = [
   { type: 'survive', time: 120, name: 'SURVIVAL' },
@@ -335,7 +336,7 @@ export class Infection {
     if (g.local.team === 'A' && g.local.alive) g._profileEvents(g.matchProfileEvent('power'));
     g.hud.announce('GENERATOR ONLINE', 'The lights are back on');
     sfx.go();
-    if (this.vis && this.vis.genLight) this.vis.genLight.material.color.set('#9dff7a');
+    if (this.vis && this.vis.genLight) this.vis.genLight.tint('#9dff7a');
   }
 
   // ---------------------------------------------------------------- HUD
@@ -470,47 +471,20 @@ export class Infection {
     if (!cfg) return;
     if (!this.vis) {
       const grp = new THREE.Group(); g.scene.add(grp);
-      const partMat = new THREE.MeshStandardMaterial({ color: '#ffd60a', emissive: '#a07a00', emissiveIntensity: 0.6, roughness: 0.5, metalness: 0.3 });
       const parts = [0, 1, 2].map(() => {
-        const m = new THREE.Group();
-        const b = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.42, 0.42), partMat); m.add(b);
-        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.2, 8), new THREE.MeshStandardMaterial({ color: '#2b2f36' })); cap.position.y = 0.3; m.add(cap);
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.04, 6, 20), new THREE.MeshBasicMaterial({ color: '#ffd60a', transparent: true, opacity: 0.6 })); ring.rotation.x = Math.PI / 2; ring.position.y = -0.4; m.add(ring);
+        const m = new THREE.Group(), body = partProp(), ring = ringProp(0.7, '#ffd23e', 0.07); ring.position.y = -0.42; m.add(body, ring); m.body = body; m.ring = ring;
         m.visible = false; grp.add(m); return m;
       });
-      const genLight = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), new THREE.MeshBasicMaterial({ color: '#ff3b30' }));
-      genLight.position.set(cfg.generator.pos[0], 2.55, cfg.generator.pos[2]); grp.add(genLight);
-      const lzRing = new THREE.Mesh(new THREE.TorusGeometry(1, 0.08, 6, 40), new THREE.MeshBasicMaterial({ color: '#86ff3c', transparent: true, opacity: 0.85 }));
-      lzRing.rotation.x = Math.PI / 2; lzRing.visible = false; grp.add(lzRing);
-      const heli = this._heliModel(); heli.visible = false; grp.add(heli);
-      this.vis = { grp, parts, genLight, lzRing, heli, smokeT: 0 };
+      const genLight = lampProp(0.5); genLight.position.set(cfg.generator.pos[0], 2.55, cfg.generator.pos[2]); grp.add(genLight);
+      const heli = heliProp(); heli.visible = false; grp.add(heli);
+      this.vis = { grp, parts, genLight, lzRing: null, heli, smokeT: 0 };
     }
     const v = this.vis;
-    v.genLight.material.color.set('#ff3b30');
-    v.lzRing.visible = false; v.heli.visible = false;
+    v.genLight.tint('#ff3b30');
+    if (v.lzRing) v.lzRing.visible = false; v.heli.visible = false;
     for (const m of v.parts) m.visible = false;
   }
-  _heliModel() {
-    const h = new THREE.Group();
-    const body = new THREE.MeshStandardMaterial({ color: '#6f8452', emissive: '#1f2a14', roughness: 0.6 }), dark = new THREE.MeshStandardMaterial({ color: '#1e2226', roughness: 0.6 });
-    const glass = new THREE.MeshStandardMaterial({ color: '#9fd6ff', emissive: '#1d3d55', roughness: 0.2, transparent: true, opacity: 0.8 });
-    const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; h.add(m); return m; };
-    add(new THREE.BoxGeometry(2.6, 2.2, 6.2), body, 0, 1.6, 0);
-    add(new THREE.BoxGeometry(2.3, 1.2, 1.6), glass, 0, 2.1, -3.4);
-    add(new THREE.BoxGeometry(0.7, 0.8, 6), body, 0, 2.2, 5.6);
-    add(new THREE.BoxGeometry(0.15, 2.0, 1.2), body, 0, 3.1, 8.4);
-    add(new THREE.BoxGeometry(0.25, 0.25, 7), dark, 0.9, 0.15, 0); add(new THREE.BoxGeometry(0.25, 0.25, 7), dark, -0.9, 0.15, 0);
-    for (const z of [-2, 2]) for (const x of [-0.9, 0.9]) add(new THREE.BoxGeometry(0.12, 0.5, 0.12), dark, x, 0.45, z);
-    add(new THREE.BoxGeometry(0.4, 0.5, 0.4), dark, 0, 2.95, 0);
-    const rotor = new THREE.Group(); rotor.position.set(0, 3.25, 0); h.add(rotor);
-    for (let i = 0; i < 2; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(12, 0.06, 0.45), dark); b.rotation.y = i * Math.PI / 2; rotor.add(b); }
-    const tail = new THREE.Group(); tail.position.set(0.15, 3.3, 8.6); h.add(tail);
-    for (let i = 0; i < 2; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.2, 0.25), dark); b.rotation.x = i * Math.PI / 2; tail.add(b); }
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 0.3), new THREE.MeshBasicMaterial({ color: '#ff3b30' })); lamp.position.set(0, 0.6, 7); h.add(lamp);
-    h.userData = { rotor, tail, lamp };
-    return h;
-  }
-  _clearVis() { if (this.vis) { for (const m of this.vis.parts) m.visible = false; this.vis.lzRing.visible = false; this.vis.heli.visible = false; } }
+  _clearVis() { if (this.vis) { for (const m of this.vis.parts) m.visible = false; if (this.vis.lzRing) this.vis.lzRing.visible = false; this.vis.heli.visible = false; } }
 
   // per frame (every client): animate parts, landing zone smoke, the helicopter
   update(dt) {
@@ -522,20 +496,20 @@ export class Infection {
       const q = gen && gen.parts[i];
       if (!q || q.s === 'in' || this.round.type !== 'generator') { m.visible = false; return; }
       m.visible = !(q.s === 'carried' && q.c === g.local.id);
-      if (q.s === 'carried') { const c = g.players.get(q.c); const pp = c ? g.posOf(c) : q.pos; m.position.set(pp[0], pp[1] + 2.35, pp[2]); m.children[2].visible = false; }
-      else { m.position.set(q.pos[0], q.pos[1] + 0.55 + Math.sin(t * 2.4 + i) * 0.12, q.pos[2]); m.children[2].visible = true; }
-      m.rotation.y = t * 1.6 + i;
+      if (q.s === 'carried') { const c = g.players.get(q.c); const pp = c ? g.posOf(c) : q.pos; m.position.set(pp[0], pp[1] + 2.35, pp[2]); m.ring.visible = false; }
+      else { m.position.set(q.pos[0], q.pos[1] + 0.55 + Math.sin(t * 2.4 + i) * 0.12, q.pos[2]); m.ring.visible = true; }
+      m.rotation.y = t * 1.6 + i; m.body.relight(0.15, m.position.x, m.position.y + 0.4, m.position.z);
     });
-    if (gen && !gen.pw) v.genLight.material.color.set(gen.d >= INF.parts ? (Math.sin(t * 8) > 0 ? '#ffd60a' : '#ff8a3d') : '#ff3b30');
+    if (gen && !gen.pw) v.genLight.tint(gen.d >= INF.parts ? (Math.sin(t * 8) > 0 ? '#ffd23e' : '#ff8a3d') : '#ff3b30');
     // extraction
     const ex = this.round.type === 'extract' && (st.ph === 'live' || st.ph === 'post');
     const z = cfg.lz[st.lz];
-    if (!ex || !z) { v.lzRing.visible = false; v.heli.visible = false; return; }
+    if (!ex || !z) { if (v.lzRing) v.lzRing.visible = false; v.heli.visible = false; return; }
     const ann = st.ph === 'post' || st.t <= INF.announce;
-    v.lzRing.visible = ann && st.ph === 'live';
+    if (ann && (!v.lzRing || v.lzRing.r !== z.r)) { if (v.lzRing) { v.grp.remove(v.lzRing); v.lzRing.free(); } v.lzRing = ringProp(z.r, '#a5ff4a', 0.22, 0.05); v.lzRing.r = z.r; v.grp.add(v.lzRing); }
+    if (v.lzRing) v.lzRing.visible = ann && st.ph === 'live';
     if (ann) {
-      v.lzRing.position.set(z.pos[0], z.pos[1] + 0.08, z.pos[2]);
-      const s = z.r * (1 + Math.sin(t * 3) * 0.02); v.lzRing.scale.set(s, s, 1);
+      v.lzRing.position.set(z.pos[0], z.pos[1] + 0.03, z.pos[2]); v.lzRing.rotation.y = t * 0.12;
       if (!this.announced) { this.announced = true; g.hud.announce('LANDING ZONE: ' + z.name, g.local.team === 'A' ? (st.t > INF.land ? `Helicopter lands in ${Math.ceil(st.t - INF.land)} seconds. Be in the zone at 0:00` : 'The helicopter is down. Be in the zone at 0:00') : 'Survivors will run for it. Cut them off'); sfx.alert(); }
       v.smokeT -= dt;
       if (v.smokeT <= 0 && st.ph === 'live') { v.smokeT = 0.12; g.effects.smoke([z.pos[0] + z.r * 0.7, z.pos[1] + 0.3, z.pos[2]], [0.3, 1.6, 0.1], '#ff5a3d', 2.2, 1.1, 4.5, 0.6); }
@@ -554,9 +528,9 @@ export class Infection {
       pos = [hover[0] - k * 8, hover[1] + k * k * 60, hover[2] + k * 90];
     }
     hv.visible = !!pos;
-    if (pos) { hv.position.set(...pos); hv.rotation.y = Math.PI; }
+    if (pos) { hv.position.set(...pos); hv.rotation.y = Math.PI; hv.relight(0.15); }
     if (pos && st.ph === 'live' && st.t <= INF.land && Math.random() < 0.5) g.effects.dust([z.pos[0] + (Math.random() - 0.5) * z.r * 2, z.pos[1], z.pos[2] + (Math.random() - 0.5) * z.r * 2], '#b9ad92', 2, 2.5, 0.4);
   }
 
-  dispose() { if (this.vis) { this.g.scene.remove(this.vis.grp); this.vis = null; } }
+  dispose() { if (this.vis) { this.g.scene.remove(this.vis.grp); this.vis.grp.traverse(o => { if (o.isMesh && !o.geometry.userData.shared) o.geometry.dispose(); }); this.vis = null; } }
 }

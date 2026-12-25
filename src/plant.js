@@ -7,26 +7,13 @@ import { TEAMS, other } from './modes.js';
 import { sfx } from './audio.js';
 import { ICONS } from './hud.js';
 import { buyHtml, ITEM_ICONS } from './panels.js';
+import { siteProp, chargeProp } from './props.js';
 
 const r2 = (v) => Math.round(v * 100) / 100;
 const BUY = [
   ...['mpistol', 'hcannon', 'smg', 'autosg', 'shotgun', 'burst', 'rifle', 'brute', 'lmg', 'dmr', 'sniper'].map(id => ({ id, kind: 'gun' })),
   { id: 'armour', name: 'Armour' }, { id: 'nade', name: 'Frag grenade' }, { id: 'kit', name: 'Defuse kit' },
 ];
-
-function signTexture(letter, color) {
-  const c = document.createElement('canvas'); c.width = c.height = 256;
-  const g = c.getContext('2d');
-  g.fillStyle = 'rgba(0,0,0,0)'; g.fillRect(0, 0, 256, 256);
-  // hazard border
-  g.save(); g.beginPath(); g.rect(8, 8, 240, 240); g.rect(36, 36, 184, 184); g.clip('evenodd');
-  for (let i = -256; i < 512; i += 36) { g.fillStyle = i % 72 === 0 ? '#111' : color; g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 18, 0); g.lineTo(i + 274, 256); g.lineTo(i + 256, 256); g.fill(); }
-  g.restore();
-  g.fillStyle = 'rgba(17,17,17,0.82)'; g.fillRect(36, 36, 184, 184);
-  g.fillStyle = color; g.font = '900 150px Archivo, Arial Black, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(letter, 128, 138);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
-}
 
 export class PlantMode {
   constructor(game) {
@@ -71,43 +58,12 @@ export class PlantMode {
   _buildVisuals() {
     const g = this.g;
     this.group = new THREE.Group(); g.scene.add(this.group);
-    for (const s of this.cfg.sites) {
-      const col = '#ffd60a';
-      const w = s.max[0] - s.min[0], d = s.max[2] - s.min[2];
-      // zone outline
-      const y = s.floor ?? 0.04;
-      const pts = [[s.min[0], s.min[2]], [s.max[0], s.min[2]], [s.max[0], s.max[2]], [s.min[0], s.max[2]]];
-      const arr = [];
-      for (let i = 0; i < 4; i++) { const a = pts[i], b = pts[(i + 1) % 4]; arr.push(a[0], y + 0.03, a[1], b[0], y + 0.03, b[1]); }
-      const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
-      this.group.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.85 })));
-      // corner ticks as thin boxes so they read at a distance
-      const tick = new THREE.MeshBasicMaterial({ color: col });
-      for (const [x, z] of pts) for (const [dx, dz] of [[1, 0], [0, 1]]) {
-        const sx = Math.sign(s.min[0] + w / 2 - x), sz = Math.sign(s.min[2] + d / 2 - z);
-        const m = new THREE.Mesh(new THREE.BoxGeometry(dx ? 1.2 : 0.12, 0.02, dz ? 1.2 : 0.12), tick);
-        m.position.set(x + sx * (dx ? 0.6 : 0.06), y + 0.02, z + sz * (dz ? 0.6 : 0.06)); this.group.add(m);
-      }
-      // painted letter
-      const plane = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 2.8), new THREE.MeshBasicMaterial({ map: signTexture(s.id, col), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
-      plane.rotation.x = -Math.PI / 2; plane.position.set(s.mark[0], s.mark[1] + 0.03, s.mark[2]); plane.renderOrder = 1;
-      this.group.add(plane);
-    }
+    for (const s of this.cfg.sites) this.group.add(siteProp(s));
     // the charge: a chunky box with a screen and a blinking light
-    const c = this.chargeMesh = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.22, 0.32), new THREE.MeshStandardMaterial({ color: '#2b2f36', roughness: 0.6, metalness: 0.3 }));
-    body.position.y = 0.11; c.add(body);
-    const band = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.05, 0.34), new THREE.MeshStandardMaterial({ color: '#ffd60a', roughness: 0.5 }));
-    band.position.y = 0.12; c.add(band);
-    const screen = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.012, 0.12), new THREE.MeshBasicMaterial({ color: '#2bd66a' }));
-    screen.position.set(-0.06, 0.226, 0); c.add(screen);
-    this.chargeLed = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), new THREE.MeshBasicMaterial({ color: '#ff3b30' }));
-    this.chargeLed.position.set(0.14, 0.24, 0.06); c.add(this.chargeLed);
-    this.chargeLight = new THREE.PointLight('#ff3b30', 0, 5, 2); this.chargeLight.position.set(0, 0.5, 0); c.add(this.chargeLight);
-    c.visible = false; this.group.add(c);
+    const c = this.chargeMesh = chargeProp(); c.visible = false; this.group.add(c);
   }
 
-  dispose() { if (this.group) this.g.scene.remove(this.group); }
+  dispose() { if (this.group) { this.g.scene.remove(this.group); for (const c of this.group.children) c.free(); } }
 
   // ---------------------------------------------------------------- host: match + rounds
   resetMatch() {
@@ -472,16 +428,16 @@ export class PlantMode {
     if (this.chargeMesh.visible) {
       if (this.ch.s === 'carried') { const c = this.carrier(); this.chargeMesh.position.set(cp[0] + Math.sin(c.yaw) * 0.3, cp[1] + (g.crouchOf(c) ? 0.75 : 1.15), cp[2] + Math.cos(c.yaw) * 0.3); this.chargeMesh.rotation.set(0, c.yaw, 0.0); }
       else { this.chargeMesh.position.set(cp[0], cp[1] + 0.02, cp[2]); this.chargeMesh.rotation.set(0, 0.4, 0); }
+      this.chargeMesh.relight(0.2);
     }
     if (this.ch.s === 'planted' && this.ph === 'planted') {
       const k = Math.max(0, this.t / PLANT.fuse);
       const interval = 0.12 + 0.9 * k;
       this.beepT -= dt;
-      if (this.beepT <= 0) { this.beepT = interval; sfx.beep(cp, k); this.blink = 0.08; }
+      if (this.beepT <= 0) { this.beepT = interval; sfx.beep(cp, k); this.blink = 0.09; g.effects.light([cp[0], cp[1] + 0.45, cp[2]], 5, [0.95, 0.16, 0.12], 0.16); }
       this.blink = Math.max(0, (this.blink || 0) - dt);
-      this.chargeLed.material.color.set(this.blink > 0 ? '#ff3b30' : '#5a1410');
-      this.chargeLight.intensity = this.blink > 0 ? 6 : 0;
-    } else { this.chargeLight.intensity = 0; this.chargeLed.material.color.set(this.ch.s === 'defused' ? '#2bd66a' : '#5a1410'); }
+      this.chargeMesh.tint(this.blink > 0 ? '#ff4a3a' : '#6b1c1c');
+    } else this.chargeMesh.tint(this.ch.s === 'defused' ? '#3ee07a' : '#6b1c1c');
   }
 
   // ---------------------------------------------------------------- HUD data

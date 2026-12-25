@@ -1,6 +1,6 @@
 // Core game: players, combat, projectiles, match flow, networking glue and rendering.
 import * as THREE from 'three';
-import { U, BUILD, gfxProfile, renderSunMap, clearSunMap, setupDynShadow, followDyn, useDyn, pixMat } from './gfx.js';
+import { U, WORLD, BUILD, gfxProfile, renderSunMap, clearSunMap, setupDynShadow, followDyn, useDyn, pixMat } from './gfx.js';
 import { addSky, applyEnv, updateSky } from './sky.js';
 import { SIM_DT, PLAYER, MOVE, WEAPONS, GRENADE, BLINK, MATCH, STREAKS, COLORS, KNIFE, PRIMARIES, SECONDARIES, GUNS, DEFAULT_LOADOUT, PLANT } from './config.js';
 import { World, rayBox } from './physics.js';
@@ -12,11 +12,13 @@ import { Infection } from './infection.js';
 import { Killcam } from './killcam.js';
 import { profile } from './profile.js';
 import { SKINS, finishById, skinById, GUN_UNLOCKS } from './cosmetics.js';
-import { applyFinish, applySkinArms } from './viewmodel.js';
+import { applyFinish, applySkinArms, gunProp, VML } from './guns.js';
+import { flagProp, ringProp, throwProp } from './props.js';
+import { probeAt } from './pixbox.js';
 import { computeAwards } from './awards.js';
 import { Minimap } from './minimap.js';
 import { makeMoveState, emptyInput, stepMovement, findFreeSpot } from './movement.js';
-import { Avatar } from './avatar.js';
+import { Avatar, Blobs } from './avatar.js';
 import { ViewModel } from './viewmodel.js';
 import { Effects } from './effects.js';
 import { Hud, niceName } from './hud.js';
@@ -73,10 +75,10 @@ export class Game {
     this.world = new World();
     this.map = buildMap(this.mapId, this.world, this.scene);
     this._applyEnv();
-    this.effects = new Effects(this.scene);
+    this.effects = new Effects(this.scene); this.blobs = new Blobs(this.scene);
     this._applyEnv();
     this._initFlags();
-    this.vm = new ViewModel(opts.color, renderer);
+    this.vm = new ViewModel(opts.color);
     applyFinish(finishById(opts.finish)); applySkinArms(opts.skin && opts.skin !== 'default' ? skinById(opts.skin) : null);
     this.hud = new Hud();
     this.minimap = new Minimap(this);
@@ -100,7 +102,7 @@ export class Game {
   // blink or scope-in doesn't hitch mid-fight.
   _prewarm() {
     try {
-      this.effects.setWarm(true);
+      this.effects.setWarm(true); for (const w of GUNS) gunProp(w); gunProp('knife');
       const far = [0, -40, 0];
       const a = this.spawnProjectile({ id: 'warm1', kind: 'nade', owner: 'x', pos: far, vel: [0, 0, 0], fuse: 0, auth: false });
       const b = this.spawnProjectile({ id: 'warm2', kind: 'blink', owner: 'x', pos: far, vel: [0, 0, 0], fuse: 0, auth: false, color: this.local.color });
@@ -114,7 +116,7 @@ export class Game {
       this.vm.flashSprite.visible = false;
       this.effects.setWarm(false);
       a.dead = true; b.dead = true;
-      for (const pr of [a, b]) { this.scene.remove(pr.mesh); this.projectiles.splice(this.projectiles.indexOf(pr), 1); }
+      for (const pr of [a, b]) { this.scene.remove(pr.mesh); pr.mesh.free(); this.projectiles.splice(this.projectiles.indexOf(pr), 1); }
     } catch (e) { console.warn('prewarm', e); }
   }
 
@@ -127,6 +129,7 @@ export class Game {
   speedMulOf(p) { return (p.weapon === 'knife' ? KNIFE.speedMul : (this.W(p).speedMul || 1)) * (this.ctl('speedMul', p) || 1); }
   get isHost() { return this.hostId === this.selfId; }
   get teams() { return MODES[this.mode].teams; }
+  skinOf(p) { return this.ctl('isZombie', p) ? 'infected' : p.skin; }   // the infected all look the part, whatever skin they own
   displayColor(p) { return this.teams && p.team ? TEAMS[p.team].color : p.color; }
   isEnemy(a, b) { return a !== b && !(this.teams && a.team && a.team === b.team); }
 
@@ -180,7 +183,7 @@ export class Game {
       this._sunFor = this.map; if (this.sunMap) this.sunMap.dispose();
       const g = shadowCaster(this.map.light.sun); this.sunMap = renderSunMap(this.renderer, g, this.sunOff, this.map.light.sun.bounds); g.dispose();
     }
-    this.sunMap.use();
+    this.sunMap.use(); WORLD.light = this.map.light;
     const [bed, room] = AMBIENCE[this.map.id || this.mapId] || AMBIENCE.maple; setAmbience(bed); setSpace(room);
     if (this.effects) this.effects.setAmbient(e.ambient || null, e.cloud || '#ffffff');
   }
@@ -193,7 +196,7 @@ export class Game {
     if (p.avatar) {
       const vis = p.avatar.root.visible;
       p.avatar.dispose(this.scene);
-      p.avatar = new Avatar(this.displayColor(p), p.name, p.skin);
+      p.avatar = new Avatar(this.displayColor(p), p.name, this.skinOf(p));
       p.avatar.root.visible = vis;
       this.scene.add(p.avatar.root);
     }
@@ -226,25 +229,17 @@ export class Game {
 
   // ---------------------------------------------------------------- flags (CTF)
   _initFlags() {
-    if (this.flagGroup) { this.scene.remove(this.flagGroup); this.flagGroup.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
+    if (this.flagGroup) { this.scene.remove(this.flagGroup); for (const c of this.flagGroup.children) c.free(); }
     this.flags = null; this.flagGroup = null;
     if (this.mode !== 'ctf') return;
     this.flagGroup = new THREE.Group();
     this.flags = {};
     for (const t of ['A', 'B']) {
       const base = this.map.flags[t];
-      const g = new THREE.Group();
-      const col = TEAMS[t].color;
-      const pole = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.4, 0.08), new THREE.MeshStandardMaterial({ color: '#e8e8e8', metalness: 0.4, roughness: 0.4 }));
-      pole.position.y = 1.2; g.add(pole);
-      const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.7, 1.1), new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.45 }));
-      cloth.position.set(0, 2.0, 0.58); g.add(cloth);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.07, 6, 28), new THREE.MeshBasicMaterial({ color: col }));
-      ring.rotation.x = Math.PI / 2;
-      ring.position.set(base[0], base[1] + 0.06, base[2]);
-      this.flagGroup.add(ring);
-      this.flagGroup.add(g);
-      this.flags[t] = { state: 'home', pos: [...base], carrier: null, dropT: 0, mesh: g, cloth };
+      const g = flagProp(TEAMS[t].color), ring = ringProp(1.3, TEAMS[t].color);
+      ring.position.set(base[0], base[1] + 0.02, base[2]);
+      this.flagGroup.add(ring, g);
+      this.flags[t] = { state: 'home', pos: [...base], carrier: null, dropT: 0, mesh: g };
     }
     this.scene.add(this.flagGroup);
   }
@@ -326,7 +321,7 @@ export class Game {
       f.mesh.position.set(p[0], p[1], p[2]);
       f.mesh.rotation.y += dt * (f.state === 'home' ? 0.8 : 2.5);
       f.mesh.visible = !(f.state === 'carried' && f.carrier === this.local.id && this.local.alive);
-      f.cloth.scale.y = 1 + Math.sin(this.time * 6) * 0.05;
+      if (f.mesh.visible) { f.mesh.wave(this.time + (t === 'A' ? 0 : 2), f.state === 'carried' ? 1.5 : 1); f.mesh.relight(0.15, p[0], p[1] + 1.6, p[2]); }
     }
   }
 
@@ -376,7 +371,7 @@ export class Game {
       if (!p.avatar) continue;
       const vis = p.avatar.root.visible;
       p.avatar.dispose(this.scene);
-      p.avatar = new Avatar(this.displayColor(p), p.name, p.skin);
+      p.avatar = new Avatar(this.displayColor(p), p.name, this.skinOf(p));
       p.avatar.root.visible = vis; this.scene.add(p.avatar.root);
     }
   }
@@ -426,7 +421,7 @@ export class Game {
       avatar: null,
     };
     if (!isLocal) {
-      p.avatar = new Avatar(this.displayColor(p), name, p.skin);
+      p.avatar = new Avatar(this.displayColor(p), name, this.skinOf(p));
       p.avatar.root.visible = false;
       this.scene.add(p.avatar.root);
     }
@@ -443,6 +438,8 @@ export class Game {
     this.bots = this.bots.filter(b => b.p.id !== id);
   }
 
+  // floor height under a point, for bodies that fall and for contact shadows
+  get _groundY() { return this.__gy || (this.__gy = (x, y, z) => { const h = this.world.raycast(x, y + 0.4, z, 0, -1, 0, 60); return h ? y + 0.4 - h.t : y; }); }
   simulatedHere(p) { return !!p.ms; }
   // display position: bots run on the 120 Hz physics tick, so blend between the last two ticks
   // (visual only) or they judder on 144 Hz screens
@@ -605,7 +602,7 @@ export class Game {
     const spread = this.spreadFor(p, adsAmt);
     const d0 = this.forward(yaw, pitch);
     const n = W.pellets || 1;
-    const from = muzzle || eye;
+    const from = muzzle || (p.avatar && p.avatar.root.visible ? p.avatar.muzzleWorld().toArray() : eye);   // only where the tracer is drawn from
     const ends = [], hits = new Map();
     let first = null;
     for (let i = 0; i < n; i++) {
@@ -652,7 +649,7 @@ export class Game {
     if (!p.isLocal) this._whiz(from, first.point);
     if (!p.isLocal && p.avatar) { if (!W.suppressed) this.effects.muzzleFlash(from, (W.heavy || n > 1 ? 0.8 : 0.5) * (W.flashMul ?? 1)); p.avatar.shoot(); }
     for (const [t, h] of hits) {
-      if (!t.isLocal) this.effects.blood(h.point, t.color);
+      if (!t.isLocal) { this.effects.blood(h.point, t.color); if (t.avatar) t.avatar.hurt(this.posOf(p)); }
       this.applyHit(p, t, Math.round(h.dmg), h.head, p.weapon);
     }
     this.killcam.shot(p.id, from, ends, p.weapon);
@@ -708,7 +705,7 @@ export class Game {
     if (p.mag[p.weapon] >= W.mag || this.time < p.reloadUntil || !p.alive) return;
     let dur = W.reload, shells = 0;
     if (W.shells) { shells = W.mag - p.mag[p.weapon]; dur = W.reloadStart + shells * W.reload + W.reloadEnd; p.reloadStart = this.time; p.reloadBase = p.mag[p.weapon]; }
-    p.reloadUntil = this.time + dur;
+    p.reloadUntil = this.time + dur; p.reloadDur = dur;
     p.reloadWeapon = p.weapon;
     if (p.isLocal) { this.vm.startReload(dur, shells, W); sfx.reload(null, p.weapon, dur); }
   }
@@ -748,7 +745,7 @@ export class Game {
     if (this.net && (p.isLocal || p.isBot)) this.net.send('melee', { id: p.id });
     if (best) {
       const bp = this.posOf(best);
-      this.effects.blood([bp[0], bp[1] + 1.1, bp[2]], best.color);
+      this.effects.blood([bp[0], bp[1] + 1.1, bp[2]], best.color); if (best.avatar) best.avatar.hurt(this.posOf(p));
       sfx.stab(p.isLocal ? null : bp);
       this.applyHit(p, best, this.ctl('meleeDamage', p) || KNIFE.damage, false, 'knife');
     } else {
@@ -940,22 +937,8 @@ export class Game {
   }
 
   spawnProjectile(pr) {
-    if (!this._proj) {
-      this._proj = {
-        nadeGeo: new THREE.SphereGeometry(0.12, 10, 8), discGeo: new THREE.CylinderGeometry(0.2, 0.2, 0.05, 16),
-        nadeMat: new THREE.MeshStandardMaterial({ color: '#384a2c', roughness: 0.6, emissive: '#ff3b1f', emissiveIntensity: 0.25 }), discMats: new Map(),
-      };
-    }
-    const P = this._proj;
-    let mat = P.nadeMat;
-    if (pr.kind !== 'nade') {
-      const col = pr.color || '#7ff8ff';
-      if (!P.discMats.has(col)) P.discMats.set(col, new THREE.MeshBasicMaterial({ color: col }));
-      mat = P.discMats.get(col);
-    }
-    pr.mesh = new THREE.Mesh(pr.kind === 'nade' ? P.nadeGeo : P.discGeo, mat);
-    pr.mesh.position.set(...pr.pos);
-    pr.mesh.castShadow = true;
+    pr.mesh = throwProp(pr.kind, pr.color);
+    pr.mesh.position.set(...pr.pos); probeAt(pr.mesh.L, ...pr.pos);
     this.scene.add(pr.mesh);
     pr.age = 0; pr.dead = false; pr.stuck = false; pr.normal = null; pr.bounces = 0;
     this.projectiles.push(pr);
@@ -1176,7 +1159,7 @@ export class Game {
       let p = this.players.get(from);
       if (!p) { p = this.addPlayer(from, { name: d.n, color: d.c, owner: from, skin: d.sk || 'default' }); this.hud.feedText(`${d.n} joined`, d.c); if (this.isHost && this.teams) this._balanceTeams(); if (this.isHost && this.brk.list.length) net.send('brkall', this.brk.snapshot(), from); }
       else if (p.name !== d.n || p.color !== d.c) { p.name = d.n; p.color = d.c; p.avatar.setName(d.n, d.c); }
-      if (d.sk && p.skin !== d.sk) { p.skin = d.sk; if (p.avatar) { const vis = p.avatar.root.visible; p.avatar.dispose(this.scene); p.avatar = new Avatar(this.displayColor(p), p.name, p.skin); p.avatar.root.visible = vis; this.scene.add(p.avatar.root); } }
+      if (d.sk && p.skin !== d.sk) { p.skin = d.sk; if (p.avatar) { const vis = p.avatar.root.visible; p.avatar.dispose(this.scene); p.avatar = new Avatar(this.displayColor(p), p.name, this.skinOf(p)); p.avatar.root.visible = vis; this.scene.add(p.avatar.root); } }
       p.lastSeen = now();
     });
     net.on('st', (d, from) => {
@@ -1237,6 +1220,7 @@ export class Game {
       const p = this.players.get(d.id);
       if (!p || p.ms) return;
       const W = WEAPONS[d.w] || WEAPONS.rifle;
+      if (p.avatar && p.avatar.root.visible) d.o = p.avatar.muzzleWorld().toArray();
       if (!d.s) this.effects.muzzleFlash(d.o, W.heavy || d.es ? 0.8 : 0.5);
       if (p.avatar) p.avatar.shoot();
       const ends = [d.e, ...(d.es || [])];
@@ -1592,9 +1576,11 @@ export class Game {
     }
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const pr = this.projectiles[i];
-      if (pr.dead) { this.scene.remove(pr.mesh); this.projectiles.splice(i, 1); continue; }
+      if (pr.dead) { this.scene.remove(pr.mesh); pr.mesh.free(); this.projectiles.splice(i, 1); continue; }
       pr.mesh.position.set(...pr.pos);
       if (pr.hideT) { if (pr.age >= pr.hideT) { pr.mesh.visible = true; pr.hideT = 0; } }
+      probeAt(pr.mesh.L, pr.pos[0], pr.pos[1], pr.pos[2], 0.2);
+      if (pr.kind === 'nade') { const sp = Math.hypot(...pr.vel); pr.mesh.rotation.x -= dt * sp * 1.4; pr.mesh.rotation.z += dt * sp * 0.8; const b = pr.fuse < 1.2 && (pr.fuse * 6 % 1) < 0.4 ? 0.45 : 0; pr.mesh.L.flash.set(b, b * 0.3, b * 0.2); }   // tumbles, blinks before it goes off
       if (pr.kind === 'blink') { pr.mesh.rotation.y += dt * 12; pr.mesh.rotation.x = pr.normal && pr.normal[1] === 0 ? Math.PI / 2 : 0; }
       if (pr.kind === 'nade' && Math.random() < 0.35) this.effects.glow.add(pr.pos, [0, 0.4, 0], '#ff7b4a', 0.3, 0.09, { grav: 0, drag: 1 });
       if (pr.kind === 'blink' && Math.random() < 0.6) this.effects.trail(pr.pos, pr.color || '#7ff8ff');
@@ -1628,7 +1614,8 @@ export class Game {
       const pos = this._visPos(p);
       const vel = p.ms ? p.ms.vel : p.rvel;
       const air = p.ms ? !p.ms.onGround : !p.rg;
-      p.avatar.update(dt, { pos, yaw: p.yaw, pitch: p.pitch, vel, crouched: this.crouchOf(p), airborne: air, sliding: p.ms ? p.ms.sliding : p.rs, alive: p.alive, weapon: p.weapon });
+      p.avatar.update(dt, { pos, yaw: p.yaw, pitch: p.pitch, vel, crouched: this.crouchOf(p), airborne: air, sliding: p.ms ? p.ms.sliding : p.rs, alive: p.alive, weapon: p.weapon, hp: p.hp,
+        reload: p.ms && p.alive && this.time < p.reloadUntil ? 1 - (p.reloadUntil - this.time) / (p.reloadDur || 2) : 0, protect: !p.afk && this.time < p.protectUntil, zombie: this.ctl('isZombie', p), ground: this._groundY });
     }
 
     this.killcam.record();
@@ -1638,6 +1625,7 @@ export class Game {
     if (this.modeCtl && this.modeCtl.update) this.modeCtl.update(dt);
     for (const r of this.map.padRings) { r.position.y = (r.userData.baseY || 0.3) + (this.time * 0.8 % 1) * 1.2; r.material.opacity = 0.6 * (1 - (this.time * 0.8 % 1)); }
     this._updateFlagMeshes(dt);
+    this._updateBlobs();
     this._updateHud(dt, keys);
   }
 
@@ -1734,6 +1722,26 @@ export class Game {
     setListener(cam.position.x, cam.position.y, cam.position.z, v.yaw);
     updateSky(this.sky, cam.position, this.time);
     U.uTime.value = this.time % 3600;
+    this._lightGun(dt);
+  }
+
+  // the gun in your hands takes the light of the spot you stand in
+  _lightGun(dt) {
+    const c = this.camera.position, L = this.map.light, w = this._gunL || (this._gunL = { t: 0, v: [1, 0, 1] }), q = VML.uProbe.value, k = 1 - Math.exp(-dt * 9);
+    w.t -= dt; if (w.t <= 0) { w.t = 0.06; const v = L.probe(c.x, c.y, c.z); w.v = [v[0], v[1], L.sunAt(c.x, c.y, c.z) ? 1 : 0]; }
+    q.x = 1.05; q.y += (w.v[0] - q.y) * k; q.z += (w.v[1] - q.z) * k; q.w += (w.v[2] - q.w) * k;
+    this.camera.updateMatrixWorld(); VML.uNRot.value.setFromMatrix4(this.camera.matrixWorld);
+  }
+
+  // soft contact shadows under everyone's feet
+  _updateBlobs() {
+    const B = this.blobs; B.begin(this.prof.shadows === 'off' ? 0.5 : 0.3);
+    for (const p of this.players.values()) {
+      const a = p.avatar; if (!a || !a.root.visible || a.L.gone > 0.5) continue;
+      const q = a.root.position, y = this._groundY(q.x, q.y, q.z); B.add(q.x, y, q.z, q.y - y);
+    }
+    if (this.killcam.localAv && this.killcam.localAv.root.visible) { const q = this.killcam.localAv.root.position, y = this._groundY(q.x, q.y, q.z); B.add(q.x, y, q.z, q.y - y); }
+    B.end();
   }
 
   // plant mode / knocked out of an infection round: ride along with a living player (click cycles).

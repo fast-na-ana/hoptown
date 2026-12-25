@@ -6,7 +6,7 @@ import { ICONS } from './hud.js';
 import { profile } from './profile.js';
 import { GUN_UNLOCKS } from './cosmetics.js';
 import { SLOTS, attachmentsFor, effectiveWeapon, gunMastery, ATT_BY_ID } from './attachments.js';
-import { gunModel } from './viewmodel.js';
+import { gunModel, VML } from './guns.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -133,9 +133,6 @@ class GunPreview {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.scene = new THREE.Scene();
-    this.scene.add(new THREE.HemisphereLight('#ffffff', '#5a5a50', 1.7));
-    const d = new THREE.DirectionalLight('#fff4e0', 2.6); d.position.set(1.5, 3, 2.5); this.scene.add(d);
-    const r = new THREE.DirectionalLight('#9fd0ff', 1.4); r.position.set(-2.5, 1, -2); this.scene.add(r);
     this.cam = new THREE.PerspectiveCamera(30, 2, 0.05, 20);
     this.cam.position.set(0, 0.25, 2.6); this.cam.lookAt(0, 0, 0);
     this.pivot = new THREE.Group(); this.scene.add(this.pivot);
@@ -172,6 +169,7 @@ class GunPreview {
     if (this.drag === null) this.yaw += dt * 0.35;
     // side-on view that slowly turns; barrel points left at yaw 0
     this.pivot.rotation.set(0.12 + Math.sin(now / 1400) * 0.03, Math.PI / 2 + Math.sin(this.yaw) * 0.75, 0);
+    VML.uProbe.value.set(1, 1, 0, 1); VML.uNRot.value.identity(); VML.uFlash.value.set(0, 0, 0);
     this.renderer.render(this.scene, this.cam);
   }
   dispose() {

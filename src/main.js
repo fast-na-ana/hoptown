@@ -567,8 +567,8 @@ function frame(t) {
   fpsFrames++; worst = Math.max(worst, t - last);
   if (t - fpsT > 500) { if (settings.showFps && game) $('fps').textContent = `${Math.round(fpsFrames * 1000 / (t - fpsT))} FPS · ${worst.toFixed(0)}ms${settings._dyn < 1 ? ' · ' + Math.round(settings._dyn * 100) + '%' : ''}`; fpsFrames = 0; fpsT = t; worst = 0; }
   // rAF timestamps can trail performance.now() used by the fallback timer, so clamp at 0
-  const now = performance.now();
-  const dt = Math.max(0, Math.min(0.1, (now - last) / 1000)); last = now;
+  // step by the display's own frame times: they are evenly spaced, so motion is too
+  const dt = Math.max(0, Math.min(0.1, (t - last) / 1000)); last = Math.max(last, t);
   if (!game) return;
   const reps = window.__speed || 1;   // tests only: run the sim faster than it renders
   for (let i = 0; i < reps; i++) game.update(dt);

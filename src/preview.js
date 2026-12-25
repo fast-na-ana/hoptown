@@ -6,7 +6,7 @@ import { Avatar } from './avatar.js';
 import { COLORS } from './config.js';
 import { SKINS } from './cosmetics.js';
 import { addSky, applyEnv, updateSky } from './sky.js';
-import { U, renderSunMap, clearSunMap } from './gfx.js';
+import { U, WORLD, renderSunMap, clearSunMap } from './gfx.js';
 import { shadowCaster } from './mapkit.js';
 
 export class MenuPreview {
@@ -28,7 +28,7 @@ export class MenuPreview {
     this.map = buildMap(this.mapId, new World(), scene);
     this.sky = addSky(scene); applyEnv(this.map.env, this.sky);
     U.uFogR.value.set(U.uFogR.value.x + 20, U.uFogR.value.y + 60); U.uDyn.value.z = 0;
-    const L = this.map.light.sun, g = shadowCaster(L); this.sunMap = renderSunMap(r, g, L.sunOff, L.bounds); this.sunMap.use(); g.dispose();
+    const L = this.map.light.sun, g = shadowCaster(L); this.sunMap = renderSunMap(r, g, L.sunOff, L.bounds); this.sunMap.use(); g.dispose(); WORLD.light = this.map.light;
     // a few idle hop-bots for life
     this.bots = [];
     const spots = this.map.spawns.filter((_, i) => i % 3 === 0).slice(0, 5).map(s => [s[0], s[1], s[2], Math.random() * 6]);
@@ -84,7 +84,7 @@ export class MenuPreview {
     this.running = false;
     cancelAnimationFrame(this.raf);
     window.removeEventListener('resize', this._onResize);
-    this.sunMap.dispose(); clearSunMap();
+    this.sunMap.dispose(); clearSunMap(); WORLD.light = null;
     this.scene.traverse(o => { if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); if (o.material) { const m = o.material; (Array.isArray(m) ? m : [m]).forEach(x => x.dispose()); } });   // textures are shared with the match, so they stay
     this.renderer.dispose();
     this.renderer.forceContextLoss?.();
