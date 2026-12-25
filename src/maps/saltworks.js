@@ -334,7 +334,7 @@ export function build(world, scene) {
         { id: 'B', min: [-46, -1.8, -9.5], max: [-29, 2.5, 3], mark: [-40.5, FB, -2.5], floor: FB + 0.04 },
       ],
     },
-    env: { ambient: 'motes', dust: '#f1ece0', top: '#2f97ec', mid: '#8fdcf8', horizon: '#e4fbff', sun: '#fff0cc', sunK: 0.4, shade: '#abc6ee', shadeK: 0.97, indoor: '#b9b3b4', indoorK: 0.87, fogNear: 60, fogFar: 190 },
+    env: { ambient: 'motes', dust: '#f1ece0', top: '#2f97ec', mid: '#8fdcf8', horizon: '#e4fbff', sun: '#fff0cc', sunK: 0.35, shade: '#abc6ee', shadeK: 0.93, indoor: '#b9b3b4', indoorK: 0.87, fogNear: 60, fogFar: 190 },
     preview: { radius: 52, height: 30 },
   };
 }

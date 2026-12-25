@@ -78,7 +78,7 @@ export function build(world, scene) {
 
   // ------------------------------------------------------------------ ground + bounds
   B.box([-MX, -1, -MZ], [MX, 0, MZ], 'duskGrass');
-  B.visual([-160, -1.5, -160], [160, -0.08, 160], 'farGrass');
+  B.visual([-160, -1.5, -160], [160, -0.08, 160], 'farDusk');
   for (const [mn, mx] of [[[-MX - 1, 0, -MZ - 1], [MX + 1, 40, -MZ]], [[-MX - 1, 0, MZ], [MX + 1, 40, MZ + 1]], [[-MX - 1, 0, -MZ], [-MX, 40, MZ]], [[MX, 0, -MZ], [MX + 1, 40, MZ]]]) world.add(mn, mx, 'invisible');
   // inside the fence: gravel yard; paths of packed dirt out to the hold points; the road south + east
   B.visual([-FX, 0, -FZ], [FX, 0.02, FZ], 'gravel');

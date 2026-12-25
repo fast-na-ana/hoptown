@@ -1738,7 +1738,9 @@ export class Game {
     const B = this.blobs; B.begin(this.prof.shadows === 'off' ? 0.5 : 0.3);
     for (const p of this.players.values()) {
       const a = p.avatar; if (!a || !a.root.visible || a.L.gone > 0.5) continue;
-      const q = a.root.position, y = this._groundY(q.x, q.y, q.z); B.add(q.x, y, q.z, q.y - y);
+      const q = a.root.position, c = a.floorC || (a.floorC = { x: 1e9, y: 0, z: 0, g: 0 });
+      if (Math.abs(q.x - c.x) + Math.abs(q.z - c.z) > 0.12 || Math.abs(q.y - c.y) > 0.3) { c.x = q.x; c.y = q.y; c.z = q.z; c.g = this._groundY(q.x, q.y, q.z); }
+      B.add(q.x, c.g, q.z, q.y - c.g);
     }
     if (this.killcam.localAv && this.killcam.localAv.root.visible) { const q = this.killcam.localAv.root.position, y = this._groundY(q.x, q.y, q.z); B.add(q.x, y, q.z, q.y - y); }
     B.end();

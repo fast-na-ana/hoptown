@@ -314,7 +314,7 @@ export function gfxProfile(s) {
     shadows: sh,
     shadowSize: sh === 'off' ? 0 : sh === 'high' ? 2048 : 1024,
     shadowR: sh === 'high' ? 34 : 24,
-    aa: s.aa === undefined || s.aa === null ? P.aa : !!s.aa,
+    aa: s.aa === undefined || s.aa === null ? P.aa && !s._igpu : !!s.aa,
   };
 }
 export function pixelRatio(s) {
@@ -323,9 +323,14 @@ export function pixelRatio(s) {
 }
 
 // ---------------------------------------------------------------- which GPU is the browser actually using?
-export function gpuInfo(renderer) {
+export function gpuInfo(renderer) { return describeGpu(renderer.getContext()); }
+// a look at the GPU before the real canvas exists (anti-aliasing has to be decided when it is created)
+export function probeGpu() {
+  const gl = document.createElement('canvas').getContext('webgl2', { powerPreference: 'high-performance' }); if (!gl) return { integrated: false };
+  const r = describeGpu(gl), x = gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); return r;
+}
+function describeGpu(gl) {
   try {
-    const gl = renderer.getContext();
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     let raw = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
     raw = String(raw || '');

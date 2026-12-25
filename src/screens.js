@@ -8,7 +8,7 @@ import { SKINS, FINISHES, ACHIEVEMENTS, RARITY, unlockText, skinById, finishById
 import { Avatar } from './avatar.js';
 import { make } from './props.js';
 import { PLATE, GLOW } from './pixbox.js';
-import { finishTex } from './guns.js';
+import { thumb, thumbsReady, buildThumbs } from './thumbs.js';
 import { ICONS } from './hud.js';
 import { renderArmory, wireArmory, mountArmory, stopArmory } from './armory.js';
 
@@ -20,6 +20,8 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 let ctx = null;   // { onNav, getColor, getName, getLoadout, setLoadout }
 let current = null;
 let preview = null;
+// portraits are drawn once per player colour: in a quiet moment after the page loads, or when the locker opens
+export function warmThumbs() { if (!thumbsReady(ctx.getColor())) buildThumbs(ctx.getColor(), finishById(profile.finish)); }
 
 export function initScreens(opts) {
   ctx = opts;
@@ -65,6 +67,7 @@ const head = (title, sub) => `<div class="scr-head"><h2>${title}</h2><span>${sub
 function render() {
   const el = $('screen');
   if (current !== 'locker') stopPreview();
+  if (current === 'locker') warmThumbs();
   studioLight(current === 'locker' || current === 'armory');
   if (current === 'locker') el.innerHTML = lockerHtml();
   else if (current === 'profile') el.innerHTML = profileHtml();
@@ -75,15 +78,8 @@ function render() {
 
 // ---------------------------------------------------------------- LOCKER
 function lock(u) { return `<span class="lockline">${ICONS.lock}${esc(unlockText(u))}</span>`; }
-function skinSwatch(s) {
-  return `<span class="skin-sw" style="--suit:${s.suit};--dark:${s.dark};--visor:${s.visor || ctx.getColor()};--plate:${ctx.getColor()}"><i class="h"></i><i class="v"></i><i class="b"></i>${s.glow ? `<i class="g" style="background:${s.glow}"></i>` : ''}</span>`;
-}
-let finishUrls = {};
-function finishSwatch(f) {
-  let bg = f.poly;
-  if (f.tex) { const k = f.tex + (f.tint || ''); if (!finishUrls[k]) finishUrls[k] = finishTex(f.tex, f.tint).image.toDataURL(); bg = `url(${finishUrls[k]}) center/48px`; }
-  return `<span class="fin-sw" style="background:${bg}"><i style="background:${f.metal}"></i>${f.shiny ? '<b class="shine"></b>' : ''}</span>`;
-}
+const skinSwatch = (s) => `<img class="th sk" src="${thumb('skin', s.id)}" alt="">`;
+const finishSwatch = (f) => `<img class="th fn" src="${thumb('finish', f.id)}" alt="">`;
 function lockerHtml() {
   const eqS = profile.skin, eqF = profile.finish;
   const card = (kind, it, eq, sw) => {
@@ -125,7 +121,7 @@ function stopPreview() { if (preview) { preview.dispose(); preview = null; } }
 
 class SkinPreview {
   constructor(canvas) {
-    this.canvas = canvas; this.yaw = 0.6; this.drag = null;
+    this.canvas = canvas; this.yaw = Math.PI - 0.55; this.drag = null;
     this.scene = new THREE.Scene();
     this.stand = make((B) => { B(1.7, 0.1, 1.7, '#3b465c', PLATE, 0, -0.05, 0); B(1.9, 0.08, 1.9, '#2a3345', PLATE, 0, -0.13, 0); for (const e of [-1, 1]) { B(1.72, 0.03, 0.05, 'tint', GLOW, 0, -0.03, e * 0.85); B(0.05, 0.03, 1.72, 'tint', GLOW, e * 0.85, -0.03, 0); } }, { tpm: 16 });
     this.stand.tint(ctx.getColor()); this.scene.add(this.stand);

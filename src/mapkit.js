@@ -27,8 +27,9 @@ const M = (tex, color = '#ffffff', o = {}) => ({ tex, color, ...o });
 const MAT_DEFS = {
   grass: M('grass', '#ffffff', { macro: 0.16 }), asphalt: M('asphalt', '#ffffff', { macro: 0.1 }), concrete: M('concrete', '#ffffff', { macro: 0.06 }),
   sidingA: M('sidingA'), sidingB: M('sidingB'), brick: M('brick'), wood: M('wood'), fence: M('fence'), roof: M('roof'),
-  interior: M('interior'), hedge: M('hedge'), metal: M('panelN', '#b7c3d3'), crate: M('crate', '#ffffff', { fit: 1.2 }), picket: M('flatN', '#fdf9ef'),
+  interior: M('interior'), hedge: M('hedge'), metal: M('panelN', '#b7c3d3'), crate: M('crate', '#ffffff', { fit: 1.2 }), picket: M('picketN', '#fffaf0'),
   trim: M('flatN', '#f8f0df'), white: M('flatN', '#ffffff'), dark: M('flatN', '#424856'),
+  chrome: M('flatN', '#cdd6e4'), tyre: M('flatN', '#353a47'), window: M('glassN', '#86c4ee'), tail: M('flatN', '#ff4a3c', { emis: 0.75 }),
   truckRed: M('flatN', '#e4493c'), carBlue: M('flatN', '#3f80e6'), carYellow: M('flatN', '#ffcb38'),
   glass: M('glassN', '#9fdcff', { opacity: 0.95 }), afkglass: M('glassN', '#dff4ff', { opacity: 0.35 }),
   pad: M('flatN', '#45f0ff', { emis: 0.9 }), trunk: M('barkN', '#a5744c'),
@@ -43,12 +44,12 @@ const MAT_DEFS = {
   targetRed: M('flatN', '#e53a2e'), barrel: M('ridgeN', '#5fae76'), steel: M('panelN', '#a4b1c3'), farGrass: M('grass', '#f2f8e8', { k: 0.25 }), farHouse: M('flatN', '#eadfcb'),
   farRoof: M('roof', '#e7cfc4'), cloth: M('clothN'), rope: M('flatN', '#d9c29f'), stripeA: M('flatN', '#ff7f3c'), stripeB: M('flatN', '#3cbcf7'),
   // salt works
-  saltcrust: M('salt', '#ffffff', { macro: 0.07 }), mudflat: M('mud', '#ffffff', { macro: 0.12 }), whitewash: M('plasterN', '#ffffff'),
+  saltcrust: M('salt', '#ffffff', { macro: 0.07 }), mudflat: M('mud', '#ffffff', { macro: 0.12 }), whitewash: M('plasterN', '#f0ebe0'),
   tarwood: M('woodN', '#8d8a90'), rust: M('rust'), buoy: M('flatN', '#ff6d2e'), net: M('net', '#ffffff', { cut: true }),
   bdoor: M('panelN', '#7f8d9f'), bpanel: M('panelN', '#d3dae2'), bglass: M('glassN', '#dff4ff', { opacity: 0.8 }),
   // hollow pines
   stone: M('stone', '#ffffff', { macro: 0.05 }), darkwood: M('woodN', '#a3764f'), tomb: M('tomb'),
-  gravel: M('gravel', '#ffffff', { macro: 0.12 }), dirt: M('dirt', '#ffffff', { macro: 0.14 }), chain: M('chain', '#ffffff', { cut: true }),
+  gravel: M('gravel', '#ffffff', { macro: 0.12 }), dirt: M('dirt', '#ffffff', { macro: 0.14 }), chain: M('chain', '#ffffff', { cut: true, k: 2 }),
   duskGrass: M('duskGrass', '#ffffff', { macro: 0.2 }), moss: M('grass', '#a9c29a', { macro: 0.1 }), rustred: M('rust', '#ff9d86'), tankWhite: M('panelN', '#eef1ee'),
   lampWarm: M('flatN', '#ffd38e', { emis: 1 }), paintWhite: M('flatN', '#f6f4ec'),
   // desert
@@ -57,7 +58,7 @@ const MAT_DEFS = {
   tile: M('tile', '#ffffff', { macro: 0.06 }), canvasRed: M('canvasRed'), canvasBlue: M('canvasBlue'),
   // scenery
   leaf: M('leaf', '#ffffff', { wind: 0.045 }), pine: M('pine', '#ffffff', { wind: 0.05 }), palm: M('palm', '#ffffff', { wind: 0.07 }), nut: M('flatN', '#7b5436'),
-  hill: M('grass', '#dfeccb', { k: 0.125, far: true }), hillSand: M('sand', '#f3d9b0', { k: 0.125, far: true }), hillDusk: M('duskGrass', '#d8cfe0', { k: 0.125, far: true }), dome: M('plasterN', '#fff1d8'),
+  farDusk: M('duskGrass', '#f2f0f4', { k: 0.25 }), hill: M('grass', '#dfeccb', { k: 0.125, far: true }), hillSand: M('sand', '#f3d9b0', { k: 0.125, far: true }), hillDusk: M('duskGrass', '#d8cfe0', { k: 0.125, far: true }), dome: M('plasterN', '#fff1d8'),
 };
 
 // representative colour of each surface, for impact debris
@@ -313,19 +314,34 @@ export function createKit(world) {
     }
   }
 
+  // ---- vehicles. Their colliders are the same plain boxes as ever; the rest here is only looks.
+  // Drawn in their own frame: l runs from the front bumper back, w across, y up.
+  function frame(axis, x0, z0, x1, z1, flip) {
+    const L = axis === 'z' ? z1 - z0 : x1 - x0;
+    return (l0, l1, w0, w1, y0, y1, m) => { const a = flip ? L - l1 : l0, b = flip ? L - l0 : l1; if (axis === 'z') B.visual([x0 + w0, y0, z0 + a], [x0 + w1, y1, z0 + b], m); else B.visual([x0 + a, y0, z0 + w0], [x0 + b, y1, z0 + w1], m); };
+  }
+  function wheel(V, l, W, r = 0.33, t = 0.25) {   // tyre, hub and arch on both sides
+    for (const s of [0, 1]) { const o = (a, b) => (s ? [W - b, W - a] : [a, b]); V(l - r - 0.02, l + r + 0.02, ...o(-0.05, t - 0.05), 0, r * 2, 'tyre'); V(l - r * 0.48, l + r * 0.48, ...o(-0.075, -0.05), r * 0.52, r * 1.48, 'chrome'); V(l - r * 0.18, l + r * 0.18, ...o(-0.09, -0.075), r * 0.82, r * 1.18, 'dark'); }
+  }
   function car(min, max, axis, mat) {
-    const [x0, , z0] = min, [x1, , z1] = max;
-    B.box([x0, 0.3, z0], [x1, 1.05, z1], mat);
-    if (axis === 'z') {
-      const l = z1 - z0;
-      B.box([x0 + 0.12, 1.05, z0 + l * 0.28], [x1 - 0.12, 1.55, z0 + l * 0.72], 'glass');
-      for (const zz of [z0 + 0.5, z1 - 1.2]) for (const xx of [x0 - 0.05, x1 - 0.25]) B.visual([xx, 0, zz], [xx + 0.3, 0.6, zz + 0.7], 'dark');
-    } else {
-      const l = x1 - x0;
-      B.box([x0 + l * 0.28, 1.05, z0 + 0.12], [x0 + l * 0.72, 1.55, z1 - 0.12], 'glass');
-      for (const xx of [x0 + 0.5, x1 - 1.2]) for (const zz of [z0 - 0.05, z1 - 0.25]) B.visual([xx, 0, zz], [xx + 0.7, 0.6, zz + 0.3], 'dark');
-    }
+    const [x0, , z0] = min, [x1, , z1] = max, L = axis === 'z' ? z1 - z0 : x1 - x0, W = axis === 'z' ? x1 - x0 : z1 - z0, c0 = L * 0.28, c1 = L * 0.72;
+    B.collider([x0, 0.3, z0], [x1, 1.05, z1], undefined, mat);
+    if (axis === 'z') B.collider([x0 + 0.12, 1.05, z0 + c0], [x1 - 0.12, 1.55, z0 + c1], undefined, 'glass'); else B.collider([x0 + c0, 1.05, z0 + 0.12], [x0 + c1, 1.55, z1 - 0.12], undefined, 'glass');
     B.collider([x0, 0, z0], [x1, 0.3, z1]);
+    const V = frame(axis, x0, z0, x1, z1, (Math.round(x0 * 3 + z0 * 5) & 1) === 1), burnt = mat === 'dark', M1 = burnt ? 'rust' : mat, lamp = burnt ? 'dark' : 'lamp', tail = burnt ? 'dark' : 'tail', trim = burnt ? 'dark' : 'chrome', win = burnt ? 'dark' : 'window';
+    V(0, L, 0, W, 0.42, 1.05, M1); V(0.06, L - 0.06, 0.04, W - 0.04, 0.2, 0.42, 'dark');                                     // shell, sills
+    V(-0.05, 0.1, 0.03, W - 0.03, 0.34, 0.56, trim); V(L - 0.1, L + 0.05, 0.03, W - 0.03, 0.34, 0.56, trim);                 // bumpers
+    V(-0.02, 0.02, W * 0.3, W * 0.7, 0.66, 0.9, 'dark'); V(L - 0.02, L + 0.02, W * 0.37, W * 0.63, 0.64, 0.8, 'white');      // grille, plate
+    for (const w of [0.08, W - 0.42]) { V(-0.03, 0.03, w, w + 0.34, 0.68, 0.88, lamp); V(L - 0.03, L + 0.03, w, w + 0.34, 0.7, 0.88, tail); }
+    for (const [a, b] of [[-0.02, 0], [W, W + 0.02]]) {                                                                      // trim line, door gaps, handles
+      V(0.4, L - 0.4, a, b, 0.7, 0.75, trim); for (const l of [c0 + 0.04, L / 2, c1 - 0.04]) V(l - 0.02, l + 0.02, a * 0.5 + (a < 0 ? 0 : W * 0.5), b * 0.5 + (a < 0 ? 0 : W * 0.5), 0.44, 1.05, 'dark');
+      V(L / 2 + 0.12, L / 2 + 0.3, a * 1.6 + (a < 0 ? 0 : -W * 0.6), b * 1.6 + (a < 0 ? 0 : -W * 0.6), 0.9, 0.95, trim);
+    }
+    V(0.3, c0 - 0.2, W * 0.34, W * 0.66, 1.05, 1.075, M1); V(c0 - 0.07, c0 - 0.03, 0.1, W - 0.1, 1.05, 1.056, 'dark');       // bonnet
+    V(c0 + 0.03, c1 - 0.03, 0.15, W - 0.15, 1.05, 1.48, win); V(c0, c1, 0.12, W - 0.12, 1.47, 1.55, M1);                     // windows, roof, pillars
+    for (const l of [c0, L / 2 - 0.05, c1 - 0.1]) for (const w of [0.12, W - 0.22]) V(l, l + 0.1, w, w + 0.1, 1.05, 1.48, M1);
+    V(c0 + 0.04, c0 + 0.16, -0.12, 0.02, 1.0, 1.13, M1); V(c0 + 0.04, c0 + 0.16, W - 0.02, W + 0.12, 1.0, 1.13, M1);         // mirrors
+    wheel(V, 0.85, W); wheel(V, L - 0.85, W);
   }
 
   // box truck along x: cargo [x0,x0+5] then cab
@@ -333,9 +349,16 @@ export function createKit(world) {
     const cx0 = flip ? x0 + 2 : x0, cabX = flip ? x0 : x0 + 5.1;
     B.box([cx0, 0.45, z0], [cx0 + 5.1, 3.2, z0 + 2.5], cargoMat);
     B.box([cabX, 0.45, z0 + 0.1], [cabX + 2, 2.45, z0 + 2.4], cabMat);
-    B.box([flip ? cabX : cabX + 0.7, 1.55, z0 + 0.08], [flip ? cabX + 1.3 : cabX + 1.95, 2.3, z0 + 2.42], 'glass', false);
-    for (const x of [x0 + 1, x0 + 4, x0 + 6.2]) for (const z of [z0 - 0.05, z0 + 2.2]) B.visual([x - 0.45, 0, z], [x + 0.45, 0.9, z + 0.35], 'dark');
     B.collider([x0, 0, z0 + 0.3], [x0 + 7.1, 0.45, z0 + 2.2]);
+    const V = frame('x', x0, z0, x0 + 7.1, z0 + 2.5, !flip), W = 2.5;   // front bumper at l = 0
+    for (const w of [0.02, W - 0.1]) for (const l of [2.02, 7.02]) V(l, l + 0.1, w - 0.03, w + 0.11, 0.42, 3.24, 'chrome');                 // cargo corners, rails, rear doors
+    for (const y of [0.42, 3.14]) { V(2.0, 7.12, -0.02, 0.08, y, y + 0.1, 'chrome'); V(2.0, 7.12, W - 0.08, W + 0.02, y, y + 0.1, 'chrome'); }
+    V(7.1, 7.13, W / 2 - 0.02, W / 2 + 0.02, 0.5, 3.14, 'dark'); for (const w of [W / 2 - 0.25, W / 2 + 0.19]) V(7.1, 7.15, w, w + 0.06, 1.2, 2.2, 'chrome'); for (const w of [0.1, W - 0.45]) V(7.1, 7.14, w, w + 0.35, 0.55, 0.75, 'tail');
+    V(-0.02, 0.02, 0.28, W - 0.28, 1.5, 2.25, 'window'); V(0.35, 1.45, 0.07, 0.11, 1.5, 2.2, 'window'); V(0.35, 1.45, W - 0.11, W - 0.07, 1.5, 2.2, 'window');                 // windscreen, side windows
+    V(-0.06, 0.12, 0.08, W - 0.08, 0.4, 0.7, 'chrome'); V(-0.03, 0.02, W * 0.3, W * 0.7, 0.85, 1.25, 'dark'); for (const w of [0.2, W - 0.55]) V(-0.04, 0.02, w, w + 0.35, 0.9, 1.15, 'lamp');
+    for (const [a, b] of [[0.07, 0.1], [W - 0.1, W - 0.07]]) { V(0.28, 0.31, a, b, 0.6, 2.3, 'dark'); V(1.5, 1.53, a, b, 0.6, 2.3, 'dark'); V(1.15, 1.4, a - 0.02, b + 0.02, 1.25, 1.31, 'chrome'); }
+    V(0.1, 0.24, -0.12, 0.1, 1.6, 1.95, 'dark'); V(0.1, 0.24, W - 0.1, W + 0.12, 1.6, 1.95, 'dark'); for (const w of [0.4, 0.8, 1.2, 1.6, 2.0]) V(0.3, 0.42, w, w + 0.12, 2.45, 2.52, 'lamp');
+    for (const l of [0.9, 3.1, 6.1]) wheel(V, l, W, 0.44, 0.35);
   }
 
   // Hollow box truck parked at an angle: walk in through the open back or the kerb-side door,
@@ -371,13 +394,15 @@ export function createKit(world) {
     // cab + hood
     P(1.6, 3.05, -1.15, 1.15, 0.22, 2.5, cabMat);
     P(3.05, 3.8, -1.12, 1.12, 0.22, 1.55, cabMat);
-    P(2.95, 3.07, -1.0, 1.0, 1.6, 2.35, 'glass', false);
-    P(1.85, 2.85, 1.15, 1.17, 1.55, 2.3, 'glass', false); P(1.85, 2.85, -1.17, -1.15, 1.55, 2.3, 'glass', false);
-    P(3.8, 3.84, -0.85, 0.85, 0.6, 1.3, 'steel', false);
+    P(2.95, 3.07, -1.0, 1.0, 1.6, 2.35, 'window', false);
+    P(1.85, 2.85, 1.15, 1.17, 1.55, 2.3, 'window', false); P(1.85, 2.85, -1.17, -1.15, 1.55, 2.3, 'window', false);
+    P(3.8, 3.84, -0.55, 0.55, 0.65, 1.3, 'dark', false); P(3.78, 3.9, -1.1, 1.1, 0.26, 0.52, 'chrome', false);
+    for (const ws of [-1, 1]) { P(1.78, 1.81, ws > 0 ? 1.15 : -1.165, ws > 0 ? 1.165 : -1.15, 0.5, 2.35, 'dark', false); P(2.9, 2.93, ws > 0 ? 1.15 : -1.165, ws > 0 ? 1.165 : -1.15, 0.5, 2.35, 'dark', false); P(1.95, 2.2, ws > 0 ? 1.15 : -1.18, ws > 0 ? 1.18 : -1.15, 1.3, 1.36, 'chrome', false); }
     P(3.8, 3.86, 0.62, 0.95, 1.05, 1.35, 'lamp', false); P(3.8, 3.86, -0.95, -0.62, 1.05, 1.35, 'lamp', false);
     P(1.6, 1.75, 1.15, 1.45, 1.6, 1.9, 'dark', false); P(1.6, 1.75, -1.45, -1.15, 1.6, 1.9, 'dark', false); // mirrors
     // wheels
-    for (const u of [-3.0, -2.05, 2.9]) for (const ws of [-1, 1]) P(u - 0.45, u + 0.45, ws > 0 ? 1.12 : -1.38, ws > 0 ? 1.38 : -1.12, 0, 0.9, 'dark', false);
+    for (const u of [-3.0, -2.05, 2.9]) for (const ws of [-1, 1]) { P(u - 0.45, u + 0.45, ws > 0 ? 1.12 : -1.38, ws > 0 ? 1.38 : -1.12, 0, 0.9, 'tyre', false); P(u - 0.2, u + 0.2, ws > 0 ? 1.38 : -1.41, ws > 0 ? 1.41 : -1.38, 0.25, 0.65, 'chrome', false); }
+    for (const w of [-1.2, 0.95]) P(U0 - 0.03, U0, w, w + 0.25, 0.28, 0.44, 'tail', false);
   }
 
   // Visual-only backdrop beyond the play area: far ground, a ring of buildings, trees and hills.

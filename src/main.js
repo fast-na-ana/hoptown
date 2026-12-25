@@ -12,8 +12,8 @@ import { MAP_LIST, MAPS, mapAllowed, defaultMapFor } from './maps/index.js';
 import { MODES, RULE_OPTIONS, defaultRules, resolveRules, fmtTime, fmtLimit, timeOptions } from './modes.js';
 import { stepMovement, makeMoveState, emptyInput } from './movement.js';
 import { profile } from './profile.js';
-import { gfxProfile, pixelRatio, gpuInfo } from './gfx.js';
-import { initScreens, paintChip, close as closeScreen, open as openScreen } from './screens.js';
+import { gfxProfile, pixelRatio, gpuInfo, probeGpu } from './gfx.js';
+import { initScreens, paintChip, close as closeScreen, open as openScreen, warmThumbs } from './screens.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -29,6 +29,8 @@ const settings = {
 };
 
 // anti-aliasing is fixed when the canvas is created, so changing it applies on the next page load
+// On integrated graphics it costs more than it gives, so it defaults to off there
+settings._igpu = probeGpu().integrated;
 const renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: gfxProfile(settings).aa && !params.has('noaa'), powerPreference: 'high-performance', preserveDrawingBuffer: params.has('test'), stencil: false });
 const GPU = gpuInfo(renderer);
 function applyQuality() {
@@ -300,6 +302,8 @@ function paintLoadout() { $('lo-sum').innerHTML = `<span class="lo-gun">${ICONS[
 function setMenuLoadout(lo) { loadout = validLoadout({ ...loadout, ...lo }); store.set('loadout', loadout); paintLoadout(); }
 paintLoadout();
 initScreens({ onNav: (n) => setNav(n || page), getColor: () => color, getName: () => ($('name').value || 'Player').trim().slice(0, 16) || 'Player', getLoadout: () => loadout, setLoadout: (lo) => setMenuLoadout(lo) });
+// draw the locker portraits in a quiet moment, so opening it is instant
+if (!params.has('test')) (window.requestIdleCallback || ((f) => setTimeout(f, 2500)))(() => { if (!game) warmThumbs(); }, { timeout: 6000 });
 $('name').addEventListener('input', () => paintChip());
 profile.onChange(() => { loadout = validLoadout(loadout); paintLoadout(); if (game && game.local) { game.local.att = profile.d.equip.att; game.refreshAttachments(); } });
 

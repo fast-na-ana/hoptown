@@ -154,7 +154,7 @@ class GunPreview {
       this.gun.g.traverse(o => { if (!o.isMesh) return; for (let q = o; q; q = q.parent) if (!q.visible) return; o.geometry.computeBoundingBox(); tmp.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld); bx.union(tmp); });
       const c = bx.getCenter(new THREE.Vector3()), sz = bx.getSize(new THREE.Vector3());
       this.gun.g.position.sub(c);
-      const k = 1.55 / Math.max(sz.z, sz.y * 2.2, 0.3);
+      const k = 1.95 / Math.max(sz.z, sz.y * 2.3, 0.3);
       this.wrap = new THREE.Group(); this.wrap.add(this.gun.g); this.wrap.scale.setScalar(k);
       this.pivot.clear(); this.pivot.add(this.wrap);
       this.yaw = 0;

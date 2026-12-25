@@ -70,7 +70,7 @@ const T = {
   slab: [64, 64, 13, (t) => { const a = t.field(5); t.each((x, y) => sh('#bfc1c4', (a(x, y) - 0.5) * 0.16 + (t.r() - 0.5) * 0.05)); for (let x = 0; x < 64; x++) { t.set(x, 0, hex('#8e9197')); t.set(x, 1, hex('#d3d5d8')); } for (let y = 0; y < 64; y++) { t.set(0, y, hex('#8e9197')); if (y) t.set(1, y, hex('#d0d2d6')); } t.crack(40, 12, 18, hex('#9ea1a7')); }],
   gravel: [32, 32, 15, (t) => { const c = t.cells(9, 9, 0.9), k = pal('#9c948a', [-0.2, -0.08, 0, 0.1, 0.2]); t.each((x, y) => { const [e, id, , dy] = c(x, y); return e < 0.75 ? hex('#6b655f') : dy < -0.6 ? sh(pick(k, id), 0.14) : pick(k, id); }); }],
   sand: [64, 64, 17, (t) => { blotch(t, ['#dfc083', '#e5c88c', '#ebd096', '#f0d8a1'].map(hex), 5, 0.3); for (let i = 0; i < 26; i++) { const x = Math.floor(t.r() * 64), y = Math.floor(t.r() * 64), l = 4 + Math.floor(t.r() * 8); for (let j = 0; j < l; j++) { const yy = y + Math.round(Math.sin(j / l * 3.1) * -1.4); t.set(x + j, yy, hex('#f7e3b2')); t.set(x + j, yy + 1, hex('#d3b275')); } } for (let i = 0; i < 24; i++) t.set(t.r() * 64, t.r() * 64, hex('#c9a469')); }],
-  salt: [64, 64, 19, (t) => { const c = t.cells(5, 5, 0.9), f = t.field(8); t.each((x, y) => { const [e] = c(x, y); return e < 0.8 ? hex('#ffffff') : e < 1.8 ? hex('#d5dde4') : sh('#eceff0', (f(x, y) - 0.5) * 0.14 + (t.r() - 0.5) * 0.05); }); }],
+  salt: [64, 64, 19, (t) => { const c = t.cells(5, 5, 0.9), f = t.field(8); t.each((x, y) => { const [e] = c(x, y); return e < 0.8 ? hex('#f7f9fa') : e < 1.8 ? hex('#c6d0d9') : sh('#dde2e6', (f(x, y) - 0.5) * 0.16 + (t.r() - 0.5) * 0.05); }); }],
   mud: [64, 64, 21, (t) => { const c = t.cells(6, 6, 0.9), f = t.field(6); t.each((x, y) => { const [e, id] = c(x, y); return e < 0.85 ? hex('#6f6455') : sh('#958a77', (id - 0.5) * 0.14 + (f(x, y) - 0.5) * 0.14 + (e < 1.9 ? 0.08 : 0)); }); }],
   tile: [32, 32, 23, (t) => { const tone = Array.from({ length: 16 }, () => (t.r() - 0.5) * 0.2); t.each((x, y) => { const qx = x % 8, qy = y % 8, id = Math.floor(y / 8) * 4 + Math.floor(x / 8); if (qx === 7 || qy === 7) return hex('#a98a62'); return sh('#d6b988', tone[id] + (qy === 0 || qx === 0 ? 0.1 : 0) + (qy === 6 || qx === 6 ? -0.07 : 0) + (t.r() - 0.5) * 0.04); }); }],
   // walls
@@ -111,6 +111,7 @@ const T = {
   // glass: pale with diagonal pixel glints
   glassN: [32, 32, 85, (t) => t.each((x, y) => { const d = (x + y) % 32; return d < 3 || (d > 5 && d < 7) ? [255, 255, 255, 205] : [226, 242, 255, 120]; })],
   // see-through mesh (alpha-tested)
+  picketN: [16, 16, 84, (t) => { t.each((x, y) => { const q = x % 8; return q === 7 ? sh('#f4f3f2', -0.42) : sh('#f4f3f2', (q === 0 ? 0.35 : q === 6 ? -0.13 : 0) + (t.r() - 0.5) * 0.04); }); for (const x of [3, 11]) for (const y of [3, 12]) t.set(x, y, sh('#f4f3f2', -0.3)); }],
   chain: [8, 8, 87, (t) => t.each((x, y) => ((x + y) % 8 === 0 || (x - y + 8) % 8 === 0 ? sh('#c3ccd6', (x - y + 8) % 8 === 0 ? 0.2 : -0.12) : [0, 0, 0, 0]))],
   net: [8, 8, 89, (t) => t.each((x, y) => (x % 4 === 0 || y % 4 === 0 ? hex('#4f7a68') : [0, 0, 0, 0]))],
   // grass and flower sprites, 4 of them side by side (16 px each, alpha-tested)
