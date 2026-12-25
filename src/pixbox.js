@@ -10,6 +10,8 @@ let seed = 1;
 // very dark colours are lifted so they read as dark cloth, not as holes
 export function lift(hex, min) { const c = new THREE.Color(hex), s = c.convertLinearToSRGB(), m = Math.max(s.r, s.g, s.b); if (m >= min) return hex; const k = min / Math.max(0.02, m), a = 0.12 * min; return '#' + [s.r, s.g, s.b].map(v => Math.round(Math.min(1, v * k * 0.88 + a) * 255).toString(16).padStart(2, '0')).join(''); }
 
+export const gloveOf = (sk) => sk.glove || lift(sk.joint, 0.46);   // gloves stand out from the gun they hold
+
 // add colour + texel coordinates to any box-like geometry. sizes: [w, h, d] in metres, tpm = texels per metre
 export function paintGeo(g, hex, kind = PLAIN, tpm = 32, sizes = null) {
   const n = g.attributes.position.count, uv = g.attributes.uv, c = rgb(hex), sd = (seed = (seed * 16807) % 2147483647) % 97;

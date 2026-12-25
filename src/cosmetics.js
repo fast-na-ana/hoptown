@@ -6,7 +6,7 @@ export const RARITY = { common: '#9aa3ad', rare: '#3ec1ff', epic: '#c77dff', leg
 // Character skins. plate stays the player / team colour (so teams always read clearly) unless a
 // skin sets plateFixed. topper = little helmet decoration. glow = emissive trim colour.
 export const SKINS = [
-  { id: 'default', name: 'Standard Issue', rarity: 'common', suit: '#4d5a76', dark: '#2a3143', joint: '#76839c', topper: 'antenna0', unlock: { level: 1 } },
+  { id: 'default', name: 'Standard Issue', rarity: 'common', suit: '#4d5a76', dark: '#2a3143', joint: '#76839c', glove: '#c98d52', topper: 'antenna0', unlock: { level: 1 } },
   { id: 'nightops', name: 'Night Ops', rarity: 'common', suit: '#15171c', dark: '#08090b', joint: '#2a2d33', visor: '#ff2a3a', topper: 'none', unlock: { level: 1 } },
   { id: 'arctic', name: 'Arctic', rarity: 'common', suit: '#e9eef2', dark: '#b9c3cc', joint: '#8d99a6', visor: '#7fe0ff', topper: 'cap', unlock: { level: 1 } },
   { id: 'desert', name: 'Desert Fox', rarity: 'rare', suit: '#b59a6a', dark: '#6e5a3a', joint: '#8a7650', visor: '#ffb347', topper: 'ears', earsTall: false, unlock: { level: 7 } },

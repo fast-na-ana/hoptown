@@ -76,7 +76,7 @@ export class ViewModel {
   _resetParts() {
     for (const k in this.models) {
       const m = this.models[k];
-      if (m.mag) { m.mag.position.copy(m.magHome); m.mag.visible = true; }
+      if (m.mag) { m.mag.position.copy(m.magHome); m.mag.rotation.x = 0; m.mag.visible = true; }
       if (m.left) { m.left.position.copy(m.leftHome); m.left.visible = true; }
       if (m.slide) m.slide.position.copy(m.slideHome);
       if (m.charge) m.charge.position.copy(m.chargeHome);
@@ -255,7 +255,7 @@ export class ViewModel {
         this.flashSprite.scale.setScalar(this.flashSize * (0.88 + Math.random() * 0.24));
       }
       this.flashSprite.visible = true;
-      VML.uFlash.value.set(0.2, 0.14, 0.05);
+      VML.uFlash.value.set(0.09, 0.06, 0.02);
     } else { this.flashSprite.visible = false; this.flashT = 0; VML.uFlash.value.set(0, 0, 0); }
 
     for (const s of this.shells) {
@@ -267,80 +267,58 @@ export class ViewModel {
     }
   }
 
-  // Magazine swap shared by rifle / SMG / pistols: drop, reach, insert, seat.
-  _magSwap(m, k, t0, t1, t2, dropDist, handOut) {
-    const drop = smooth(t0, t0 + 0.14, k), insert = smooth(t1, t2, k);
-    const gone = k > t0 + 0.14 && k < t1;
-    m.mag.visible = !gone;
-    if (k < t1) m.mag.position.set(m.magHome.x, m.magHome.y - drop * dropDist, m.magHome.z + drop * 0.03);
-    else m.mag.position.set(m.magHome.x, m.magHome.y - (1 - insert) * dropDist * 0.75, m.magHome.z + (1 - insert) * 0.03);
-    const reach = smooth(t0 - 0.06, t0 + 0.1, k) * (1 - smooth(t1 - 0.08, t1 + 0.06, k));
-    const guide = smooth(t1 - 0.06, t1 + 0.04, k) * (1 - smooth(t2, t2 + 0.1, k));
-    m.left.position.set(m.leftHome.x - reach * handOut[0], m.leftHome.y - reach * handOut[1] - guide * 0.05, m.leftHome.z + reach * handOut[2] + guide * 0.2);
-    return smooth(t2 - 0.02, t2 + 0.02, k) * (1 - smooth(t2 + 0.02, t2 + 0.08, k));   // seat bump
+  // Reloads. The gun comes up and rolls so the work happens where you can see it: the off hand strips the old
+  // magazine, brings a new one, slaps it home, then works the action. Key moments line up with the reload
+  // sounds (magazine out at 16 % of the time, in at 58 %, action at 78 %).
+  _reloadAnim(id, m, k, pos, rot) {
+    const kind = m.anim || id, up = smooth(0, 0.13, k) * (1 - smooth(0.85, 1, k)), over = smooth(0.62, 0.71, k), A = up * (1 - over), B = up * over;
+    const bump = (at, len) => { const t = (k - at) / len; return t <= 0 || t >= 1 ? 0 : Math.sin(Math.pow(t, 0.5) * Math.PI); };
+    const H = m.leftHome, L = m.left.position, ease = (t) => t * t * (3 - 2 * t);
+    if (kind === 'shotgun') return this._shellAnim(m, k, pos, rot);
+    const pistol = kind === 'pistol' || kind === 'hcannon', sniper = kind === 'sniper', seat = bump(0.572, 0.1), snap = sniper ? 0 : bump(0.79, 0.11);
+    // ---- the gun itself
+    if (pistol) { pos.x -= 0.06 * A + 0.03 * B; pos.y += 0.082 * A + 0.045 * B; pos.z += 0.015 * A; rot(0.38 * A + 0.12 * B, 0.3 * A + 0.1 * B, -0.42 * A + 0.12 * B); }
+    else { pos.x -= 0.055 * A + 0.012 * B; pos.y += 0.082 * A + 0.02 * B; pos.z += 0.01 * A; rot(0.17 * A + 0.04 * B, 0.24 * A + 0.14 * B, -0.66 * A + (m.sideCharge || sniper ? 0.36 : m.slap ? -0.16 : 0.26) * B); }
+    pos.y += seat * 0.02 - snap * 0.006; pos.z += snap * 0.012; rot(seat * 0.075 - snap * 0.05, 0, seat * -0.05 + snap * 0.07);
+    // ---- magazine: out, off screen, a new one in
+    const dist = m.magDrop || (pistol ? 0.3 : 0.4), t0 = 0.15, t1 = pistol ? 0.27 : 0.31, t2 = 0.42, t3 = 0.578;
+    let ox = 0, oy = 0, oz = 0, tilt = 0;
+    if (k < t2) { const u = Math.max(0, Math.min(1, (k - t0) / (t1 - t0))), d = pistol ? u * u : ease(u) * 0.35 + u * u * 0.65; ox = -0.06 * d * (pistol ? 0.3 : 1); oy = -dist * d; oz = (pistol ? 0.24 * dist : 0.05) * d; tilt = pistol ? 0 : 0.35 * d; m.mag.visible = u < 1; }
+    else { const u = 1 - Math.max(0, Math.min(1, (k - t2) / (t3 - t2))), d = u < 0.25 ? u * u * 2.2 : 0.1375 + (u - 0.25) * 1.15; ox = -0.05 * d; oy = -dist * d; oz = (pistol ? 0.24 * dist : 0.06) * d; tilt = pistol ? 0 : 0.3 * Math.max(0, d - 0.15); m.mag.visible = true; }
+    m.mag.position.set(m.magHome.x + ox, m.magHome.y + oy, m.magHome.z + oz); m.mag.rotation.x = tilt;
+    // ---- the off hand: to the magazine, along with it, to the action, back to its grip
+    const M = m.toMag, toMag = pistol ? smooth(0.1, 0.34, k) : smooth(0.02, 0.13, k), home = smooth(0.85, 0.96, k);
+    let x = M.x + ox, y = M.y + oy, z = M.z + oz; if (pistol && k < t2) { x = M.x - 0.05; y = M.y - dist * 0.95 * smooth(0.1, 0.3, k); z = M.z + 0.07; }
+    x *= toMag; y *= toMag; z *= toMag;
+    const handle = !sniper && m.toHandle && (!pistol || kind === 'hcannon' || m.anim === 'pistol'), T = m.toHandle, go = smooth(0.6, 0.73, k);
+    const pull = smooth(0.738, 0.785, k) * (1 - smooth(0.795, 0.825, k)), travel = m.slide ? (kind === 'hcannon' ? 0.055 : 0.04) : m.sideCharge ? 0.065 : 0.075;
+    if (handle) { const arc = Math.sin(go * Math.PI) * 0.05; x = x * (1 - go) + T.x * go - arc; y = y * (1 - go) + T.y * go + arc * 0.6; z = z * (1 - go) + (T.z + (m.slap ? 0 : pull * travel + smooth(0.795, 0.84, k) * 0.05)) * go; if (m.slap) x += (smooth(0.7, 0.76, k) * (1 - smooth(0.765, 0.785, k)) * -0.045 + snap * 0.004) * go; } else { x *= 1 - go; y *= 1 - go; z *= 1 - go; }
+    L.set(H.x + x * (1 - home), H.y + y * (1 - home), H.z + z * (1 - home));
+    // ---- action
+    if (m.charge && !sniper) m.charge.position.z = m.chargeHome.z + pull * travel;
+    if (m.slide) m.slide.position.z = m.slideHome.z + Math.max(smooth(0.04, 0.09, k) * (1 - smooth(0.795, 0.82, k)) * 0.036, pull * travel);
+    if (sniper) {   // bolt up and back first, home again once the magazine is in
+      const open = smooth(0.05, 0.11, k) * (1 - smooth(0.86, 0.92, k)), back = smooth(0.1, 0.16, k) * (1 - smooth(0.78, 0.845, k));
+      m.bolt.rotation.z = open * 1.15; m.bolt.position.z = m.boltHome.z + back * 0.09; const c = bump(0.83, 0.1); rot(c * -0.04, 0, c * 0.06); pos.z += c * 0.01;
+    }
   }
 
-  _reloadAnim(id, m, k, pos, rot) {
-    const tilt = smooth(0, 0.12, k) * (1 - smooth(0.86, 1, k));
-    const kind = m.anim || id;
-    if (kind === 'rifle' || kind === 'smg') {
-      const smg = kind === 'smg' || !!m.sideCharge;
-      pos.y -= tilt * 0.035; pos.x -= tilt * 0.02; rot(tilt * 0.12, tilt * 0.18, tilt * (smg ? 0.6 : 0.45));
-      const seat = this._magSwap(m, k, 0.14, 0.46, 0.64, m.magDrop || 0.42, [0.05, 0.35, 0.12]);
-      pos.y += seat * 0.014; rot(seat * 0.04, 0, 0);
-      // charge: rifle pulls the rear handle, SMG slaps the side handle
-      const pull = smooth(0.72, 0.78, k) * (1 - smooth(0.78, 0.86, k));
-      m.charge.position.z = m.chargeHome.z + pull * (smg ? 0.06 : 0.07);
-      if (smg) m.left.position.x -= pull * 0.03;
-      rot(pull * -0.06, pull * 0.05, pull * 0.1);
-    } else if (kind === 'sniper') {
-      pos.y -= tilt * 0.03; rot(tilt * 0.1, tilt * 0.12, tilt * 0.42);
-      // bolt open first, then mag swap, then close the bolt
-      const open = smooth(0.06, 0.14, k) * (1 - smooth(0.82, 0.92, k));
-      const back = smooth(0.12, 0.2, k) * (1 - smooth(0.78, 0.84, k));
-      m.bolt.rotation.z = open * 1.15; m.bolt.position.z = m.boltHome.z + back * 0.09;
-      const seat = this._magSwap(m, k, 0.24, 0.5, 0.66, 0.35, [0, 0.3, 0.25]);
-      pos.y += seat * 0.012;
-      rot(back * 0.03, 0, open * 0.06);
-    } else if (kind === 'pistol' || kind === 'hcannon') {
-      const heavy = kind === 'hcannon';
-      pos.y -= tilt * 0.02; rot(tilt * 0.25, tilt * 0.12, tilt * (heavy ? 0.5 : 0.35));
-      // wrist flick to drop the mag
-      const flick = smooth(0.08, 0.14, k) * (1 - smooth(0.14, 0.26, k));
-      rot(0, 0, -flick * 0.3);
-      const seat = this._magSwap(m, k, 0.12, 0.4, 0.66, m.magDrop || 0.3, [0.04, 0.25, 0.05]);
-      pos.y += seat * 0.016; rot(seat * 0.06, 0, 0);
-      const locked = smooth(0.05, 0.1, k) * (1 - smooth(0.8, 0.84, k));
-      m.slide.position.z = m.slideHome.z + locked * (heavy ? 0.045 : 0.035);
-      if (heavy) {   // left hand racks the big slide
-        const rack = smooth(0.74, 0.8, k) * (1 - smooth(0.8, 0.88, k));
-        m.left.position.set(m.leftHome.x + rack * 0.02, m.leftHome.y + rack * 0.1, m.leftHome.z + rack * 0.06);
-        m.slide.position.z += rack * 0.02;
-      }
-      const snap = smooth(0.8, 0.84, k) * (1 - smooth(0.84, 0.95, k));
-      rot(snap * -0.1, 0, 0);
-    } else if (kind === 'shotgun') {
-      // tilt to show the loading port, feed shells one by one, rack at the end
-      const W = this.reloadW || WEAPONS.shotgun, D = this.actionDur, n = Math.max(1, this.reloadShells || 1);
-      const t = k * D;
-      const hold = smooth(0, W.reloadStart, t) * (1 - smooth(D - W.reloadEnd * 0.8, D, t));
-      pos.y -= hold * 0.03; pos.x -= hold * 0.02; rot(hold * 0.2, hold * 0.25, hold * 0.65);
-      const cycT = t - W.reloadStart, i = Math.floor(cycT / W.reload);
-      if (cycT > 0 && i < n) {
-        const c = (cycT - i * W.reload) / W.reload;
-        const down = smooth(0, 0.35, c) * (1 - smooth(0.35, 0.7, c));
-        const push = smooth(0.55, 0.85, c);
-        m.hshell.visible = c > 0.25 && c < 0.88;
-        m.left.position.set(m.leftHome.x + down * 0.02, m.leftHome.y - down * 0.18 - push * 0.02, m.leftHome.z + 0.2 * smooth(0, 0.3, c) * (1 - smooth(0.9, 1, c)) + push * 0.05);
-        if (c > 0.82 && c < 0.9) pos.y += 0.006;
-      } else {
-        m.hshell.visible = false;
-        m.left.position.copy(m.leftHome);
-        if (cycT > 0 && t > D - W.reloadEnd) {   // rack
-          const r = (t - (D - W.reloadEnd)) / W.reloadEnd;
-          const back = smooth(0.1, 0.45, r) * (1 - smooth(0.5, 0.9, r));
-          m.pump.position.z = m.pumpHome.z + back * 0.11;
-        }
+  // Pump guns: roll the loading port up, thumb the shells in one at a time, rack once at the end.
+  _shellAnim(m, k, pos, rot) {
+    const W = this.reloadW || WEAPONS.shotgun, D = this.actionDur, n = Math.max(1, this.reloadShells || 1), t = k * D;
+    const hold = smooth(0, W.reloadStart, t) * (1 - smooth(D - W.reloadEnd * 0.8, D, t)), H = m.leftHome;
+    pos.x -= hold * 0.05; pos.y += hold * 0.075; pos.z += hold * 0.01; rot(hold * 0.14, hold * 0.24, hold * -0.72);
+    const cycT = t - W.reloadStart, i = Math.floor(cycT / W.reload);
+    if (cycT > 0 && i < n) {
+      const c = (cycT - i * W.reload) / W.reload, down = smooth(0, 0.3, c) * (1 - smooth(0.36, 0.66, c)), push = smooth(0.62, 0.84, c), away = 1 - smooth(0.9, 1, c) * (i === n - 1 ? 1 : 0);
+      m.hshell.visible = c > 0.3 && c < 0.86;
+      m.left.position.set(H.x - down * 0.07, H.y - 0.045 - down * 0.17 + push * 0.012, H.z + (0.235 - push * 0.045) * away);
+      const nudge = c > 0.76 && c < 0.94 ? Math.sin((c - 0.76) / 0.18 * Math.PI) : 0; pos.y += nudge * 0.008; rot(nudge * 0.03, 0, 0);
+    } else {
+      m.hshell.visible = false; m.left.position.copy(H);
+      if (cycT > 0 && t > D - W.reloadEnd) {
+        const r = (t - (D - W.reloadEnd)) / W.reloadEnd, back = smooth(0.1, 0.4, r) * (1 - smooth(0.48, 0.76, r));
+        m.pump.position.z = m.pumpHome.z + back * 0.11; rot(back * 0.06, 0, back * -0.08);
       }
     }
   }

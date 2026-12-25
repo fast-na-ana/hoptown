@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { skinById } from './cosmetics.js';
 import { pixMat, boneDepthMat, rgb } from './gfx.js';
-import { boxGeo, propMat, litBy, newLight, probeAt, CLOTH, PLATE, GLOW, VISOR, METAL, PLAIN, CAMO, TINTED, lift } from './pixbox.js';
+import { boxGeo, propMat, litBy, newLight, probeAt, CLOTH, PLATE, GLOW, VISOR, METAL, PLAIN, CAMO, TINTED, lift, gloveOf } from './pixbox.js';
 import { gunProp } from './guns.js';
 
 // ------------------------------------------------------------------ the body
@@ -55,7 +55,7 @@ function bodyGeo(sk) {
     const s = i ? 1 : -1;
     add(UPARM[i], 0.145, 0.3, 0.155, S, cloth, 0, -0.13, 0); add(UPARM[i], 0.19, 0.13, 0.21, T, PLATE, s * 0.015, 0.005, 0); add(UPARM[i], 0.17, 0.04, 0.19, D, CLOTH, s * 0.01, -0.075, 0);
     add(FOREARM[i], 0.13, 0.1, 0.13, J, CLOTH, 0, 0, 0); add(FOREARM[i], 0.135, 0.22, 0.14, S, cloth, 0, -0.11, 0); add(FOREARM[i], 0.15, 0.08, 0.155, T, PLATE, 0, -0.14, 0);
-    add(FOREARM[i], 0.13, 0.12, 0.14, D, CLOTH, 0, -0.27, 0);
+    add(FOREARM[i], 0.13, 0.12, 0.14, sk.infected ? S : gloveOf(sk), CLOTH, 0, -0.27, 0);
     if (sk.infected) for (const x of [-0.045, 0, 0.045]) add(FOREARM[i], 0.022, 0.15, 0.026, '#f3ecd2', PLAIN, x, -0.38, -0.04, -0.25);   // claws
   }
   // head: helmet, face plate with two pixel eyes, ear pieces

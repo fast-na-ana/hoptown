@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { debrisColor, isSoft } from './mapkit.js';
 import { U, TPM } from './gfx.js';
-import { flashSprites, boomSheet, BOOM_FRAMES, holeSheet, scorchTex, ringTex } from './pixart.js';
+import { flashSprites, boomSheet, BOOM_FRAMES, holeSheet, scorchTex } from './pixart.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3();
 const _n = new THREE.Vector3(), _z = new THREE.Vector3(0, 0, 1), _qz = new THREE.Quaternion(), _c = new THREE.Color();
@@ -97,11 +97,11 @@ class Tracers {
         void main() { float age = now - t.x, L = max(0.01, distance(a, b)), life = L / ${SPEED}.0 + ${TRAIL};
           if (age < 0.0 || age > life) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
           float head = min(L, age * ${SPEED}.0 + 1.5); vec3 dir = (b - a) / L, p = a + dir * head * position.x;
-          vD = head * (1.0 - position.x); vK = 1.0 - age / life; vC = col; vY = position.y;
-          vec3 s = normalize(cross(dir, cameraPosition - p)); float w = t.y * (0.6 + 0.0028 * distance(cameraPosition, p) / t.y);
+          vD = head * (1.0 - position.x); vK = (1.0 - age / life) * smoothstep(0.0, 2.5, head * position.x + 0.6); vC = col; vY = position.y;
+          vec3 s = normalize(cross(dir, cameraPosition - p)); float q = distance(cameraPosition, p), w = clamp(t.y, 0.0014 * q, 0.0034 * q);   // never fatter than a few pixels up close, never thinner than one far away
           gl_Position = projectionMatrix * viewMatrix * vec4(p + s * position.y * w, 1.0); }`,
       fragmentShader: `varying float vD; varying float vK; varying float vY; varying vec3 vC;
-        void main() { float h = exp(-vD * 0.42), e = 1.0 - abs(vY) * 0.55; gl_FragColor = vec4((vC * (h * 1.3 + 0.2 * vK) + vec3(h * h * 0.6)) * e, 1.0); }`,
+        void main() { float h = exp(-vD * 0.42), e = 1.0 - abs(vY) * 0.55; gl_FragColor = vec4((vC * (h * 1.3 + 0.22 * vK) + vec3(h * h * 0.6)) * e, 1.0); }`,
     });
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 4; this.mesh.visible = false; scene.add(this.mesh);
   }
@@ -126,12 +126,18 @@ export class Effects {
     this.flashes = Array.from({ length: 12 }, () => ({ obj: spr(flashSprites()[0]), life: 0 }));
     this.flashNext = 0;
     this.booms = Array.from({ length: 5 }, () => { const map = boomSheet().clone(); map.repeat.set(1 / BOOM_FRAMES, 1); map.needsUpdate = true; return { obj: spr(map), life: 0, max: 0.55, size: 1 }; });
+    // shock rings: drawn on a grid of 1/8 m blocks, breaking up as they fade
     const ringGeo = new THREE.PlaneGeometry(2, 2); ringGeo.rotateX(-Math.PI / 2);
-    this.rings = Array.from({ length: 6 }, () => { const r = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ map: ringTex(), transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })); r.visible = false; r.renderOrder = 2; scene.add(r); return { obj: r, life: 0, max: 0.45, grow: 2.5 }; });
+    const ringMat = () => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, uniforms: { r: { value: 1 }, w: { value: 0.3 }, k: { value: 1 }, c: { value: new THREE.Color() } },
+      vertexShader: 'uniform float r; varying vec2 p; void main() { p = position.xz * r; gl_Position = projectionMatrix * modelViewMatrix * vec4(position * r, 1.0); }',
+      fragmentShader: `uniform float r; uniform float w; uniform float k; uniform vec3 c; varying vec2 p;
+        float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+        void main() { vec2 g = (floor(p * 8.0) + 0.5) / 8.0; float d = r - length(g); if (d < 0.0 || d > w || hash(g * 8.0) > k * 1.5) discard; gl_FragColor = vec4(c * (d < w * 0.45 ? 1.0 : 0.82), min(1.0, k * 1.3) * (d < w * 0.45 ? 0.95 : 0.5)); }` });
+    this.rings = Array.from({ length: 6 }, () => { const r = new THREE.Mesh(ringGeo, ringMat()); r.visible = false; r.frustumCulled = false; r.renderOrder = 2; scene.add(r); return { obj: r, life: 0, max: 0.45, grow: 2.5 }; });
     this.boomNext = 0; this.ringNext = 0;
 
     // ---- decals: bullet holes (one instanced mesh) and scorch marks
-    const holeGeo = new THREE.PlaneGeometry(8 / TPM, 8 / TPM);
+    const holeGeo = new THREE.PlaneGeometry(4 / TPM, 4 / TPM);
     this.maxHoles = 240;
     const hm = new THREE.MeshBasicMaterial({ map: holeSheet(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8, toneMapped: false });
     hm.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float big;').replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv = vec2(uv.x * 0.5 + big * 0.5, uv.y);\n#endif'); };
@@ -207,7 +213,7 @@ export class Effects {
     _n.set(n[0], n[1], n[2]); _q.setFromUnitVectors(_z, _n);
     _qz.setFromAxisAngle(_z, Math.floor(Math.random() * 4) * Math.PI / 2); _q.multiply(_qz);
     const at = [p[0] + n[0] * lift, p[1] + n[1] * lift, p[2] + n[2] * lift];
-    if (ax >= 0) for (let i = 0; i < 3; i++) if (i !== ax) at[i] = Math.round(at[i] * TPM) / TPM;
+    if (ax >= 0) for (let i = 0; i < 3; i++) if (i !== ax) at[i] = Math.round(at[i] * TPM * 2) / (TPM * 2);
     _p.set(at[0], at[1], at[2]); _s.setScalar(size);
     return _m.compose(_p, _q, _s);
   }
@@ -251,7 +257,7 @@ export class Effects {
 
   _ring(p, color, max, size, grow) {
     const r = this.rings[this.ringNext]; this.ringNext = (this.ringNext + 1) % this.rings.length;
-    r.obj.material.color.set(color); r.obj.position.set(p[0], p[1], p[2]); r.obj.visible = true; r.life = r.max = max; r.size = size; r.grow = grow;
+    r.obj.material.uniforms.c.value.fromArray(rgbOf(color)); r.obj.position.set(p[0], p[1], p[2]); r.obj.visible = true; r.life = r.max = max; r.size = size; r.grow = grow;
   }
   // the one moving light; a small one (a beep) never cuts off a big one (an explosion)
   light(p, r, c, t) { if (this.lightT > 0 && U.uBlast.value.w > r) return; U.uBlast.value.set(p[0], p[1], p[2], r); this.lightC = c; this.lightT = this.lightMax = t; }
@@ -259,7 +265,7 @@ export class Effects {
   explosion(p, big = false) {
     const K = big ? 2.4 : 1;
     const b = this.booms[this.boomNext]; this.boomNext = (this.boomNext + 1) % this.booms.length;
-    b.obj.position.set(p[0], p[1] + 0.9 * K, p[2]); b.obj.visible = true; b.life = b.max = big ? 0.9 : 0.55; b.size = big ? 13 : 5.6; b.obj.material.rotation = Math.floor(Math.random() * 4) * Math.PI / 2; b.frame = -1;
+    b.obj.position.set(p[0], p[1] + 0.9 * K, p[2]); b.obj.visible = true; b.life = b.max = big ? 0.9 : 0.55; b.size = big ? 19 : 8.4; b.at = [p[0], p[1] + 0.9 * K, p[2]]; b.obj.material.rotation = Math.floor(Math.random() * 4) * Math.PI / 2; b.frame = -1;
     // embers, sparks and chunks thrown outwards
     for (let i = 0; i < 18 * K * this.density; i++) {
       const a = Math.random() * Math.PI * 2, u = Math.random() * 2 - 1, s = (4 + Math.random() * 7) * K, r = Math.sqrt(1 - u * u);
@@ -272,7 +278,7 @@ export class Effects {
       const a = Math.random() * Math.PI * 2, rr = Math.random() * 1.3 * K;
       this.smokeSys.add([p[0] + Math.cos(a) * rr, p[1] + 0.4 + Math.random() * 0.9, p[2] + Math.sin(a) * rr], [Math.cos(a) * 1.5, 1.2 + Math.random() * 1.8, Math.sin(a) * 1.5], i % 2 ? '#8b8792' : '#a8a4ab', 0.9 + Math.random() * 0.9 * K, (0.7 + Math.random() * 0.5) * K, { grav: -0.6, drag: 1.4, grow: 1.5, alpha: 0.6 });
     }
-    this._ring([p[0], p[1] + 0.12, p[2]], '#ffe0a8', big ? 0.5 : 0.32, 0.8, big ? 15 : 6.5);
+    this._ring([p[0], p[1] + 0.1, p[2]], '#fff0cf', big ? 0.5 : 0.34, 0.8, big ? 14 : 5.2);
     this.hole([p[0], p[1] - 0.25, p[2]], [0, 1, 0], big ? 26 : 11);
     this.light([p[0], p[1] + 0.6, p[2]], big ? 26 : 11, [1.15, 0.72, 0.3], big ? 0.6 : 0.32);
   }
@@ -315,12 +321,13 @@ export class Effects {
     for (const b of this.booms) if (b.life > 0) {
       b.life -= dt; const u = 1 - Math.max(0, b.life / b.max), fr = Math.min(BOOM_FRAMES - 1, Math.floor(u * BOOM_FRAMES));
       if (fr !== b.frame) { b.frame = fr; b.obj.material.map.offset.x = fr / BOOM_FRAMES; }
-      b.obj.scale.setScalar(b.size * (0.72 + 0.28 * Math.sqrt(u))); b.obj.position.y += dt * 0.9;
+      b.obj.scale.setScalar(b.size * (0.72 + 0.28 * Math.sqrt(u))); b.at[1] += dt * 0.9; b.obj.position.set(...b.at);
+      if (cam) { _n.copy(cam).sub(b.obj.position); const d = _n.length(); b.obj.position.addScaledVector(_n, Math.min(1.6, d * 0.3) / d); }   // a little towards the camera, so walls behind it don't slice it
       if (b.life <= 0) b.obj.visible = false;
     }
     for (const r of this.rings) if (r.life > 0) {
       r.life -= dt; const k = Math.max(0, r.life / r.max), e = 1 - k * k;
-      r.obj.scale.setScalar(r.size + e * r.grow); r.obj.material.opacity = Math.min(1, k * 1.6);
+      const u = r.obj.material.uniforms; u.r.value = r.size + e * r.grow; u.k.value = k; u.w.value = 0.14 + 0.05 * u.r.value;
       if (r.life <= 0) r.obj.visible = false;
     }
     if (this.lightT > 0) { this.lightT -= dt; const k = Math.max(0, this.lightT / this.lightMax); U.uBlastC.value.set(this.lightC[0] * k, this.lightC[1] * k, this.lightC[2] * k); if (this.lightT <= 0) U.uBlast.value.w = 0; }

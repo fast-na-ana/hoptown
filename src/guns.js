@@ -4,14 +4,14 @@ import * as THREE from 'three';
 import { mergeByMaterial } from './merge.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { pixMat, rgb } from './gfx.js';
-import { boxGeo, tubeGeo, paintGeo, propMat, CLOTH, PLATE, GLOW, VISOR, METAL, WOOD, TINTED, lift } from './pixbox.js';
+import { boxGeo, tubeGeo, paintGeo, propMat, CLOTH, PLATE, GLOW, VISOR, METAL, WOOD, TINTED, lift, gloveOf } from './pixbox.js';
 
 // ------------------------------------------------------------------ materials
 // first-person light, shared by all gun materials: where you stand (occlusion, sky, lamps, sun) and
 // which way you face, so the gun is lit like the world around you
 export const VML = { uProbe: { value: new THREE.Vector4(1, 1, 0, 1) }, uNRot: { value: new THREE.Matrix3() }, uFlash: { value: new THREE.Vector3() }, uBlast: { value: new THREE.Vector4() } };
 const vm = (o = {}) => { const m = pixMat({ detail: true, vcol: true, noShadow: true, noFog: true, ...o }); Object.assign(m.uniforms, VML); return m; };
-const FACTORY = { poly: '#3d4553', metal: '#737e93' }, ARMS = { sleeve: '#56657f', glove: '#333945' };
+const FACTORY = { poly: '#3d4553', metal: '#737e93' }, ARMS = { sleeve: '#56657f', glove: '#c98d52' };
 const VM = { rest: vm(), poly: vm({ finish: true, color: FACTORY.poly }), metal: vm({ finish: true, color: FACTORY.metal }), sleeve: vm({ color: ARMS.sleeve }), glove: vm({ color: ARMS.glove }), lens: vm({ opacity: 0.3, noDepth: true }) };
 const beamMat = new THREE.MeshBasicMaterial({ color: '#ff3a3a', transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
 
@@ -43,7 +43,7 @@ export function applyFinish(f) {
 }
 // sleeves and gloves follow your character skin
 export function applySkinArms(sk) {
-  VM.sleeve.uniforms.uColor.value.copy(rgb(sk ? lift(sk.suit, 0.32) : ARMS.sleeve)); VM.glove.uniforms.uColor.value.copy(rgb(sk ? lift(sk.dark, 0.24) : ARMS.glove));
+  VM.sleeve.uniforms.uColor.value.copy(rgb(sk ? lift(sk.suit, 0.32) : ARMS.sleeve)); VM.glove.uniforms.uColor.value.copy(rgb(sk ? gloveOf(sk) : ARMS.glove));
 }
 
 // ------------------------------------------------------------------ building blocks
@@ -109,8 +109,8 @@ function buildRifle(P) {
   box(g, 0.056, 0.004, 0.05, P.accent, 0, 0.15, -0.05);
   // magazine (curved)
   const mag = new THREE.Group(); g.add(mag);
-  box(mag, 0.044, 0.1, 0.072, P.poly, 0, -0.09, -0.1, 0.12);
-  box(mag, 0.044, 0.08, 0.068, P.poly, 0, -0.17, -0.086, 0.32);
+  box(mag, 0.044, 0.1, 0.072, P.metal, 0, -0.09, -0.1, 0.12);
+  box(mag, 0.044, 0.08, 0.068, P.metal, 0, -0.17, -0.086, 0.32);
   box(mag, 0.046, 0.012, 0.072, P.accent, 0, -0.21, -0.072, 0.32);
   box(g, 0.058, 0.03, 0.085, P.poly, 0, -0.045, -0.1);                // mag well
   box(g, 0.044, 0.11, 0.05, P.poly, 0, -0.09, 0.06, -0.3);           // pistol grip
@@ -160,7 +160,7 @@ function buildSniper(P) {
   for (const z of [-0.17, 0.02]) box(g, 0.05, 0.05, 0.03, P.dark, 0, 0.085, z);   // rings
   // magazine + grip + trigger
   const mag = new THREE.Group(); g.add(mag);
-  box(mag, 0.05, 0.09, 0.09, P.poly, 0, -0.065, -0.07);
+  box(mag, 0.05, 0.09, 0.09, P.metal, 0, -0.065, -0.07);
   box(mag, 0.052, 0.012, 0.092, P.accent, 0, -0.11, -0.07);
   box(g, 0.044, 0.11, 0.05, P.poly, 0, -0.08, 0.1, -0.3);
   box(g, 0.008, 0.006, 0.07, P.metal, 0, -0.04, 0.04);
@@ -243,7 +243,7 @@ function buildSmg(P) {
   box(g, 0.034, 0.03, 0.0015, P.lens, 0, 0.108, -0.058);
   bead(g, 0.0022, P.dot, 0, 0.108, -0.059);
   const mag = new THREE.Group(); g.add(mag);
-  box(mag, 0.034, 0.15, 0.048, P.poly, 0, -0.1, -0.13, 0.06);
+  box(mag, 0.034, 0.15, 0.048, P.metal, 0, -0.1, -0.13, 0.06);
   box(mag, 0.037, 0.012, 0.052, P.accent, 0, -0.176, -0.125, 0.06);
   box(g, 0.05, 0.03, 0.062, P.poly, 0, -0.04, -0.13);               // mag well
   box(g, 0.042, 0.1, 0.048, P.poly, 0, -0.08, 0.025, -0.25);         // grip
@@ -386,7 +386,7 @@ function buildBurst(P) {
   box(g, 0.042, 0.05, 0.002, P.lens, 0, 0.135, -0.07);
   bead(g, 0.0022, P.dot, 0, 0.135, -0.071);
   const mag = new THREE.Group(); g.add(mag);
-  box(mag, 0.042, 0.12, 0.066, P.poly, 0, -0.1, -0.1, 0.06);
+  box(mag, 0.042, 0.12, 0.066, P.metal, 0, -0.1, -0.1, 0.06);
   box(mag, 0.044, 0.012, 0.07, P.accent, 0, -0.165, -0.095, 0.06);
   box(g, 0.058, 0.03, 0.085, P.poly, 0, -0.045, -0.1);
   grip(g, P, 0.06);
@@ -421,7 +421,7 @@ function buildDmr(P) {
   bead(g, 0.0026, P.dot, 0, 0.122, -0.011);
   box(g, 0.012, 0.03, 0.03, P.accent, 0.03, 0.12, -0.07);              // turret
   const mag = new THREE.Group(); g.add(mag);
-  box(mag, 0.046, 0.1, 0.08, P.poly, 0, -0.08, -0.08, 0.05);
+  box(mag, 0.046, 0.1, 0.08, P.metal, 0, -0.08, -0.08, 0.05);
   box(mag, 0.048, 0.012, 0.082, P.accent, 0, -0.13, -0.077, 0.05);
   box(g, 0.058, 0.03, 0.09, P.poly, 0, -0.045, -0.08);
   grip(g, P, 0.08);
@@ -452,7 +452,7 @@ function buildLmg(P) {
   box(g, 0.04, 0.03, 0.08, P.poly, 0, 0.115, -0.02);                 // riser
   redDot(g, P, 0.163, -0.02);
   const mag = new THREE.Group(); g.add(mag);                           // box mag
-  box(mag, 0.1, 0.12, 0.13, P.poly, -0.02, -0.11, -0.1);
+  box(mag, 0.1, 0.12, 0.13, P.metal, -0.02, -0.11, -0.1);
   box(mag, 0.102, 0.016, 0.132, P.accent, -0.02, -0.17, -0.1);
   box(mag, 0.03, 0.03, 0.04, P.brass, 0.035, -0.03, -0.1);              // belt peeking out
   grip(g, P, 0.08);
@@ -481,7 +481,7 @@ function buildAutosg(P) {
   redDot(g, P, 0.15, -0.08);
   const mag = new THREE.Group(); g.add(mag);                           // drum
   cylX(mag, 0.075, 0.06, P.poly, 0, -0.12, -0.12, 8); cylX(mag, 0.077, 0.016, P.accent, 0.03, -0.12, -0.12, 8);
-  box(mag, 0.04, 0.06, 0.05, P.poly, 0, -0.05, -0.12);
+  box(mag, 0.04, 0.06, 0.05, P.metal, 0, -0.05, -0.12);
   grip(g, P, 0.07);
   box(g, 0.05, 0.08, 0.2, P.poly, 0, 0.01, 0.24);
   box(g, 0.054, 0.094, 0.022, P.accent, 0, 0.005, 0.345);
@@ -619,6 +619,15 @@ export function firstPersonSet(accent) {
   const P = palette(accent), models = {};
   for (const k of GUN_IDS) { const m = models[k] = BUILDERS[k](P); m.attParts = buildAttachments(m, P); m.muzzleHome = m.muzzle.position.clone(); }
   models.knife = buildKnife(P);
+  // where the off hand has to travel in a reload: from its grip to the magazine and to the charging handle
+  const bx = new THREE.Box3();
+  for (const k in models) {
+    const m = models[k], h = m.left && m.left.children[0]; if (!h) continue; m.g.updateMatrixWorld(true);
+    if (m.mag) { bx.setFromObject(m.mag); m.toMag = new THREE.Vector3((bx.min.x + bx.max.x) / 2 - 0.012, bx.min.y + (bx.max.y - bx.min.y) * 0.3, (bx.min.z + bx.max.z) / 2 + 0.005).sub(h.position); }
+    const c = m.charge || (m.slide && m.slide.children.length ? m.slide : null); if (c) { bx.setFromObject(c); m.toHandle = new THREE.Vector3((bx.min.x + bx.max.x) / 2 - (m.charge ? 0.012 : 0), bx.max.y + 0.012, bx.max.z - 0.01);
+      if (m.charge && bx.max.z > 0.04) { m.toHandle.set(-0.062, 0.03, -0.07); m.slap = true; }   // rear handle: hit the bolt release on the left side instead
+      m.toHandle.sub(h.position); }
+  }
   for (const k in models) mergeByMaterial(models[k].g);
   const rig = buildThrowRig(P); mergeByMaterial(rig.g);
   return { models, rig, P };
