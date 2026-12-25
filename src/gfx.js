@@ -121,7 +121,7 @@ void main() {
     float r = abs(w1 + w2); c *= 1.0 + (r < 0.16 ? 0.34 : r > 1.55 ? -0.07 : 0.0) * clamp(1.6 - zoom, 0.0, 1.0); }
   #endif
   #ifdef MAP
-  { vec2 s = floor(p + 0.5); vec2 q = s + clamp((p - s) / fw, -0.5, 0.5);
+  { vec2 s = floor(p + 0.5), q = mix(s + clamp((p - s) / fw, -0.5, 0.5), p, clamp(zoom * 2.0 - 1.0, 0.0, 1.0));   // sharp up close, plain mip-mapping far away
     vec4 t = texture2D(map, q / uTex);
     #ifdef CUT
     if (t.a < 0.5) discard;
@@ -142,7 +142,7 @@ void main() {
     if (uGone > 0.0 && hash(cell * 1.31 + id * 3.7 + 0.5) < uGone) discard;
     #endif
     #ifdef FINISH
-    if (uFinK > 0.5) c = texture2D(uFin, (cell + 0.5) / 16.0).rgb;
+    if (uFinK > 0.5) c = textureLod(uFin, (cell + 0.5) / 16.0, 0.0).rgb;
     #endif
     float top = step(sz.y - 1.5, cell.y), bot = 1.0 - step(0.5, cell.y), lef = 1.0 - step(0.5, cell.x), rig = step(sz.x - 1.5, cell.x);
     float big = step(4.5, min(sz.x, sz.y)), v = 0.0;
@@ -181,9 +181,9 @@ void main() {
     float lit = SUNVIS;
     #ifndef NOSHADOW
     vec3 q = W + vN * 0.03, k = (uSunMat * vec4(q, 1.0)).xyz;
-    if (k.x > 0.0 && k.x < 1.0 && k.y > 0.0 && k.y < 1.0) lit *= step(k.z, unpackRGBAToDepth(texture2D(uSunMap, k.xy)));
+    if (k.x > 0.0 && k.x < 1.0 && k.y > 0.0 && k.y < 1.0) lit *= step(k.z, unpackRGBAToDepth(textureLod(uSunMap, k.xy, 0.0)));
     #ifndef LIVE   // characters and props don't shadow themselves with the coarse moving-shadow map
-    if (lit > 0.0 && distance(W.xz, uDyn.xy) < uDyn.z) { k = (uDynMat * vec4(q, 1.0)).xyz; lit *= step(k.z, unpackRGBAToDepth(texture2D(uDynMap, k.xy))); }
+    if (lit > 0.0 && distance(W.xz, uDyn.xy) < uDyn.z) { k = (uDynMat * vec4(q, 1.0)).xyz; lit *= step(k.z, unpackRGBAToDepth(textureLod(uDynMap, k.xy, 0.0))); }
     #endif
     #endif
     L += uSunC * (s * lit * (0.75 + 0.25 * b.x));

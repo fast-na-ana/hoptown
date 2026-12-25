@@ -47,6 +47,7 @@ export class MenuPreview {
     const loop = (now) => {
       if (!this.running) return;
       this.raf = requestAnimationFrame(loop);
+      if (now - this.last < 14.5) return;   // 60 frames a second is plenty for a slow orbit; no need to heat up the laptop in the menu
       const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
       if (this.paused && this._w) return;
       this._resize();
