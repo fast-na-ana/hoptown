@@ -18,7 +18,7 @@ import { probeAt } from './pixbox.js';
 import { computeAwards } from './awards.js';
 import { Minimap } from './minimap.js';
 import { makeMoveState, emptyInput, stepMovement, findFreeSpot } from './movement.js';
-import { Avatar, Blobs } from './avatar.js';
+import { Avatar, Blobs, INFECTED } from './avatar.js';
 import { ViewModel } from './viewmodel.js';
 import { Effects } from './effects.js';
 import { Hud, niceName } from './hud.js';
@@ -1679,19 +1679,20 @@ export class Game {
       const a = this.acc / SIM_DT;
       const p = [0, 1, 2].map(i => L.prevPos[i] + (L.ms.pos[i] - L.prevPos[i]) * a);
       v.eyeH = v.eyeH ?? PLAYER.eye;
-      v.eyeH += ((L.ms.crouching ? PLAYER.crouchEye : PLAYER.eye) - v.eyeH) * Math.min(1, dt * 14);
+      v.eyeH += ((L.ms.crouching ? PLAYER.crouchEye : PLAYER.eye) - v.eyeH) * (1 - Math.exp(-dt * 14));
       v.land *= Math.exp(-dt * 9);
       v.step *= Math.exp(-dt * 14);
       cam.position.set(p[0], p[1] + v.eyeH - v.land + v.step, p[2]);
       const sp = Math.hypot(L.ms.vel[0], L.ms.vel[2]);
       const rollTo = L.ms.wallRun ? 0.15 * L.ms.wallSide : L.ms.sliding ? 0.06 : 0;
-      v.roll += (rollTo - v.roll) * Math.min(1, dt * (L.ms.wallRun ? 7 : 8));
-      v.fovKick += (Math.max(0, sp - 8) * 0.9 - v.fovKick) * Math.min(1, dt * 4);
+      v.roll += (rollTo - v.roll) * (1 - Math.exp(-dt * (L.ms.wallRun ? 7 : 8)));
+      v.fovKick += (Math.max(0, sp - 8) * 0.9 - v.fovKick) * (1 - Math.exp(-dt * 4));
       cam.rotation.set(v.pitch + v.recoil, v.yaw + v.recoilYaw, v.roll);
       const Wc = WEAPONS[L.weapon];
       this.scoped = !!Wc.scope && v.ads > 0.85;
       const adsMul = Wc.scope ? (this.scoped ? Wc.adsFov : 1 + (0.8 - 1) * v.ads) : 1 + (Wc.adsFov - 1) * v.ads;
       cam.fov = (baseFov + v.fovKick * (1 - v.ads)) * adsMul;
+      const z = !!this.ctl('isZombie', L); if (z !== this._claws) { this._claws = z; this.vm.setClaws(z); applySkinArms(z ? INFECTED : L.skin !== 'default' ? skinById(L.skin) : null); }
       this.vm.update(dt, { ads: v.ads > 0.5, speed: sp, onGround: L.ms.onGround, mouseDX: mdx, mouseDY: mdy, sliding: L.ms.sliding, vy: L.ms.vel[1] });
       this.deathCam = null;
     } else if ((this.plant || L.out) && this._spectate(dt)) {
@@ -1707,7 +1708,7 @@ export class Game {
         const look = new THREE.Vector3(kp[0], kp[1] + 1.2, kp[2]);
         const m = new THREE.Matrix4().lookAt(cam.position, look, new THREE.Vector3(0, 1, 0));
         const q = new THREE.Quaternion().setFromRotationMatrix(m);
-        cam.quaternion.slerp(q, Math.min(1, dt * 5));
+        cam.quaternion.slerp(q, 1 - Math.exp(-dt * 5));
       } else cam.rotation.x += (-0.6 - cam.rotation.x) * Math.min(1, dt * 3);
       cam.fov = baseFov;
     }
@@ -1774,7 +1775,7 @@ export class Game {
     const reloading = this.time < L.reloadUntil;
     // every frame: the things you aim and react with
     h.setVitals(L.hp, L.maxHp || PLAYER.maxHealth, this.plant ? (L.alive ? (L.armour || 0) : (L.inv ? L.inv.armour : 0)) : null);
-    h.setWeapon(L.weapon, W.name, L.mag[L.weapon] ?? 0, W.mag, reloading, reloading ? 1 - (L.reloadUntil - this.time) / W.reload : 0);
+    h.setWeapon(L.weapon, this._claws ? 'Claws' : W.name, L.mag[L.weapon] ?? 0, W.mag, reloading, reloading ? 1 - (L.reloadUntil - this.time) / W.reload : 0);
     h.setCrosshair(this.spreadFor(L, this.adsAccuracy(L, this.view.ads)), L.alive && this.view.ads < 0.6, L.weapon === 'knife');
     h.setScope(!!this.scoped, this.time < L.nextShot);
     const wps = this.ctl('waypoints', L);

@@ -64,7 +64,9 @@ export class ViewModel {
 
   get busy() { return this.action === 'slash' || this.action === 'quick'; }
 
-  _show(id) { for (const k in this.models) this.models[k].g.visible = k === id; }
+  // the infected use their claws instead of a knife
+  setClaws(on) { if (this.claws === on) return; this.claws = on; if (this.current === 'knife') this._show('knife'); }
+  _show(id) { if (id === 'knife' && this.claws) id = 'claws'; for (const k in this.models) this.models[k].g.visible = k === id; }
 
   setWeapon(id, instant = false) {
     if (id === this.current && !instant) return;
@@ -135,7 +137,7 @@ export class ViewModel {
   startReload(dur, shells = 0, W = null) { if (this.current !== 'knife') { this.reloadShells = shells; this.reloadW = W; this._start('reload', dur); } }
   bolt(dur) { if (this.current === 'sniper') this._start('bolt', dur); }
   cancelReload() { if (this.action === 'reload' || this.action === 'inspect') { this.action = null; this._resetParts(); } }
-  slash() { this._start('slash', 0.42); }
+  slash() { this.clawSide = 1 - (this.clawSide || 0); this._start('slash', 0.42); }
   // Off-hand flick; purely visual and runs alongside whatever the gun is doing.
   throwItem(kind = 'nade') {
     const blink = kind === 'blink';
@@ -148,7 +150,7 @@ export class ViewModel {
     dt = Math.max(0, dt);
     this.time += dt;
     const id = this.action === 'quick' ? 'knife' : this.current;
-    const m = this.models[id];
+    const m = this.models[id === 'knife' && this.claws ? 'claws' : id];
     const canAds = id !== 'knife' && this.action !== 'reload';
     if (ads && this.action === 'inspect') { this.action = null; this._resetParts(); }
     this.ads += (((ads && canAds) ? 1 : 0) - this.ads) * damp(16, dt);
@@ -204,6 +206,7 @@ export class ViewModel {
         if (k < 0.4) this._shellOut = false;
       } else if (this.action === 'inspect') {
         this._inspectAnim(id, m, k, pos, (a, b, c) => { rx += a; ry += b; rz += c; });
+      } else if (m.claws) { /* posed below */
       } else if (this.action === 'slash' || this.action === 'quick') {
         const wind = smooth(0, 0.18, k), swing = smooth(0.18, 0.42, k), back = smooth(0.6, 1, k);
         const s = swing - back * swing;
@@ -220,6 +223,7 @@ export class ViewModel {
         if (was === 'quick') { this._show(this.current); this._start('equip', 0.28); }
       }
     }
+    if (m.claws) this._clawPose(m, pos);
     if (this.throwT >= 0) {
       this.throwT += dt;
       const k = this.throwT / this.throwDur, R = this.rig;
@@ -265,6 +269,16 @@ export class ViewModel {
       s.m.rotation.x += s.spin * dt; s.m.rotation.y += s.spin * 0.5 * dt;
       if (s.t <= 0) s.m.visible = false;
     }
+  }
+
+  // two hands held out, breathing and swaying; a swipe leads with one hand, then the other
+  _clawPose(m) {
+    const k = this.action === 'slash' ? this.actionT / this.actionDur : 0;
+    m.claws.forEach((h, i) => {
+      const s = i ? 1 : -1, lead = i === (this.clawSide || 0), d = lead ? 0 : 0.12, q = lead ? 1 : 0.5, wind = smooth(d, d + 0.16, k) * q, swing = smooth(d + 0.14, d + 0.36, k) * q, back = k > 0 ? smooth(0.62, 1, k) : 0, S = swing * (1 - back), W = wind * (1 - swing);
+      h.position.set((i ? 0 : -0.53) + s * W * 0.1 - s * S * 0.36, Math.sin(this.time * 1.9 + i * 2) * 0.012 + W * 0.2 - S * 0.12, W * 0.08 - S * 0.2);
+      h.rotation.set(0.1 + W * 0.7 - S * 0.75 + Math.sin(this.time * 1.4 + i) * 0.03, s * (0.12 + S * 0.55), s * (-0.12 - W * 0.5 + S * 0.7));
+    });
   }
 
   // Reloads. The gun comes up and rolls so the work happens where you can see it: the off hand strips the old

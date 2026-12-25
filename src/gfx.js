@@ -133,13 +133,13 @@ void main() {
   #endif
   #ifdef DETAIL
   { // painted-on pixels for characters, guns and props: bevelled edges, grain, trims
-    vec2 cell = floor(p), sz = floor(vS + 0.5); float kind = floor(vMk.x + 0.5);
+    vec2 cell = floor(p), sz = floor(vS + 0.5); float kind = floor(vMk.x + 0.5), id = floor(vMk.y + 0.5);   // rounded: interpolation must not make the noise flicker
     #ifdef LIVE
     if (kind > 7.5) { kind -= 8.0; c *= uTint; }
     #endif
-    float k = clamp(1.7 - zoom * 1.1, 0.0, 1.0), n = hash(cell + vMk.y * 17.0) - 0.5;
+    float k = clamp(1.7 - zoom * 1.1, 0.0, 1.0), n = hash(cell + id * 17.0) - 0.5;
     #ifdef LIVE
-    if (uGone > 0.0 && hash(cell * 1.31 + vMk.y * 3.7 + 0.5) < uGone) discard;
+    if (uGone > 0.0 && hash(cell * 1.31 + id * 3.7 + 0.5) < uGone) discard;
     #endif
     #ifdef FINISH
     if (uFinK > 0.5) c = texture2D(uFin, (cell + 0.5) / 16.0).rgb;
@@ -152,9 +152,9 @@ void main() {
     else if (kind < 2.5) em = 1.0;                                                                               // glowing trim
     else if (kind < 3.5) { float d = mod(cell.x + cell.y * 1.0, 11.0); v = (d < 2.5 ? 0.34 : d < 3.5 ? 0.14 : 0.0) + top * 0.18 - bot * 0.15; em = max(em, 0.55); }   // visor / lens
     else if (kind < 4.5) v = n * 0.06 + top * 0.24 - bot * 0.18 + (cell.y / max(sz.y, 1.0) - 0.5) * 0.12;            // gunmetal
-    else if (kind < 5.5) v = (hash(vec2(floor(cell.x / 5.0 + hash(vec2(cell.y, vMk.y)) * 4.0), cell.y)) - 0.5) * 0.24 + top * 0.1 - bot * 0.12;   // wood
+    else if (kind < 5.5) v = (hash(vec2(floor(cell.x / 5.0 + hash(vec2(cell.y, id)) * 4.0), cell.y)) - 0.5) * 0.24 + top * 0.1 - bot * 0.12;   // wood
     else if (kind < 6.5) v = n * 0.03 + top * 0.12 - bot * 0.12;                                                   // plain
-    else { float q = hash(floor((cell + 0.5) / 3.0) + floor(vMk.y)); c *= q < 0.34 ? vec3(0.62, 0.68, 0.58) : q < 0.56 ? vec3(1.34, 1.36, 1.12) : vec3(1.0); v = n * 0.08 - bot * 0.1; }   // camouflage
+    else { float q = hash(floor((cell + 0.5) / 3.0) + id); c *= q < 0.34 ? vec3(0.62, 0.68, 0.58) : q < 0.56 ? vec3(1.34, 1.36, 1.12) : vec3(1.0); v = n * 0.08 - bot * 0.1; }   // camouflage
     c *= 1.0 + v * k; }
   #endif
   if (uFlash.x + uFlash.y + uFlash.z > 0.0) c += uFlash;

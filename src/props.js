@@ -119,7 +119,9 @@ export function panelProp(size) {   // thin wall sheet with a taped seam and a c
     Q(span, H, t, '#c9cedb', PLATE, 0, 0, 0);
     for (const s of [-1, 1]) {
       const n = s * (t / 2 + 0.006); Q(0.1, H, 0.012, '#b3bacb', PLAIN, 0, 0, n); Q(span, 0.12, 0.014, '#8f98ad', PLATE, 0, -H / 2 + 0.06, n); Q(span, 0.12, 0.014, '#8f98ad', PLATE, 0, H / 2 - 0.06, n);
-      [[0.1, 0.32, 0.5], [0.26, 0.05, -0.7], [0.2, -0.22, 0.6], [0.02, -0.42, -0.3]].forEach(([x, y, r]) => Q(0.42, 0.045, 0.016, '#6d7690', PLAIN, (x - 0.12) * Math.min(span, 1.6), y * Math.min(H, 1.8) * 0.8, n, r));
+const W = Math.min(span, 1.8), K = Math.min(H, 2.2), P = [[-0.34, 0.36], [-0.1, 0.2], [-0.2, 0.04], [0.1, -0.06], [0.02, -0.24], [0.26, -0.4]].map(([x, y]) => [x * W, y * K]);
+      for (let i = 0; i + 1 < P.length; i++) { const [x0, y0] = P[i], [x1, y1] = P[i + 1]; Q(Math.hypot(x1 - x0, y1 - y0) + 0.05, 0.055, 0.016, '#69728b', PLAIN, (x0 + x1) / 2, (y0 + y1) / 2, n, Math.atan2(y1 - y0, x1 - x0)); }
+      Q(0.24, 0.045, 0.016, '#69728b', PLAIN, P[2][0] - 0.12, P[2][1] - 0.05, n, 0.5); Q(0.24, 0.045, 0.016, '#69728b', PLAIN, P[3][0] + 0.13, P[3][1] + 0.05, n, 0.6);
     }
   }, { tpm: 16 });
 }

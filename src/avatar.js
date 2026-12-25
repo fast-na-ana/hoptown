@@ -14,7 +14,7 @@ import { gunProp } from './guns.js';
 const HIPS = 0, THIGH = [1, 4], SHIN = [2, 5], FOOT = [3, 6], TORSO = 7, HEAD = 8, UPARM = [9, 11], FOREARM = [10, 12], TOP = 13, EYES = 14, BONES = 15;   // pairs are [left, right]
 const L_THIGH = 0.38, L_SHIN = 0.34, ANKLE = 0.08, L_UP = 0.28, L_FORE = 0.29;
 const T = 'tint';
-const INFECTED = { id: 'infected', suit: '#7d9a52', dark: '#3f4f35', joint: '#5f4a52', visor: '#ff4a3a', topper: 'none', infected: true, pattern: 'camo' };
+export const INFECTED = { id: 'infected', suit: '#7d9a52', dark: '#3f4f35', joint: '#5f4a52', visor: '#ff4a3a', topper: 'none', infected: true, pattern: 'camo' };
 const bodies = new Map();
 
 function bodyGeo(sk) {

@@ -570,7 +570,7 @@ export function build(world, scene) {
     bounds: { minY: -15 },
     mmBounds: { minX: -MX, maxX: MX, minZ: -MZ, maxZ: MZ },
     env: { ambient: 'fireflies', dust: '#a08d70', top: '#272a5e', mid: '#7d4f96', horizon: '#ff9f80', fog: '#c98195', fogNear: 30, fogFar: 140, cloud: '#f6b3ac', cloudGlow: 0.3, stars: 1, disc: '#ffe0a8',
-      sun: '#ff9d55', sunK: 0.5, shade: '#8d8ad2', shadeK: 0.86, indoor: '#6f6c99', indoorK: 0.78, lampC: '#ffb65a', lampK: 0.75 },
+      sun: '#ff9d55', sunK: 0.5, shade: '#8d8ad2', shadeK: 0.86, indoor: '#7b78a6', indoorK: 0.84, lampC: '#ffb65a', lampK: 0.75 },
     preview: { radius: 58, height: 34 },
   };
 }

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { mergeByMaterial } from './merge.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { pixMat, rgb } from './gfx.js';
-import { boxGeo, tubeGeo, paintGeo, propMat, CLOTH, PLATE, GLOW, VISOR, METAL, WOOD, TINTED, lift, gloveOf } from './pixbox.js';
+import { boxGeo, tubeGeo, paintGeo, propMat, CLOTH, PLATE, GLOW, VISOR, METAL, WOOD, PLAIN, TINTED, lift, gloveOf } from './pixbox.js';
 
 // ------------------------------------------------------------------ materials
 // first-person light, shared by all gun materials: where you stand (occlusion, sky, lamps, sun) and
@@ -67,7 +67,7 @@ export function palette(accent) {
     poly: { m: VM.poly, c: FACTORY.poly, k: METAL }, metal: { m: VM.metal, c: FACTORY.metal, k: METAL }, dark: { c: '#2b303b', k: METAL }, grey: { c: '#9aa5b8', k: METAL },
     accent: { c: accent, k: PLATE }, glove: { m: VM.glove, c: ARMS.glove, k: CLOTH }, sleeve: { m: VM.sleeve, c: ARMS.sleeve, k: CLOTH }, cuff: { c: accent, k: PLATE },
     lens: { m: VM.lens, c: '#a8e4ff', k: VISOR }, dot: { c: '#ff3b4b', k: GLOW }, blade: { c: '#e3ebf5', k: METAL }, brass: { c: '#eab54b', k: METAL }, shell: { c: '#e0442f', k: PLATE }, wood: { c: '#b06f3d', k: WOOD },
-    olive: { c: '#5b7340', k: PLATE }, ember: { c: '#ff6a2c', k: GLOW },
+    olive: { c: '#5b7340', k: PLATE }, claw: { c: '#f3ecd2', k: PLAIN }, ember: { c: '#ff6a2c', k: GLOW },
   };
 }
 function grenadeParts(g, P) {
@@ -595,6 +595,20 @@ function buildKnife(P) {
     hip: new THREE.Vector3(0.17, -0.15, -0.3), ads: new THREE.Vector3(0.17, -0.15, -0.3), scale: 0.64 };
 }
 
+// ------------------------------------------------------------------ claws (what the infected fight with)
+function buildClaws(P) {
+  const g = new THREE.Group();
+  const hand = (s) => {
+    const h = handGroup(g); h.position.set(s < 0 ? -0.53 : 0, 0, 0);
+    box(h, 0.082, 0.04, 0.085, P.glove, 0, 0, 0, 0.1); box(h, 0.026, 0.028, 0.055, P.glove, -s * 0.05, -0.006, -0.03, 0, s * 0.7);
+    for (let i = 0; i < 4; i++) { const x = (i - 1.5) * 0.021; box(h, 0.017, 0.022, 0.05, P.glove, x, 0.004, -0.062, 0.12); box(h, 0.0115, 0.016, 0.045, P.claw, x, -0.004, -0.106, -0.28); box(h, 0.008, 0.01, 0.03, P.claw, x, -0.019, -0.137, -0.6); }
+    arm(h, P, [0, -0.01, 0.045], [s * 0.1, -0.16, 0.36]);
+    return h;
+  };
+  const right = hand(1), left = hand(-1), muzzle = new THREE.Object3D(); g.add(muzzle);
+  return { g, muzzle, eject: null, mag: null, charge: null, slide: null, left: null, claws: [left, right], hip: new THREE.Vector3(0.17, -0.12, -0.31), ads: new THREE.Vector3(0.17, -0.12, -0.31), scale: 0.64 };
+}
+
 // ------------------------------------------------------------------ throw rig (off-hand + grenade / blink disc)
 function buildThrowRig(P) {
   const g = new THREE.Group();
@@ -618,7 +632,7 @@ export function firstPersonSet(accent) {
   TPX = 88; PROP = false;
   const P = palette(accent), models = {};
   for (const k of GUN_IDS) { const m = models[k] = BUILDERS[k](P); m.attParts = buildAttachments(m, P); m.muzzleHome = m.muzzle.position.clone(); }
-  models.knife = buildKnife(P);
+  models.knife = buildKnife(P); models.claws = buildClaws(P);
   // where the off hand has to travel in a reload: from its grip to the magazine and to the charging handle
   const bx = new THREE.Box3();
   for (const k in models) {
