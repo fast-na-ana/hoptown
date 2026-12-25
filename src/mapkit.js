@@ -28,6 +28,7 @@ const MAT_DEFS = {
   sidingA: M('sidingA'), sidingB: M('sidingB'), brick: M('brick'), wood: M('wood'), fence: M('fence'), roof: M('roof'),
   interior: M('interior'), hedge: M('hedge'), metal: M('panelN', '#b7c3d3'), crate: M('crate', '#ffffff', { fit: 1.2 }), picket: M('picketN', '#fffaf0'),
   trim: M('flatN', '#f8f0df'), white: M('flatN', '#ffffff'), dark: M('flatN', '#424856'),
+  sofa: M('clothN', '#4d8fe8'), sofaDark: M('clothN', '#376cb8'), cushion: M('clothN', '#ffcb4a'), blanket: M('clothN', '#ef6a4d'), plank: M('woodN', '#cf9a5f'),
   chrome: M('flatN', '#cdd6e4'), tyre: M('flatN', '#353a47'), window: M('glassN', '#86c4ee'), tail: M('flatN', '#ff4a3c', { emis: 0.75 }),
   truckRed: M('flatN', '#e4493c'), carBlue: M('flatN', '#3f80e6'), carYellow: M('flatN', '#ffcb38'),
   glass: M('glassN', '#9fdcff', { opacity: 0.95 }), afkglass: M('glassN', '#dff4ff', { opacity: 0.35 }),
@@ -404,6 +405,44 @@ export function createKit(world) {
     for (const w of [-1.2, 0.95]) P(U0 - 0.03, U0, w, w + 0.25, 0.28, 0.44, 'tail', false);
   }
 
+  // Furniture: the collider stays the one plain box it always was (`mat` included, bullets care about it);
+  // what you see is built inside that outline. side = which side the back / doors / headboard is on.
+  function furnish(kind, min, max, mat, side = '-z') {
+    B.collider(min, max, undefined, mat);
+    const alongX = side === '-z' || side === '+z', flip = side === '+z' || side === '+x', [x0, y0, z0] = min, [x1, y1, z1] = max, L = alongX ? x1 - x0 : z1 - z0, D = alongX ? z1 - z0 : x1 - x0, H = y1 - y0;
+    // l along the piece, d from its back (0) to its front, h up from the floor
+    const V = (l0, l1, d0, d1, h0, h1, m) => { const a = flip ? D - d1 : d0, b = flip ? D - d0 : d1; if (alongX) B.visual([x0 + l0, y0 + h0, z0 + a], [x0 + l1, y0 + h1, z0 + b], m); else B.visual([x0 + a, y0 + h0, z0 + l0], [x0 + b, y0 + h1, z0 + l1], m); };
+    if (kind === 'couch') {
+      V(0, L, 0, D, 0.08, H * 0.5, 'sofaDark'); V(0, L, 0, D * 0.3, H * 0.5, H, 'sofa'); for (const l of [0, L - 0.2]) V(l, l + 0.2, 0, D, H * 0.5, H * 0.78, 'sofa');
+      const n = Math.max(2, Math.round((L - 0.4) / 0.85)), w = (L - 0.4) / n; for (let i = 0; i < n; i++) { V(0.22 + i * w, 0.18 + (i + 1) * w, D * 0.3, D - 0.01, H * 0.5, H * 0.63, 'sofa'); V(0.24 + i * w, 0.16 + (i + 1) * w, D * 0.3, D * 0.42, H * 0.63, H * 0.95, i % 2 ? 'sofa' : 'cushion'); }
+      for (const l of [0.05, L - 0.15]) for (const d of [0.05, D - 0.15]) V(l, l + 0.1, d, d + 0.1, 0, 0.08, 'darkwood');
+    } else if (kind === 'table') {
+      V(-0.03, L + 0.03, -0.03, D + 0.03, H - 0.08, H, 'plank'); V(0.05, L - 0.05, 0.05, D - 0.05, 0.1, H - 0.08, 'darkwood'); V(0.1, L - 0.1, 0.1, D - 0.1, 0, 0.1, 'dark');
+      for (const d of [0.035, D - 0.05]) for (const l of [L * 0.27, L * 0.73]) { V(l - 0.24, l + 0.24, d, d + 0.015, 0.22, H - 0.2, 'plank'); V(l - 0.05, l + 0.05, d - 0.012, d + 0.027, H * 0.52, H * 0.56, 'chrome'); }
+      V(L * 0.4, L * 0.6, D * 0.4, D * 0.6, H, H + 0.07, 'cream'); V(L * 0.43, L * 0.5, D * 0.44, D * 0.52, H + 0.06, H + 0.13, 'orange'); V(L * 0.51, L * 0.57, D * 0.47, D * 0.55, H + 0.06, H + 0.12, 'truckRed');
+      for (const l of [L * 0.15, L * 0.85]) V(l - 0.11, l + 0.11, D * 0.3, D * 0.6, H, H + 0.015, 'white');
+    } else if (kind === 'counter') {
+      V(-0.02, L + 0.02, -0.02, D + 0.03, H - 0.07, H, 'slab'); V(0, L, 0, D - 0.03, 0.1, H - 0.07, 'cream'); V(0.04, L - 0.04, 0.02, D - 0.08, 0, 0.1, 'dark');
+      const n = Math.round(L / 0.62), w = L / n; for (let i = 0; i < n; i++) { V(i * w + 0.03, (i + 1) * w - 0.03, D - 0.03, D - 0.01, 0.14, H - 0.12, i === 1 ? 'dark' : 'white'); V(i * w + w * 0.5 - 0.09, i * w + w * 0.5 + 0.09, D - 0.012, D + 0.012, H - 0.24, H - 0.2, 'chrome'); }
+      V(w + 0.05, w * 2 - 0.05, D * 0.12, D * 0.85, H, H + 0.012, 'dark'); for (const a of [0.3, 0.7]) for (const b of [0.3, 0.68]) V(w + w * a - 0.06, w + w * a + 0.06, D * b - 0.06, D * b + 0.06, H + 0.01, H + 0.02, 'tail');
+      V(w * (n - 2) + 0.06, w * (n - 1) - 0.06, D * 0.2, D * 0.8, H, H + 0.008, 'steel'); V(w * (n - 1.5) - 0.02, w * (n - 1.5) + 0.02, D * 0.12, D * 0.16, H, H + 0.26, 'chrome'); V(w * (n - 1.5) - 0.02, w * (n - 1.5) + 0.02, D * 0.12, D * 0.42, H + 0.23, H + 0.27, 'chrome');
+      V(0.1, 0.34, D * 0.2, D * 0.55, H, H + 0.2, 'truckRed');
+    } else if (kind === 'bed') {
+      V(0, L, 0, D, 0.06, H * 0.45, 'darkwood'); V(0.04, L - 0.04, 0.05, D - 0.04, H * 0.45, H * 0.82, 'white'); V(0.01, L - 0.01, D * 0.36, D - 0.01, H * 0.42, H, 'blanket'); V(0.01, L - 0.01, D * 0.36, D * 0.44, H * 0.9, H + 0.01, 'white');
+      for (const l of [L * 0.08, L * 0.54]) V(l, l + L * 0.38, D * 0.06, D * 0.28, H * 0.82, H, 'cream'); V(-0.02, L + 0.02, -0.04, 0.05, 0, H + 0.42, 'darkwood');
+    } else if (kind === 'wardrobe') {
+      V(0, L, 0, D - 0.03, 0.08, H - 0.06, 'darkwood'); V(-0.02, L + 0.02, -0.01, D + 0.01, H - 0.06, H, 'plank'); V(0.03, L - 0.03, 0.03, D - 0.06, 0, 0.08, 'dark');
+      for (const l of [0.03, L / 2 + 0.015]) V(l, l + L / 2 - 0.045, D - 0.03, D - 0.01, 0.12, H - 0.1, 'plank'); for (const l of [L / 2 - 0.1, L / 2 + 0.06]) V(l, l + 0.04, D - 0.012, D + 0.015, H * 0.45, H * 0.6, 'chrome');
+    } else if (kind === 'bench') {
+      V(-0.02, L + 0.02, -0.02, D + 0.03, H - 0.1, H, 'plank'); V(0, L, 0, D - 0.06, 0.08, H - 0.1, 'darkwood'); V(0.03, L - 0.03, 0.02, D - 0.1, 0, 0.08, 'dark');
+      const n = Math.round(L / 0.8), w = L / n; for (let i = 0; i < n; i++) for (const [a, b] of [[0.12, H * 0.48], [H * 0.52, H - 0.14]]) { V(i * w + 0.04, (i + 1) * w - 0.04, D - 0.06, D - 0.035, a, b, 'plank'); V((i + 0.5) * w - 0.08, (i + 0.5) * w + 0.08, D - 0.037, D - 0.015, (a + b) / 2 - 0.02, (a + b) / 2 + 0.02, 'chrome'); }
+      V(0.2, 0.75, D * 0.2, D * 0.62, H, H + 0.22, 'truckRed'); V(0.38, 0.57, D * 0.36, D * 0.46, H + 0.22, H + 0.28, 'dark'); V(L - 0.5, L - 0.25, D * 0.55, D, H, H + 0.16, 'steel'); V(L * 0.45, L * 0.62, D * 0.3, D * 0.36, H, H + 0.03, 'chrome');
+    } else if (kind === 'grill') {
+      V(0.03, L - 0.03, 0.05, D - 0.05, H * 0.55, H * 0.8, 'dark'); V(0, L, 0.02, D - 0.02, H * 0.8, H, 'truckRed'); V(L * 0.2, L * 0.8, D - 0.03, D + 0.03, H * 0.86, H * 0.9, 'chrome'); V(0, L, 0, D, H * 0.5, H * 0.55, 'steel');
+      for (const l of [0.04, L - 0.12]) for (const d of [0.06, D - 0.14]) V(l, l + 0.08, d, d + 0.08, 0, H * 0.5, 'dark'); V(0.08, L - 0.08, 0.1, D - 0.1, 0.08, H * 0.42, 'steel'); V(-0.24, 0, 0.1, D - 0.1, H * 0.7, H * 0.75, 'plank');
+    }
+  }
+
   // Visual-only backdrop beyond the play area: far ground, a ring of buildings, trees and hills.
   // Deterministic so every client sees the same skyline.
   function scenery({ ix, iz, ground = 'farGrass', bodies = ['farHouse'], roof = 'farRoof', window = 'dark', trees = true, palmsToo = false, hillsAt = 95, seed = 7, flatRoof = false, tall = false, domes = false }) {
@@ -590,7 +629,7 @@ export function createKit(world) {
     for (const [name, b] of Object.entries(own)) { const arr = buildFaces(b.faces, { hide: null, far }, 4); if (arr.idx.length) group.add(meshFor(name, arr)); }
   }
 
-  return { B, wall, stairs, car, truck, atruck, tree, palm, pad, afkBox, perimeter, finalize, late, scenery };
+  return { B, wall, stairs, car, truck, atruck, furnish, tree, palm, pad, afkBox, perimeter, finalize, late, scenery };
 }
 
 // Nav graph: `half` nodes (keys starting with 'a_') are mirrored to 'b_' by 180° rotation,

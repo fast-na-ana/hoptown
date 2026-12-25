@@ -35,11 +35,11 @@ export function build(world, scene) {
     B.box([X0 + W, F2, -18.25], [-0.5, F2 + 1.0, -18.12], 'trim');
     wall('z', 1.9, 2.1, Z0 + W, Z1 - W, F1, F2 - 0.2, [[-16.2, -14.6, F1, 2.45]], 'interior', null);
     wall('x', -15.6, -15.4, 0.5, X1 - W, F2, ROOF - 0.2, [[2.2, 3.6, F2, F2 + 2.3]], 'interior', null);
-    B.box([3, F1, -19.6], [5.6, F1 + 1.0, -18.7], 'wood');            // kitchen counter
-    B.box([-4.5, F1, -13.3], [-2.3, F1 + 0.8, -12.5], 'carBlue');     // couch
-    B.box([-1.6, F1, -16.2], [0.4, F1 + 0.85, -15.0], 'wood');        // dining table
-    B.box([3.5, F2, -14.6], [5.7, F2 + 0.7, -12.2], 'white');         // bed
-    B.box([-5.6, F2, -15.2], [-4.6, F2 + 1.6, -13], 'wood');          // wardrobe
+    K.furnish('counter', [3, F1, -19.6], [5.6, F1 + 1.0, -18.7], 'wood');
+    K.furnish('couch', [-4.5, F1, -13.3], [-2.3, F1 + 0.8, -12.5], 'carBlue', '+z');
+    K.furnish('table', [-1.6, F1, -16.2], [0.4, F1 + 0.85, -15.0], 'wood');
+    K.furnish('bed', [3.5, F2, -14.6], [5.7, F2 + 0.7, -12.2], 'white', '+x');
+    K.furnish('wardrobe', [-5.6, F2, -15.2], [-4.6, F2 + 1.6, -13], 'wood', '-x');
     // roof
     B.box([X0, ROOF - 0.2, Z0], [X1, ROOF, Z1], 'roof');
     B.box([X0, ROOF, Z0], [X1, ROOF + 0.6, Z0 + 0.3], 'trim');
@@ -73,8 +73,8 @@ export function build(world, scene) {
     K.pad([-0.9, 0, -24.1], [0.9, 0.35, -22.3], [0, 17.4, 3.4]);
     B.visual([-1.1, 0, -24.3], [1.1, 0.3, -24.1], 'dark'); B.visual([-1.1, 0, -22.3], [1.1, 0.3, -22.1], 'dark');
     // patio
-    B.box([3, 0, -24.5], [4.6, 0.85, -23.3], 'wood');
-    B.box([-4.5, 0, -24], [-3.8, 1.0, -23.3], 'dark');
+    K.furnish('table', [3, 0, -24.5], [4.6, 0.85, -23.3], 'wood');
+    K.furnish('grill', [-4.5, 0, -24], [-3.8, 1.0, -23.3], 'dark');
 
     // ---- garage (west of the house) with hoop
     wall('x', -12.3, -12, -17, -10, 0, 3.2, [[-16.3, -10.7, 0, 2.8]], 'brick');
@@ -82,11 +82,12 @@ export function build(world, scene) {
     wall('z', -17, -16.7, -19.7, -12.3, 0, 3.2, [[-17, -14.5, 1.1, 2.2]], 'brick');
     wall('z', -10.3, -10, -19.7, -12.3, 0, 3.2, [[-16.6, -15.2, 0, 2.3]], 'brick');
     B.box([-17, 3.2, -20], [-10, 3.4, -12], 'roof');
+    B.visual([-16.7, 0, -19.7], [-10.3, 0.02, -12.0], 'concrete');       // garage floor
     B.box([-16.3, 2.5, -12.2], [-10.7, 2.8, -12.0], 'white');           // roll-up door, raised
     B.visual([-16.2, 0.9, -19.65], [-14, 2.2, -19.55], 'dark');          // pegboard
     B.visual([-11.6, 0, -16.6], [-10.5, 1.9, -14.4], 'steel');           // shelving
     B.box([-17, 3.4, -20], [-10, 3.7, -19.8], 'trim'); B.box([-17, 3.4, -12.2], [-10, 3.7, -12], 'trim');
-    B.box([-16.4, 0, -19.4], [-13.8, 1.0, -18.7], 'wood');           // workbench
+    K.furnish('bench', [-16.4, 0, -19.4], [-13.8, 1.0, -18.7], 'wood');
     B.box([-12.2, 0, -18.5], [-10.8, 1.2, -17.1], 'crate');
     B.box([-18.3, 0, -16], [-17, 1.1, -14.7], 'crate');                // climb to garage roof
     B.box([-18.3, 0, -17.4], [-17, 2.2, -16], 'crate');
