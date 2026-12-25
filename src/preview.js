@@ -20,7 +20,7 @@ export class MenuPreview {
     this.running = true;
     if (this.used) { const c = this.canvas.cloneNode(false); this.canvas.replaceWith(c); this.canvas = c; }
     this.used = true;
-    const r = this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'low-power' });
+    const r = this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
     r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.toneMapping = THREE.CustomToneMapping; r.toneMappingExposure = EXPOSURE;
@@ -55,6 +55,7 @@ export class MenuPreview {
       if (!this.running) return;
       this.raf = requestAnimationFrame(loop);
       const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
+      if (this.paused && this._w) return;
       this._resize();
       this.t += dt * 0.07;
       const R = this.map.preview.radius, cam = this.camera;

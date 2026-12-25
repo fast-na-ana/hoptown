@@ -116,7 +116,7 @@ R.r5 = await p.evaluate(async () => {
   await until(() => I.st.ph === 'live', 15);
   c.noLzYet = !I.vis.lzRing.visible;
   I.st.t = 59; await wait(0.3);
-  c.lzShown = I.vis.lzRing.visible && document.getElementById('tc-label').textContent.includes('GET TO') || document.getElementById('tc-label').textContent.includes('STOP');
+  c.lzShown = I.vis.lzRing.visible && document.getElementById('tc-label').textContent.includes('Get to') || document.getElementById('tc-label').textContent.includes('Stop');
   I.st.t = 29; await wait(0.5);
   c.heli = I.vis.heli.visible;
   const z = I.cfg.lz[I.st.lz];

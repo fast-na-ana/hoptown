@@ -4,10 +4,10 @@
 import { WEAPONS } from './config.js';
 
 export const SLOTS = [
-  { id: 'muzzle', name: 'MUZZLE' },
-  { id: 'barrel', name: 'BARREL' },
-  { id: 'mag', name: 'MAGAZINE' },
-  { id: 'grip', name: 'GRIP' },
+  { id: 'muzzle', name: 'Muzzle' },
+  { id: 'barrel', name: 'Barrel' },
+  { id: 'mag', name: 'Magazine' },
+  { id: 'grip', name: 'Grip' },
 ];
 
 // kills: kills with this gun needed to unlock. `ok(W)` limits which guns can take it.

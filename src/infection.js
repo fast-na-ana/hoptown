@@ -319,7 +319,7 @@ export class Infection {
   // feedback for objective events
   _fxPick(p, part) {
     const g = this.g;
-    if (p.isLocal) { g.hud.notice('PART PICKED UP · TAKE IT TO THE GENERATOR'); sfx.pickup ? sfx.pickup() : sfx.tick(); }
+    if (p.isLocal) { g.hud.notice('Part picked up. Take it to the generator'); sfx.pickup ? sfx.pickup() : sfx.tick(); }
     else g.hud.feedText(`${p.name} has a generator part`, TEAMS.A.color);
   }
   _fxDrop(part, p) { const g = this.g; g.hud.feedText(p ? `${p.name} dropped a part` : 'A generator part was dropped', '#ffd60a'); }
@@ -341,39 +341,39 @@ export class Infection {
   // ---------------------------------------------------------------- HUD
   hudMatch(L) {
     const c = this.counts();
-    return { scoreA: c.A, scoreB: c.B, killLimit: 0, teamsLabel: 'ALIVE', myKills: L.mpts || 0, killsLabel: 'PTS', leaderValue: (p) => p.mpts || 0, round: this.g.match.phase === 'play' ? this.st.r + 1 : 1 };
+    return { scoreA: c.A, scoreB: c.B, killLimit: 0, teamsLabel: 'Alive', myKills: L.mpts || 0, killsLabel: 'PTS', leaderValue: (p) => p.mpts || 0, round: this.g.match.phase === 'play' ? this.st.r + 1 : 1 };
   }
   clockLabel(L) {
     const st = this.st, R = this.round, zomb = L.team === 'B';
     if (this.g.match.phase !== 'play') return null;
-    if (st.ph === 'pre') return zomb ? 'INFECTED · RELEASED WHEN THE ROUND STARTS' : 'GET INTO POSITION';
-    if (st.ph === 'post') return 'ROUND OVER';
+    if (st.ph === 'pre') return zomb ? 'Released when the round starts' : 'Get into position';
+    if (st.ph === 'post') return 'Round over';
     const c = this.counts();
-    if (R.type === 'survive') return zomb ? `INFECT EVERYONE · ${c.A} LEFT` : `SURVIVE · ${c.A} HUMAN${c.A === 1 ? '' : 'S'} LEFT`;
-    if (R.type === 'generator') return zomb ? 'STOP THE GENERATOR' : 'POWER THE GENERATOR';
+    if (R.type === 'survive') return zomb ? `Infect everyone, ${c.A} left` : `Survive, ${c.A} human${c.A === 1 ? '' : 's'} left`;
+    if (R.type === 'generator') return zomb ? 'Stop the generator' : 'Power the generator';
     const z = this.cfg && this.cfg.lz[st.lz];
-    if (st.t > INF.announce) return zomb ? 'HUNT · HELICOPTER INBOUND' : 'SURVIVE · HELICOPTER INBOUND';
-    return zomb ? `STOP THEM AT THE ${z ? z.name : 'LZ'}` : `GET TO THE ${z ? z.name : 'LZ'}`;
+    if (st.t > INF.announce) return zomb ? 'Hunt, helicopter inbound' : 'Survive, helicopter inbound';
+    return zomb ? `Stop them at the ${z ? z.name.toLowerCase() : 'landing zone'}` : `Get to the ${z ? z.name.toLowerCase() : 'landing zone'}`;
   }
   objective(L) {
     const st = this.st, g = this.g;
-    if (g.match.phase === 'warmup' || st.ph === 'wait') return { round: 1, rounds: ROUNDS.length, kind: 'INFECTION', pips: ROUNDS.map((_, i) => i === 0 ? 'now' : ''), icon: '☣', title: 'Match starting', sub: '5 rounds · 30% start infected each round', foot: null };
+    if (g.match.phase === 'warmup' || st.ph === 'wait') return { round: 1, rounds: ROUNDS.length, kind: 'INFECTION', pips: ROUNDS.map((_, i) => i === 0 ? 'now' : ''), icon: '☣', title: 'Match starting', sub: '5 rounds, 30% start infected each round', foot: null };
     const R = this.round, zomb = L.team === 'B';
     const pips = ROUNDS.map((_, i) => st.res[i] || (i === st.r && st.ph !== 'post' ? 'now' : ''));
-    const o = { round: st.r + 1, rounds: ROUNDS.length, kind: R.name, pips, infected: zomb, foot: `YOU: <em>${L.mpts || 0} PTS</em>${L.side0 === 'A' && zomb ? ' · TURNED (½ XP)' : ''}` };
+    const o = { round: st.r + 1, rounds: ROUNDS.length, kind: R.name, pips, infected: zomb, foot: `Your points <em>${L.mpts || 0}</em>${L.side0 === 'A' && zomb ? ', half XP while infected' : ''}` };
     if (R.type === 'survive') return { ...o, icon: zomb ? '☣' : '♥', title: zomb ? 'Infect every survivor' : 'Survive', sub: zomb ? 'Survivors you kill join the horde' : 'Stay human until the clock hits zero', prog: null };
     if (R.type === 'generator') {
       const gen = st.gen || { d: 0, pr: 0, parts: [] };
       if (gen.d < INF.parts) {
-        const mine = L.carry ? 'You carry a part · get it to the generator room' : null;
-        return { ...o, icon: '⚙', title: zomb ? 'Stop the parts' : 'Collect generator parts', sub: zomb ? 'Kill the carriers before they reach the generator' : mine || `Find them at the ${gen.parts.filter(q => q.s !== 'in').map(q => q.name).join(', ').toLowerCase()}`, prog: gen.d / INF.parts, foot: `PARTS <em>${gen.d}/${INF.parts}</em> · ` + o.foot };
+        const mine = L.carry ? 'You carry a part, take it to the generator room' : null;
+        return { ...o, icon: '⚙', title: zomb ? 'Stop the parts' : 'Collect generator parts', sub: zomb ? 'Kill the carriers before they reach the generator' : mine || `Find them at the ${gen.parts.filter(q => q.s !== 'in').map(q => q.name).join(', ').toLowerCase()}`, prog: gen.d / INF.parts, foot: `Parts <em>${gen.d}/${INF.parts}</em><br>` + o.foot };
       }
-      return { ...o, icon: '⚡', title: zomb ? 'Get into the generator room' : 'Hold the generator room', sub: gen.ct ? 'CONTESTED · infected in the room' : zomb ? 'Your presence pauses the power-up' : 'Keep at least one survivor inside', prog: gen.pr, warn: gen.ct, foot: `POWER <em>${Math.round(gen.pr * 100)}%</em> · ` + o.foot };
+      return { ...o, icon: '⚡', title: zomb ? 'Get into the generator room' : 'Hold the generator room', sub: gen.ct ? 'Contested, infected in the room' : zomb ? 'Your presence pauses the power-up' : 'Keep at least one survivor inside', prog: gen.pr, warn: gen.ct, foot: `Power <em>${Math.round(gen.pr * 100)}%</em><br>` + o.foot };
     }
     const z = this.cfg && this.cfg.lz[st.lz];
     if (st.t > INF.announce) return { ...o, icon: '✈', title: zomb ? 'Thin them out' : 'Survive until the helicopter', sub: `Landing zone announced at ${Math.floor(INF.announce / 60)}:${String(INF.announce % 60).padStart(2, '0')}`, prog: 1 - (st.t - INF.announce) / (R.time - INF.announce) };
     const landed = st.t <= INF.land;
-    return { ...o, icon: '✈', title: zomb ? `Guard the ${z ? z.name.toLowerCase() : 'LZ'}` : `Get to the ${z ? z.name.toLowerCase() : 'LZ'}`, sub: landed ? (zomb ? 'It leaves at 0:00 — clear the zone' : 'Be inside the zone when it takes off') : `Helicopter lands in ${Math.ceil(st.t - INF.land)}s`, prog: landed ? 1 - st.t / INF.land : 1 - (st.t - INF.land) / (INF.announce - INF.land), foot: `ON BOARD AT 0:00 · ` + o.foot };
+    return { ...o, icon: '✈', title: zomb ? `Guard the ${z ? z.name.toLowerCase() : 'LZ'}` : `Get to the ${z ? z.name.toLowerCase() : 'LZ'}`, sub: landed ? (zomb ? 'It leaves at 0:00, clear the zone' : 'Be inside the zone when it takes off') : `Helicopter lands in ${Math.ceil(st.t - INF.land)}s`, prog: landed ? 1 - st.t / INF.land : 1 - (st.t - INF.land) / (INF.announce - INF.land), foot: 'Takes off at 0:00<br>' + o.foot };
   }
   waypoints(L) {
     const st = this.st, cfg = this.cfg, out = [];
@@ -548,7 +548,7 @@ export class Infection {
     if (st.ph === 'live' && st.t <= INF.announce) {
       if (st.t > INF.land) { const k = (st.t - INF.land) / (INF.announce - INF.land); pos = [hover[0] + k * 10, hover[1] + k * 38, hover[2] - k * 120]; }
       else pos = [hover[0], hover[1] + Math.sin(t * 1.3) * 0.15, hover[2]];
-      if (!this.landed && st.t <= INF.land) { this.landed = true; if (st.t > INF.land - 1) { g.hud.notice('HELICOPTER ON THE GROUND · GET IN THE ZONE'); sfx.go(); } }
+      if (!this.landed && st.t <= INF.land) { this.landed = true; if (st.t > INF.land - 1) { g.hud.notice('The helicopter has landed. Get in the zone'); sfx.go(); } }
     } else if (st.ph === 'post' && st.last && (st.last.why === 'extracted' || st.last.why === 'stranded')) {
       const k = Math.min(1, (INF.post - st.t) / INF.post);
       pos = [hover[0] - k * 8, hover[1] + k * k * 60, hover[2] + k * 90];

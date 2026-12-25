@@ -67,7 +67,7 @@ export class GunGame {
       const w = this.weaponOf(k);
       if (k.isLocal) {
         sfx.levelUp && sfx.levelUp();
-        g.hud.notice(this.level(k) >= last ? 'FINAL RUNG · KNIFE KILL TO WIN' : `${WEAPONS[w].name.toUpperCase()} · ${this.level(k) + 1}/${this.ladder.length}`);
+        g.hud.notice(this.level(k) >= last ? 'Final rung: get a knife kill to win' : `${WEAPONS[w].name}, gun ${this.level(k) + 1} of ${this.ladder.length}`);
       }
       if (this.level(k) >= last && !k.isLocal) g.hud.feedText(`${k.name} is on the knife. Stop them!`, k.color);
       this._equip(k);

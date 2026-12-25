@@ -4,98 +4,106 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hoptown — fast browser FPS</title>
-<meta name="description" content="Hoptown: a fast-movement browser arena shooter. Bunny hop, slide, blink and frag your friends.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%276%27 fill=%27%233ec1ff%27/%3E%3Cpath d=%27M8 24V8h4v6h8V8h4v16h-4v-6h-8v6z%27 fill=%27%2306202b%27/%3E%3C/svg%3E">
+<meta name="description" content="Hoptown: a fast-movement browser arena shooter. Bunny hop, slide, wall run, blink and frag your friends.">
+<meta name="theme-color" content="#0b0e13">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%23ffd60a%27/%3E%3Cpath d=%27M9 25 11 7h5l-1 7h4l1-7h5l-2 18h-5l1-7h-4l-1 7z%27 fill=%27%2312151b%27/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/rubik.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <canvas id="game"></canvas>
 
 <div id="menu">
-  <div class="ticker"><div class="ticker-track"><span>BUNNY HOP ✦ SLIDE ✦ WALL RUN ✦ DOUBLE JUMP ✦ BLINK ✦ FRAG OUT ✦ PUMP SHOTGUN ✦ HAND CANNON ✦ PLANT &amp; DEFUSE ✦ </span><span>BUNNY HOP ✦ SLIDE ✦ WALL RUN ✦ DOUBLE JUMP ✦ BLINK ✦ FRAG OUT ✦ PUMP SHOTGUN ✦ HAND CANNON ✦ PLANT &amp; DEFUSE ✦ </span></div></div>
-  <div class="nb">
-    <nav class="nb-nav">
-      <button type="button" id="prof-chip" class="prof-chip" data-screen="profile" title="Your profile"></button>
-      <div class="nav-btns">
-        <button type="button" class="navb" data-screen="locker">LOCKER<i id="nav-new" class="nbadge" style="display:none"></i></button>
-        <button type="button" class="navb" data-screen="armory">ARMORY</button>
-        <button type="button" class="navb" data-screen="profile">PROFILE</button>
-      </div>
+  <canvas id="preview"></canvas>
+  <div class="menu-shade"></div>
+
+  <header class="topnav">
+    <button type="button" class="brand" data-page="play" aria-label="Hoptown"><svg class="logo" viewBox="0 0 51 11" shape-rendering="crispEdges" aria-hidden="true"><path fill="#0c0e13" d="M0 0h39v1h-39zM40 0h11v1h-11zM0 1h1v1h-1zM3 1h2v1h-2zM7 1h2v1h-2zM13 1h2v1h-2zM20 1h2v1h-2zM28 1h2v1h-2zM34 1h2v1h-2zM38 1h1v1h-1zM40 1h1v1h-1zM43 1h1v1h-1zM46 1h2v1h-2zM50 1h1v1h-1zM0 2h1v1h-1zM3 2h2v1h-2zM7 2h1v1h-1zM10 2h2v1h-2zM14 2h1v1h-1zM17 2h2v1h-2zM21 2h3v1h-3zM26 2h3v1h-3zM31 2h2v1h-2zM35 2h1v1h-1zM38 2h1v1h-1zM40 2h1v1h-1zM43 2h1v1h-1zM47 2h1v1h-1zM50 2h1v1h-1zM0 3h1v1h-1zM3 3h2v1h-2zM7 3h1v1h-1zM10 3h2v1h-2zM14 3h1v1h-1zM17 3h2v1h-2zM21 3h3v1h-3zM26 3h3v1h-3zM31 3h2v1h-2zM35 3h1v1h-1zM38 3h3v1h-3zM43 3h1v1h-1zM50 3h1v1h-1zM0 4h1v1h-1zM7 4h1v1h-1zM10 4h2v1h-2zM14 4h1v1h-1zM20 4h4v1h-4zM26 4h3v1h-3zM31 4h2v1h-2zM35 4h1v1h-1zM38 4h1v1h-1zM40 4h1v1h-1zM43 4h1v1h-1zM46 4h1v1h-1zM50 4h1v1h-1zM0 5h1v1h-1zM3 5h2v1h-2zM7 5h1v1h-1zM10 5h2v1h-2zM14 5h1v1h-1zM17 5h5v1h-5zM23 5h1v1h-1zM26 5h1v1h-1zM28 5h1v1h-1zM31 5h2v1h-2zM35 5h1v1h-1zM38 5h1v1h-1zM40 5h1v1h-1zM43 5h1v1h-1zM46 5h2v1h-2zM50 5h1v1h-1zM0 6h1v1h-1zM3 6h2v1h-2zM7 6h1v1h-1zM10 6h2v1h-2zM14 6h1v1h-1zM17 6h5v1h-5zM23 6h1v1h-1zM26 6h1v1h-1zM28 6h1v1h-1zM31 6h2v1h-2zM35 6h1v1h-1zM43 6h1v1h-1zM46 6h2v1h-2zM50 6h1v1h-1zM0 7h1v1h-1zM3 7h2v1h-2zM7 7h2v1h-2zM13 7h2v1h-2zM17 7h4v1h-4zM23 7h1v1h-1zM26 7h1v1h-1zM28 7h2v1h-2zM34 7h3v1h-3zM39 7h1v1h-1zM42 7h2v1h-2zM46 7h2v1h-2zM50 7h1v1h-1zM0 8h18v1h-18zM23 8h4v1h-4zM28 8h23v1h-23zM0 9h18v1h-18zM23 9h4v1h-4zM28 9h23v1h-23zM0 10h18v1h-18zM23 10h4v1h-4zM29 10h6v1h-6zM36 10h15v1h-15z"/><path fill="#8f97a8" d="M10 2h2v1h-2zM17 2h2v1h-2zM10 3h2v1h-2zM17 3h2v1h-2zM20 4h1v1h-1zM3 5h2v1h-2zM17 5h4v1h-4zM3 6h2v1h-2zM17 6h3v1h-3zM8 7h1v1h-1zM13 7h1v1h-1zM1 8h2v1h-2zM5 8h2v1h-2zM8 8h6v1h-6zM15 8h2v1h-2zM1 9h2v1h-2zM5 9h2v1h-2zM9 9h4v1h-4zM15 9h2v1h-2z"/><path fill="#a87f00" d="M22 2h2v1h-2zM26 2h2v1h-2zM31 2h2v1h-2zM22 3h2v1h-2zM26 3h2v1h-2zM31 3h2v1h-2zM46 4h1v1h-1zM46 5h2v1h-2zM47 6h1v1h-1zM29 7h1v1h-1zM34 7h1v1h-1zM36 7h1v1h-1zM39 7h1v1h-1zM42 7h1v1h-1zM24 8h2v1h-2zM29 8h6v1h-6zM36 8h7v1h-7zM44 8h2v1h-2zM48 8h2v1h-2zM24 9h2v1h-2zM30 9h4v1h-4zM37 9h2v1h-2zM40 9h2v1h-2zM44 9h2v1h-2zM48 9h2v1h-2z"/><path fill="#eef2f8" d="M1 1h2v1h-2zM5 1h2v1h-2zM9 1h4v1h-4zM15 1h5v1h-5zM1 2h2v1h-2zM5 2h2v1h-2zM8 2h2v1h-2zM12 2h2v1h-2zM15 2h2v1h-2zM19 2h2v1h-2zM1 3h2v1h-2zM5 3h2v1h-2zM8 3h2v1h-2zM12 3h2v1h-2zM15 3h2v1h-2zM19 3h2v1h-2zM1 4h6v1h-6zM8 4h2v1h-2zM12 4h2v1h-2zM15 4h5v1h-5zM1 5h2v1h-2zM5 5h2v1h-2zM8 5h2v1h-2zM12 5h2v1h-2zM15 5h2v1h-2zM1 6h2v1h-2zM5 6h2v1h-2zM8 6h2v1h-2zM12 6h2v1h-2zM15 6h2v1h-2zM1 7h2v1h-2zM5 7h2v1h-2zM9 7h4v1h-4zM15 7h2v1h-2z"/><path fill="#ffd60a" d="M22 1h6v1h-6zM30 1h4v1h-4zM36 1h2v1h-2zM41 1h2v1h-2zM44 1h2v1h-2zM48 1h2v1h-2zM24 2h2v1h-2zM29 2h2v1h-2zM33 2h2v1h-2zM36 2h2v1h-2zM41 2h2v1h-2zM44 2h3v1h-3zM48 2h2v1h-2zM24 3h2v1h-2zM29 3h2v1h-2zM33 3h2v1h-2zM36 3h2v1h-2zM41 3h2v1h-2zM44 3h6v1h-6zM24 4h2v1h-2zM29 4h2v1h-2zM33 4h2v1h-2zM36 4h2v1h-2zM39 4h1v1h-1zM41 4h2v1h-2zM44 4h2v1h-2zM47 4h3v1h-3zM24 5h2v1h-2zM29 5h2v1h-2zM33 5h2v1h-2zM36 5h2v1h-2zM39 5h1v1h-1zM41 5h2v1h-2zM44 5h2v1h-2zM48 5h2v1h-2zM24 6h2v1h-2zM29 6h2v1h-2zM33 6h2v1h-2zM36 6h7v1h-7zM44 6h2v1h-2zM48 6h2v1h-2zM24 7h2v1h-2zM30 7h4v1h-4zM37 7h2v1h-2zM40 7h2v1h-2zM44 7h2v1h-2zM48 7h2v1h-2z"/><path fill="#ffffff" d="M1 1h2v1h-2zM5 1h2v1h-2zM9 1h4v1h-4zM15 1h5v1h-5zM8 2h1v1h-1zM13 2h1v1h-1zM20 2h1v1h-1zM3 4h2v1h-2zM17 4h2v1h-2zM10 7h2v1h-2z"/><path fill="#ffec8a" d="M22 1h6v1h-6zM30 1h4v1h-4zM36 1h2v1h-2zM41 1h2v1h-2zM44 1h2v1h-2zM48 1h2v1h-2zM29 2h1v1h-1zM34 2h1v1h-1zM46 2h1v1h-1zM47 3h1v1h-1zM39 4h1v1h-1zM38 6h1v1h-1zM40 6h1v1h-1zM31 7h2v1h-2z"/></svg></button>
+    <nav class="mainnav" id="mainnav">
+      <button type="button" class="navb on" data-page="play">Play</button>
+      <button type="button" class="navb" data-screen="armory">Armory</button>
+      <button type="button" class="navb" data-screen="locker">Locker<i id="nav-new" class="nbadge" style="display:none"></i></button>
+      <button type="button" class="navb" data-screen="profile">Profile</button>
+      <button type="button" class="navb" data-page="settings">Settings</button>
     </nav>
-    <header class="nb-head">
-      <h1 class="logo">HOP<br>TOWN<span class="sticker">5 MAPS · 6 MODES · 12 GUNS</span></h1>
-      <div class="head-meta">
-        <p class="mono">FAST-MOVEMENT ARENA SHOOTER<br>BROWSER BUILD 0.4 · NO DOWNLOAD</p>
-        <div class="field">
-          <label class="mono" for="name">CALLSIGN</label>
-          <input id="name" maxlength="16" autocomplete="off" spellcheck="false">
-        </div>
-        <div class="field">
-          <span class="mono lbl">COLOUR</span>
-          <div id="swatches"></div>
-        </div>
-        <div class="field lo-field">
-          <span class="mono lbl">LOADOUT</span>
-          <button type="button" class="lo-btn" id="lo-btn" data-screen="armory"><span id="lo-sum"></span><b>ARMORY</b></button>
-        </div>
-      </div>
-    </header>
+    <button type="button" id="prof-chip" class="prof-chip" data-screen="profile" title="Your profile"></button>
+  </header>
 
-    <section class="win preview">
-      <div class="win-bar"><i></i><i></i><i></i><span class="mono" id="win-title">MAP_01 / MAPLE COURT</span><b class="mono live-tag">LIVE</b></div>
-      <canvas id="preview"></canvas>
-      <div class="win-foot">
-        <div class="mapsel" id="map-sel"></div>
-        <div class="mode-row"><span class="mono lbl">MODE</span><div class="seg seg6" id="mode-seg"><button type="button" data-m="ffa">FFA</button><button type="button" data-m="tdm">TDM</button><button type="button" data-m="ctf">CTF</button><button type="button" data-m="plant">PLANT</button><button type="button" data-m="gun">GUN</button><button type="button" data-m="infect">INFECT</button></div><button type="button" class="gear" id="rules-btn" title="Match rules" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M10.3 2h3.4l.5 2.6 1.6.7 2.2-1.5 2.4 2.4-1.5 2.2.7 1.6 2.6.5v3.4l-2.6.5-.7 1.6 1.5 2.2-2.4 2.4-2.2-1.5-1.6.7-.5 2.6h-3.4l-.5-2.6-1.6-.7-2.2 1.5-2.4-2.4 1.5-2.2-.7-1.6L2 13.7v-3.4l2.6-.5.7-1.6-1.5-2.2 2.4-2.4 2.2 1.5 1.6-.7zM12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8z"/></svg></button></div>
-        <div class="gpop" id="rules-pop" hidden><div class="pop-head"><span class="mono lbl">MATCH RULES</span><button type="button" class="pop-x" data-close="rules-pop" aria-label="Close">✕</button></div><div class="rules" id="rules"></div><button type="button" class="btn sm" data-close="rules-pop">DONE</button></div>
-        <p class="mono hint" id="mode-blurb"></p>
+  <main id="page-play" class="page play">
+    <section class="pick">
+      <div class="sec"><h2>Mode</h2></div>
+      <div class="modes" id="mode-seg"></div>
+      <div class="sec"><h2>Map</h2><span class="sec-note" id="win-title"></span></div>
+      <div class="mapsel" id="map-sel"></div>
+      <div class="brief">
+        <p id="mode-blurb"></p>
+        <div class="brief-rules"><span class="tag">Rules</span><span id="rules-sum"></span>
+          <button type="button" class="btn sm" id="rules-btn" aria-haspopup="true" aria-expanded="false">Edit rules</button>
+          <div class="gpop" id="rules-pop" hidden><div class="pop-head"><b>Match rules</b><button type="button" class="pop-x" data-close="rules-pop" aria-label="Close">✕</button></div><div class="rules" id="rules"></div></div>
+        </div>
       </div>
     </section>
 
-    <section class="card solo">
-      <div class="card-head"><span class="num">01</span><h2>SOLO VS BOTS</h2></div>
-      <div class="field">
-        <label class="mono" for="bots">BOTS <b id="bots-val"></b></label>
-        <input id="bots" type="range" min="0" max="9" step="1">
+    <aside class="setup">
+      <div class="panel you">
+        <div class="field"><label for="name">Callsign</label><input id="name" maxlength="16" autocomplete="off" spellcheck="false"></div>
+        <div class="field"><span class="lbl">Colour</span><div id="swatches"></div></div>
+        <button type="button" class="lo-btn" id="lo-btn" data-screen="armory"><span class="lbl">Loadout</span><span id="lo-sum"></span><i class="chev"></i></button>
       </div>
-      <div class="field">
-        <span class="mono lbl">DIFFICULTY</span>
-        <div class="seg" id="diff-seg"><button type="button" data-d="0">EASY</button><button type="button" data-d="1">MEDIUM</button><button type="button" data-d="2">HARD</button><button type="button" data-d="3">LEGEND</button></div>
+      <div class="panel start">
+        <div class="seg" id="start-seg"><button type="button" data-s="solo">Against bots</button><button type="button" data-s="online">Online</button></div>
+        <div class="start-body" data-s="solo">
+          <div class="field"><label for="bots">Bots <b id="bots-val"></b></label><input id="bots" type="range" min="0" max="9" step="1"></div>
+          <div class="field"><span class="lbl">Difficulty</span><div class="seg" id="diff-seg"><button type="button" data-d="0">Easy</button><button type="button" data-d="1">Medium</button><button type="button" data-d="2">Hard</button><button type="button" data-d="3">Legend</button></div></div>
+          <button type="button" id="play-bots" class="cta"><span>Play</span></button>
+        </div>
+        <div class="start-body" data-s="online" hidden>
+          <div class="field"><label for="room">Room code</label><input id="room" maxlength="12" placeholder="Leave empty for a new room" autocomplete="off" spellcheck="false"></div>
+          <p class="hint" id="room-hint">Create a room, then send friends the link or code. Everyone plays the host's mode and map.</p>
+          <button type="button" id="play-online" class="cta"><span id="online-label">Create room</span></button>
+        </div>
+        <p id="status" class="hint status"></p>
       </div>
-      <button id="play-bots" class="go">PLAY <span>→</span></button>
-    </section>
+    </aside>
+  </main>
 
-    <section class="card online">
-      <div class="card-head"><span class="num">02</span><h2>ONLINE ROOM</h2></div>
-      <div class="field">
-        <label class="mono" for="room">ROOM CODE</label>
-        <input id="room" maxlength="12" placeholder="EMPTY = NEW ROOM" autocomplete="off" spellcheck="false">
-      </div>
-      <p class="mono hint" id="room-hint">Peer-to-peer. Create a room with the map &amp; mode on the right, send the link. Joiners follow the host.</p>
-      <button id="play-online" class="go">CREATE / JOIN <span>→</span></button>
-      <p id="status" class="mono hint"></p>
-    </section>
-
-    <section class="card tabs" id="settings-home">
+  <main id="page-settings" class="page" hidden>
+    <section class="panel settings" id="settings-home">
       <div id="settings-wrap">
-      <div class="tab-bar"><button type="button" class="tab on" data-tab="controls">CONTROLS</button><button type="button" class="tab" data-tab="settings">SETTINGS</button></div>
-      <div class="tab-stack">
-      <div class="tab-body on" id="tab-controls">
-        <div class="binds-head"><span class="mono">CLICK A KEY TO CHANGE IT · ESC CANCELS · BACKSPACE CLEARS</span><button type="button" class="btn ghost sm" id="binds-reset">RESET DEFAULTS</button></div>
-        <div class="binds" id="binds"></div>
-        <p class="mono hint" id="binds-warn"></p>
-      </div>
-      <div class="tab-body" id="tab-settings">
-        <div class="field"><label class="mono" for="sens">SENSITIVITY <b id="sens-val"></b></label><input id="sens" type="range" min="0.1" max="4" step="0.05"></div>
-        <div class="field"><label class="mono" for="fov">FIELD OF VIEW <b id="fov-val"></b></label><input id="fov" type="range" min="60" max="100" step="1"></div>
-        <div class="field"><label class="mono" for="volume">VOLUME <b id="volume-val"></b></label><input id="volume" type="range" min="0" max="1" step="0.05"></div>
-        <div class="field"><span class="mono lbl">GRAPHICS QUALITY</span><div class="seg seg3" id="quality-seg"><button type="button" data-q="low">LOW</button><button type="button" data-q="medium">MEDIUM</button><button type="button" data-q="high">HIGH</button></div></div>
-        <div class="checks"><label class="chk"><input id="invert" type="checkbox"><span>INVERT Y</span></label><label class="chk"><input id="showfps" type="checkbox"><span>SHOW FPS</span></label><label class="chk"><input id="killcam-on" type="checkbox"><span>KILLCAM</span></label><label class="chk" title="Goes fullscreen and keeps keys like Ctrl+W inside the game (Chrome / Edge)"><input id="kblock" type="checkbox"><span>FULLSCREEN · LOCK BROWSER SHORTCUTS</span></label></div>
-      </div>
-      </div>
+        <div class="tab-bar"><button type="button" class="tab on" data-tab="settings">General</button><button type="button" class="tab" data-tab="graphics">Graphics</button><button type="button" class="tab" data-tab="audio">Audio</button><button type="button" class="tab" data-tab="controls">Controls</button></div>
+        <div class="tab-stack">
+          <div class="tab-body on" id="tab-settings">
+            <div class="setrow"><div><b>Mouse sensitivity</b><small>Applies to hip fire and scales while aiming</small></div><div class="ctl"><input id="sens" type="range" min="0.1" max="4" step="0.05"><output id="sens-val"></output></div></div>
+            <div class="setrow"><div><b>Field of view</b><small>How much you see. Higher feels faster</small></div><div class="ctl"><input id="fov" type="range" min="60" max="100" step="1"><output id="fov-val"></output></div></div>
+            <label class="setrow"><div><b>Invert mouse Y</b><small>Moving the mouse up looks down</small></div><input class="sw-in" id="invert" type="checkbox"><i class="sw-ui"></i></label>
+            <label class="setrow"><div><b>Damage numbers</b><small>Show the damage you deal next to the crosshair</small></div><input class="sw-in" id="dmgnums" type="checkbox"><i class="sw-ui"></i></label>
+            <label class="setrow"><div><b>Killcam</b><small>Replay your death from the killer's view</small></div><input class="sw-in" id="killcam-on" type="checkbox"><i class="sw-ui"></i></label>
+            <label class="setrow"><div><b>Fullscreen and lock browser shortcuts</b><small>Keeps keys like Ctrl+W inside the game (Chrome, Edge)</small></div><input class="sw-in" id="kblock" type="checkbox"><i class="sw-ui"></i></label>
+          </div>
+          <div class="tab-body" id="tab-graphics">
+            <div class="gpu-row" id="gpu-row"></div>
+            <div class="setrow"><div><b>Quality preset</b><small>Sets shadows, foliage, effects and texture filtering</small></div><div class="ctl"><div class="seg" id="quality-seg"><button type="button" data-q="low">Low</button><button type="button" data-q="medium">Medium</button><button type="button" data-q="high">High</button></div></div></div>
+            <div class="setrow"><div><b>Render resolution</b><small>Lower means more FPS and a softer image</small></div><div class="ctl"><input id="resScale" type="range" min="0.5" max="1" step="0.05"><output id="resScale-val"></output></div></div>
+            <label class="setrow"><div><b>Dynamic resolution</b><small>Lowers resolution only when needed to hold your screen's refresh rate</small></div><input class="sw-in" id="dynRes" type="checkbox"><i class="sw-ui"></i></label>
+            <div class="setrow"><div><b>Shadows</b><small>Off uses baked shadows only (fastest)</small></div><div class="ctl"><div class="seg" id="shadow-seg"><button type="button" data-v="auto">Preset</button><button type="button" data-v="off">Off</button><button type="button" data-v="on">On</button><button type="button" data-v="high">High</button></div></div></div>
+            <label class="setrow"><div><b>Anti-aliasing</b><small id="aa-note">Smooths edges. Applies after a page reload</small></div><input class="sw-in" id="aa" type="checkbox"><i class="sw-ui"></i></label>
+            <label class="setrow"><div><b>Show FPS</b><small>Frame rate and the slowest recent frame</small></div><input class="sw-in" id="showfps" type="checkbox"><i class="sw-ui"></i></label>
+          </div>
+          <div class="tab-body" id="tab-audio">
+            <div class="setrow"><div><b>Master volume</b></div><div class="ctl"><input id="volume" type="range" min="0" max="1" step="0.05"><output id="volume-val"></output></div></div>
+            <div class="setrow"><div><b>Interface sounds</b><small>Clicks and hovers in the menus</small></div><div class="ctl"><input id="uiVol" type="range" min="0" max="1" step="0.05"><output id="uiVol-val"></output></div></div>
+          </div>
+          <div class="tab-body" id="tab-controls">
+            <div class="binds-head"><p class="hint">Click a key to change it. Esc cancels, Backspace clears.</p><button type="button" class="btn sm" id="binds-reset">Reset to defaults</button></div>
+            <div class="binds" id="binds"></div>
+            <p class="hint" id="binds-warn"></p>
+          </div>
+        </div>
       </div>
     </section>
-  </div>
+  </main>
+
+  <div id="screen" class="screen" hidden></div>
 </div>
 
 <div id="hud" style="display:none">
@@ -103,19 +111,14 @@
   <div id="lowhp"></div>
   <div id="scope"><div class="lens"></div><div class="reticle"><i class="h"></i><i class="v"></i><i class="dot"></i><i class="m1"></i><i class="m2"></i><i class="m3"></i></div></div>
   <div id="dmg-layer"></div>
+  <div id="waypoints"></div>
 
   <div id="tl">
-  <div id="match">
-    <div class="m-top"><span id="m-round">ROUND 1</span><span id="m-phase">FREE FOR ALL</span></div>
-    <div class="m-mid"><div id="timer">0:00</div><div class="m-score"><span class="lbl" id="m-klabel">KILLS</span><b id="m-kills">0</b><span class="of">/ <span id="m-goal">20</span></span></div></div>
-    <div class="m-teams" id="m-teams"></div>
-    <div class="m-bar"><i id="m-bar"></i></div>
-    <div class="m-bot"><span id="m-rank"></span><span id="m-leader"></span></div>
-  </div>
-  <div id="room-pill"></div>
-  <div id="objcard" style="display:none"></div>
+    <div id="minimap"><canvas id="mm"></canvas><span class="mm-key">M</span></div>
+    <div id="room-pill"></div>
+    <div id="objcard" style="display:none"></div>
   <div id="help">
-    <h4>HOW TO PLAY <span>H to hide</span></h4>
+    <h4>How to play <span>H to hide</span></h4>
     <ul>
       <li><kbd>Space</kbd> jump · tap again in air = <b>double jump</b> · hold to <b>bunny hop</b></li>
       <li><kbd>Shift</kbd> while running = <b>slide</b> (speed boost). Jump out of a slide to keep it</li>
@@ -131,47 +134,44 @@
   </div>
   </div>
 
-  <div id="flagbar" style="display:none"></div>
+  <div id="topbar">
+    <div id="match" class="tb-side l"></div>
+    <div id="topclock" style="display:none"><b id="tc-time">0:00</b><small id="tc-label"></small></div>
+    <div id="match-r" class="tb-side r"></div>
+  </div>
   <div id="plantbar" style="display:none"></div>
-  <div id="waypoints"></div>
-  <div id="topclock" style="display:none"><b id="tc-time">0:00</b><small id="tc-label"></small></div>
-  <div id="actbar" style="display:none"><span id="act-label"></span><i id="act-fill"></i></div>
-  <div id="money" style="display:none"></div>
+  <div id="flagbar" style="display:none"></div>
   <div id="ggbar" style="display:none"></div>
+  <div id="actbar" style="display:none"><span id="act-label"></span><i><i id="act-fill"></i></i></div>
   <div id="killcam" style="display:none"></div>
   <div id="toasts"></div>
-  <div id="minimap"><canvas id="mm"></canvas><span class="mm-key">M</span></div>
-  <div id="bigmap"><div class="bm-card"><div class="bm-head"><b>MAP</b><span class="mono">TEAMMATES · SPOTTED ENEMIES · DEATHS · FLAGS</span><span class="mono">M TO CLOSE</span></div><canvas id="bm"></canvas>
-    <div class="bm-legend mono"><span><i class="lg you"></i>YOU</span><span><i class="lg ally"></i>TEAMMATE</span><span><i class="lg enemy"></i>SPOTTED ENEMY (1s)</span><span><i class="lg dead">✕</i>TEAMMATE DIED</span><span><i class="lg flag"></i>FLAG</span></div></div></div>
+  <div id="bigmap"><div class="bm-card"><div class="bm-head"><b>Map</b><span class="mm-key">M</span></div><canvas id="bm"></canvas>
+    <div class="bm-legend"><span><i class="lg you"></i>You</span><span><i class="lg ally"></i>Teammate</span><span><i class="lg enemy"></i>Spotted enemy</span><span><i class="lg dead">✕</i>Teammate died</span><span><i class="lg flag"></i>Flag</span></div></div></div>
   <div id="killfeed"></div>
 
   <div id="crosshair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="c"></i></div>
-  <div id="hitmarker"></div>
+  <div id="hitmarker"><i></i><i></i><i></i><i></i></div>
+  <b id="dmg-num"></b>
   <div id="prompt"></div>
-  <div id="afk-banner"><b>AFK BOX</b><span>You can&#39;t shoot or be shot here. Press <kbd>ENTER</kbd> to rejoin.</span></div>
-  <div id="fps" class="mono"></div>
+  <div id="afk-banner"><b>AFK box</b><span>You can't shoot or be shot here. Press <kbd>Enter</kbd> to rejoin.</span></div>
+  <div id="fps"></div>
   <div id="announce"></div>
   <div id="notice"></div>
   <div id="killpop"></div>
   <div id="centerbig"></div>
-
-  <div id="streak"><span class="flame"></span><div><small>STREAK</small><b id="streak-n">0</b></div></div>
+  <div id="streak"><small>Streak</small><b id="streak-n">0</b></div>
 
   <div id="vitals">
-    <div class="hp-row"><span class="plus">+</span><b id="hp-num">100</b><span class="spd"><b id="speed">0.0</b> m/s</span></div>
-    <div id="hp-bar"><div id="hp-fill"></div><div class="ticks"></div></div>
+    <div class="hp-row"><b id="hp-num">100</b><span class="spd"><b id="speed">0.0</b> m/s</span></div>
+    <div id="hp-bar"><div id="hp-ghost"></div><div id="hp-fill"></div></div>
     <div id="armour-row" style="display:none"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2l12 5v8c0 8-5 13-12 15C9 28 4 23 4 15V7z"/></svg><b id="ar-num">0</b><div id="ar-bar"><div id="ar-fill"></div></div></div>
+    <div id="money" style="display:none"></div>
   </div>
-
   <div id="abilities"></div>
-
   <div id="weapon">
+    <div class="wp-main"><div id="ammo"></div><div id="wpn-name"></div></div>
     <div id="slots"></div>
-    <div id="wpn-name"></div>
-    <div id="ammo"></div>
   </div>
-
-
 
   <div id="death"><div id="death-by"></div><div id="death-timer"></div></div>
   <div id="panel" class="gpanel" style="display:none"></div>
@@ -179,58 +179,53 @@
     <div class="sb-card">
       <h2 id="sb-title"></h2>
       <div id="sb-extra"></div>
-      <table><thead><tr><th>#</th><th>Player</th><th>Score</th><th>K</th><th>D</th><th>Best streak</th><th>Rounds</th><th></th></tr></thead><tbody id="sb-body"></tbody></table>
+      <table><thead><tr><th>#</th><th>Player</th><th>Score</th><th>Kills</th><th>Deaths</th><th>Streak</th><th>Wins</th><th>Ping</th></tr></thead><tbody id="sb-body"></tbody></table>
       <p id="sb-footer"></p>
     </div>
   </div>
 </div>
 
 <div id="pause" style="display:none">
-  <div class="card pause-card">
-    <div class="card-head"><span class="num">II</span><h2>PAUSED</h2><span class="mode-chip mono" id="pause-mode">OFFLINE</span></div>
+  <div class="panel pause-card">
+    <div class="pause-head"><h2 id="pause-title">Paused</h2><span class="tag" id="pause-mode">Offline</span></div>
     <div class="pause-cols">
       <div class="pcol">
-        <p id="pause-room" class="mono hint"></p>
-        <button id="resume" class="go">RESUME <span>→</span></button>
-        <button id="pause-settings" class="btn">SETTINGS &amp; CONTROLS</button>
+        <button type="button" id="resume" class="cta"><span>Resume</span></button>
+        <button type="button" id="pause-settings" class="btn wide">Settings</button>
         <div id="pause-online">
+          <p id="pause-room" class="hint"></p>
           <div class="copyrow">
-            <button id="copy-link" class="btn">COPY INVITE LINK</button>
-            <button id="copy-code" class="btn">COPY ROOM CODE · <b id="code-val"></b></button>
+            <button type="button" id="copy-link" class="btn">Copy invite link</button>
+            <button type="button" id="copy-code" class="btn">Copy code <b id="code-val"></b></button>
           </div>
-          <p class="mono hint" id="net-status"></p>
-          <div class="pbox">
-            <div class="mono lbl">PLAYERS IN ROOM</div>
-            <div id="plist"></div>
-            <p class="mono hint" id="plist-hint"></p>
-          </div>
+          <p class="hint" id="net-status"></p>
+          <div class="pbox"><span class="lbl">Players in room</span><div id="plist"></div><p class="hint" id="plist-hint"></p></div>
         </div>
-        <p id="bots-readonly" class="mono hint"></p>
-        <button id="quit" class="btn ghost">QUIT TO MENU</button>
+        <p id="bots-readonly" class="hint"></p>
+        <button type="button" id="quit" class="btn wide quit">Leave match</button>
+        <div class="keys" id="pause-keys"></div>
       </div>
       <div class="pcol" id="pause-host-col">
         <div class="pbox" id="pause-bots-row">
-          <div class="field"><label class="mono" for="pause-bots">BOTS <b id="pause-bots-val"></b></label><input id="pause-bots" type="range" min="0" max="9" step="1"></div>
-          <div class="field"><span class="mono lbl">DIFFICULTY</span><div class="seg" id="pause-seg"><button type="button" data-d="0">EASY</button><button type="button" data-d="1">MED</button><button type="button" data-d="2">HARD</button><button type="button" data-d="3">LEGEND</button></div></div>
+          <div class="field"><label for="pause-bots">Bots <b id="pause-bots-val"></b></label><input id="pause-bots" type="range" min="0" max="9" step="1"></div>
+          <div class="field"><span class="lbl">Difficulty</span><div class="seg" id="pause-seg"><button type="button" data-d="0">Easy</button><button type="button" data-d="1">Medium</button><button type="button" data-d="2">Hard</button><button type="button" data-d="3">Legend</button></div></div>
         </div>
         <div class="pbox" id="pause-match">
-          <div class="mono lbl">MATCH · MAP, MODE &amp; RULES</div>
-          <div class="field"><div class="seg" id="pause-map-seg"></div></div>
-          <div class="field mode-row"><div class="seg seg6" id="pause-mode-seg"><button type="button" data-m="ffa">FFA</button><button type="button" data-m="tdm">TDM</button><button type="button" data-m="ctf">CTF</button><button type="button" data-m="plant">PLANT</button><button type="button" data-m="gun">GUN</button><button type="button" data-m="infect">INFECT</button></div><button type="button" class="gear" id="pause-rules-btn" title="Match rules" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M10.3 2h3.4l.5 2.6 1.6.7 2.2-1.5 2.4 2.4-1.5 2.2.7 1.6 2.6.5v3.4l-2.6.5-.7 1.6 1.5 2.2-2.4 2.4-2.2-1.5-1.6.7-.5 2.6h-3.4l-.5-2.6-1.6-.7-2.2 1.5-2.4-2.4 1.5-2.2-.7-1.6L2 13.7v-3.4l2.6-.5.7-1.6-1.5-2.2 2.4-2.4 2.2 1.5 1.6-.7zM12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8z"/></svg></button></div>
-          <p class="mono hint" id="pause-rules-sum"></p>
-          <div class="gpop" id="pause-rules-pop" hidden><div class="pop-head"><span class="mono lbl">MATCH RULES</span><button type="button" class="pop-x" data-close="pause-rules-pop" aria-label="Close">✕</button></div><div class="rules" id="pause-rules"></div><button type="button" class="btn sm" data-close="pause-rules-pop">DONE</button></div>
-          <button id="apply-match" class="btn">APPLY &amp; RESTART</button>
+          <span class="lbl">Change match</span>
+          <div class="seg wrap" id="pause-map-seg"></div>
+          <div class="seg wrap" id="pause-mode-seg"></div>
+          <div class="brief-rules"><span id="pause-rules-sum"></span><button type="button" class="btn sm" id="pause-rules-btn" aria-haspopup="true" aria-expanded="false">Edit rules</button>
+            <div class="gpop" id="pause-rules-pop" hidden><div class="pop-head"><b>Match rules</b><button type="button" class="pop-x" data-close="pause-rules-pop" aria-label="Close">✕</button></div><div class="rules" id="pause-rules"></div></div></div>
+          <button type="button" id="apply-match" class="btn wide accent">Apply and restart</button>
         </div>
       </div>
     </div>
     <div id="pause-sub" hidden>
-      <div class="sub-head"><button type="button" class="btn ghost sm" id="pause-back">← BACK</button><span class="mono hint">Changes save automatically and apply right away</span></div>
+      <div class="sub-head"><button type="button" class="btn sm" id="pause-back">Back</button><span class="hint">Changes save and apply right away</span></div>
       <div id="pause-settings-slot"></div>
     </div>
   </div>
 </div>
-
-<div id="screen" class="screen" hidden></div>
 
 <noscript>Hoptown needs JavaScript and WebGL.</noscript>
 <script type="module" src="dist/game.js"></script>

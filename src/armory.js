@@ -26,6 +26,8 @@ export const GUN_DESC = {
   mpistol: 'Full-auto sidearm with a stick mag. Panic button.',
 };
 const CLASS_ORDER = ['RIFLE', 'SMG', 'LMG', 'SHOTGUN', 'SNIPER', 'MARKSMAN', 'PISTOL', 'MACHINE PISTOL'];
+const CLASS_NAME = { RIFLE: 'Rifles', SMG: 'Submachine guns', LMG: 'Machine guns', SHOTGUN: 'Shotguns', SNIPER: 'Sniper rifles', MARKSMAN: 'Marksman rifles', PISTOL: 'Pistols', 'MACHINE PISTOL': 'Machine pistols' };
+const CLASS_ONE = { RIFLE: 'Rifle', SMG: 'Submachine gun', LMG: 'Machine gun', SHOTGUN: 'Shotgun', SNIPER: 'Sniper rifle', MARKSMAN: 'Marksman rifle', PISTOL: 'Pistol', 'MACHINE PISTOL': 'Machine pistol' };
 
 // 0..1 stat bars derived from the real numbers
 export function gunStats(W) {
@@ -58,14 +60,14 @@ export function renderArmory(ctx) {
   const row = (w) => {
     const W = WEAPONS[w], ok = profile.gunUnlocked(w), on = lo[slotOf(w)] === w, ms = gunMastery(w, profile.gunKills(w));
     return `<button type="button" class="ar-row${w === sel ? ' sel' : ''}${ok ? '' : ' locked'}" data-arm-sel="${w}">${ICONS[w] || ''}<b>${esc(W.name)}</b>
-      ${!ok ? `<span class="lockline">🔒 LV ${GUN_UNLOCKS[w]}</span>` : on ? `<span class="eqtag">${slotOf(w) === 'primary' ? 'PRIMARY' : 'SIDEARM'}</span>` : `<span class="ms" title="Attachments unlocked">◆ ${ms.got}/${ms.total}</span>`}
-      ${GUN_UNLOCKS[w] && ok && profile.isNew('gun:' + w) ? '<span class="newtag">NEW</span>' : ''}</button>`;
+      ${!ok ? `<span class="lockline">${ICONS.lock}Lv ${GUN_UNLOCKS[w]}</span>` : on ? '<span class="eqtag">Equipped</span>' : `<span class="ms" title="Attachments unlocked">${ms.got}/${ms.total}</span>`}
+      ${GUN_UNLOCKS[w] && ok && profile.isNew('gun:' + w) ? '<span class="newtag">New</span>' : ''}</button>`;
   };
-  const list = (guns) => CLASS_ORDER.map(c => { const g = guns.filter(w => GUN_CLASS[w] === c); return g.length ? `<div class="ar-cls">${c}</div>${g.map(row).join('')}` : ''; }).join('');
+  const list = (guns) => CLASS_ORDER.map(c => { const g = guns.filter(w => GUN_CLASS[w] === c); return g.length ? `<div class="ar-cls">${CLASS_NAME[c]}</div>${g.map(row).join('')}` : ''; }).join('');
   return `<div class="ar-wrap2">
-    <div class="ar-list"><h3>PRIMARY</h3>${list(PRIMARIES)}<h3>SIDEARM</h3>${list(SECONDARIES)}</div>
+    <div class="ar-list"><h3>Primary</h3>${list(PRIMARIES)}<h3>Sidearm</h3>${list(SECONDARIES)}</div>
     <div class="ar-detail">${detailHtml(sel, lo)}</div></div>
-    <p class="mono hint ar-hint">Your loadout is used in Free for All, Team Deathmatch, CTF and Infection. In game press <kbd>B</kbd> to swap. Plant &amp; Defuse uses the buy menu; Gun Game hands out the guns. Attachments apply everywhere.</p>`;
+    <p class="hint ar-hint">You can also swap guns in a match with the loadout key. Plant &amp; Defuse uses its buy menu and Gun Game hands out the guns, but attachments work in every mode.</p>`;
 }
 
 function detailHtml(w, lo) {
@@ -79,25 +81,25 @@ function detailHtml(w, lo) {
   };
   const rpm = Math.round(W.burst ? 60 / W.interval : 60 / W.interval);
   const t = ttk(W);
-  const nums = [['DAMAGE', W.pellets ? `${W.damage}×${W.pellets}` : W.damage], ['HEAD', `×${W.headMul}`], [W.burst ? 'BURST' : 'RPM', W.burst ? `${W.burst}-RND` : rpm], ['MAG', W.mag], ['RELOAD', W.reload ? `${(W.shells ? W.reload * W.mag : W.reload).toFixed(1)}s` : '—'], ['TTK', t !== null ? `${Math.round(t * 1000)}ms` : '—']];
+  const nums = [['Damage', W.pellets ? `${W.damage}×${W.pellets}` : W.damage], ['Headshot', `×${W.headMul}`], [W.burst ? 'Burst' : 'Rounds/min', W.burst ? `${W.burst} shots` : rpm], ['Magazine', W.mag], ['Reload', W.reload ? `${(W.shells ? W.reload * W.mag : W.reload).toFixed(1)}s` : '—'], ['Time to kill', t !== null ? `${Math.round(t * 1000)}ms` : '—']];
   const slots = SLOTS.map(S => {
     const opts = attachmentsFor(w).filter(a => a.slot === S.id);
     if (!opts.length) return '';
     const chip = (a) => {
       const got = kills >= a.kills, on = att[S.id] === a.id;
       return `<button type="button" class="att${on ? ' on' : ''}${got ? '' : ' locked'}" ${got && ok ? `data-att="${a.id}" data-gun="${w}" data-slot="${S.id}"` : 'disabled'} title="${esc([...a.pros.map(x => '+ ' + x), ...a.cons.map(x => '− ' + x)].join('\n'))}">
-        <b>${esc(a.name)}</b><span class="pro">${esc(a.pros.join(' · '))}</span><span class="con">${esc(a.cons.join(' · '))}</span>${got ? '' : `<span class="lockline">🔒 ${Math.min(kills, a.kills)}/${a.kills} KILLS</span>`}</button>`;
+        <b>${esc(a.name)}</b><span class="pro">${esc(a.pros.join(' · '))}</span><span class="con">${esc(a.cons.join(' · '))}</span>${got ? '' : `<span class="lockline">${ICONS.lock}${Math.min(kills, a.kills)} / ${a.kills} kills</span>`}</button>`;
     };
-    return `<div class="att-slot"><div class="att-h">${S.name}${att[S.id] ? ` <button type="button" class="att-clear" data-att="" data-gun="${w}" data-slot="${S.id}">REMOVE</button>` : ''}</div><div class="att-row">${opts.map(chip).join('')}</div></div>`;
+    return `<div class="att-slot"><div class="att-h">${S.name}${att[S.id] ? ` <button type="button" class="att-clear" data-att="" data-gun="${w}" data-slot="${S.id}">Remove</button>` : ''}</div><div class="att-row">${opts.map(chip).join('')}</div></div>`;
   }).join('');
   const equipped = lo[slot] === w;
-  return `<div class="ad-top"><div><small class="mono">${esc(GUN_CLASS[w])} · ${slot === 'primary' ? 'PRIMARY' : 'SIDEARM'}</small><h2>${esc(B.name)}</h2><p>${esc(GUN_DESC[w] || '')}</p></div>
-      <div class="ad-eq">${!ok ? `<span class="lockline big">🔒 UNLOCKS AT LEVEL ${GUN_UNLOCKS[w]}</span>` : equipped ? '<span class="eqtag big">EQUIPPED</span>' : `<button type="button" class="btn sm go" data-arm-equip="${w}" data-slot="${slot}">EQUIP AS ${slot === 'primary' ? 'PRIMARY' : 'SIDEARM'}</button>`}</div></div>
-    <div class="ad-mid"><div class="ad-prev" id="ar-prev-slot"><span class="mono ad-drag">DRAG TO TURN</span></div>
-      <div class="ad-stats"><div class="ar-stats">${bar('DAMAGE', 'damage')}${bar('FIRE RATE', 'rate')}${bar('RANGE', 'range')}${bar('CONTROL', 'control')}${bar('MOBILITY', 'mobility')}</div>
+  return `<div class="ad-top"><div><small>${CLASS_ONE[GUN_CLASS[w]]}</small><h2>${esc(B.name)}</h2><p>${esc(GUN_DESC[w] || '')}</p></div>
+      <div class="ad-eq">${!ok ? `<span class="lockline big">${ICONS.lock}Unlocks at level ${GUN_UNLOCKS[w]}</span>` : equipped ? '<span class="eqtag big">Equipped</span>' : `<button type="button" class="btn go" data-arm-equip="${w}" data-slot="${slot}">Equip as ${slot === 'primary' ? 'primary' : 'sidearm'}</button>`}</div></div>
+    <div class="ad-mid"><div class="ad-prev" id="ar-prev-slot"><span class="ad-drag">Drag to turn</span></div>
+      <div class="ad-stats"><div class="ar-stats">${bar('Damage', 'damage')}${bar('Fire rate', 'rate')}${bar('Range', 'range')}${bar('Control', 'control')}${bar('Mobility', 'mobility')}</div>
         <div class="ad-nums">${nums.map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('')}</div>
-        <div class="ad-mast"><small class="mono">MASTERY · ${kills} KILLS</small><span class="ms">${'◆'.repeat(ms.got)}${'◇'.repeat(ms.total - ms.got)}</span>${ms.next ? `<i class="pc-bar"><i style="width:${Math.round(kills / ms.next.kills * 100)}%"></i></i><small class="mono">NEXT: ${esc(ms.next.name.toUpperCase())} AT ${ms.next.kills}</small>` : '<small class="mono">ALL ATTACHMENTS UNLOCKED</small>'}</div></div></div>
-    <h3>ATTACHMENTS <small>get kills with this gun to unlock · one per slot</small></h3><div class="att-grid">${slots}</div>`;
+        <div class="ad-mast"><small>Mastery: ${kills} kill${kills === 1 ? '' : 's'}</small><span class="ms-pips">${Array.from({ length: ms.total }, (_, i) => `<i class="${i < ms.got ? 'on' : ''}"></i>`).join('')}</span>${ms.next ? `<i class="pc-bar"><i style="width:${Math.round(kills / ms.next.kills * 100)}%"></i></i><small>Next: ${esc(ms.next.name)} at ${ms.next.kills} kills</small>` : '<small>All attachments unlocked</small>'}</div></div></div>
+    <h3>Attachments <small>Get kills with this gun to unlock them. One per slot.</small></h3><div class="att-grid">${slots}</div>`;
 }
 
 // mount the 3D preview into the freshly rendered page

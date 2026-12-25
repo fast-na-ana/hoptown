@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { Game } from './game.js';
-import { initAudio, setVolume } from './audio.js';
+import { initAudio, setVolume, setUiVolume, uiSound } from './audio.js';
 import { LocalNet, RtcNet } from './net.js';
 import { COLORS, WEAPONS, PRIMARIES, SECONDARIES, DEFAULT_LOADOUT } from './config.js';
-import { ICONS } from './hud.js';
+import { ICONS, niceName } from './hud.js';
 import { ACTIONS, RISKY, loadBinds, buildMap, keyName } from './keybinds.js';
 import { setPanelKey } from './panels.js';
 import { DIFFICULTIES } from './bots.js';
@@ -13,7 +13,7 @@ import { MODES, RULE_OPTIONS, defaultRules, resolveRules, fmtTime, fmtLimit, tim
 import { stepMovement, makeMoveState, emptyInput } from './movement.js';
 import { profile } from './profile.js';
 import { gfxProfile, pixelRatio, gpuInfo, EXPOSURE } from './gfx.js';
-import { initScreens, paintChip } from './screens.js';
+import { initScreens, paintChip, close as closeScreen, open as openScreen } from './screens.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -24,7 +24,7 @@ const store = {
 const params = new URLSearchParams(location.search);
 const settings = {
   sens: store.get('sens', 1), fov: store.get('fov', 80), volume: store.get('volume', 0.6),
-  quality: store.get('quality', 'medium'), invert: store.get('invert', false), showFps: store.get('showFps', false), killcam: store.get('killcam', true),
+  quality: store.get('quality', 'medium'), invert: store.get('invert', false), showFps: store.get('showFps', false), killcam: store.get('killcam', true), dmgNums: store.get('dmgNums', true),
   resScale: store.get('resScale', 1), shadows: store.get('shadows', 'auto'), aa: store.get('aa', null), dynRes: store.get('dynRes', true), _dyn: 1,
 };
 
@@ -83,19 +83,47 @@ document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () =>
 // the pause menu borrows the home page's settings & controls panel (same inputs, same handlers)
 function openPauseSettings() {
   $('pause-settings-slot').appendChild($('settings-wrap'));
-  showTab('settings'); $('pause-settings-slot').scrollTop = 0;
+  showTab('settings'); $('pause-settings-slot').scrollTop = 0; $('pause-title').textContent = 'Settings';
   document.querySelector('.pause-card .pause-cols').hidden = true; $('pause-sub').hidden = false;
   document.querySelector('.pause-card').classList.add('sub');
 }
 function closePauseSettings() {
   if ($('settings-wrap').parentElement !== $('settings-home')) $('settings-home').appendChild($('settings-wrap'));
-  rebinding = null; paintBinds();
+  rebinding = null; paintBinds(); $('pause-title').textContent = 'Paused';
   document.querySelector('.pause-card .pause-cols').hidden = false; $('pause-sub').hidden = true;
   document.querySelector('.pause-card').classList.remove('sub');
 }
 $('pause-settings').onclick = openPauseSettings;
 $('pause-back').onclick = closePauseSettings;
 document.addEventListener('keydown', (e) => { if (e.code === 'Escape' && !e.defaultPrevented && !rebinding && !$('pause-sub').hidden && $('pause').style.display === 'flex') { e.preventDefault(); closePauseSettings(); } });
+// ---- navigation: PLAY / SETTINGS pages; armory, locker and profile open on top (screens.js)
+const MODE_UI = {
+  ffa: ['<path d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r="5"/>', 'Every player for themselves'],
+  tdm: ['<circle cx="8" cy="8" r="3"/><path d="M2.5 20c0-3.6 2.4-6 5.5-6s5.5 2.4 5.5 6"/><circle cx="17" cy="9" r="2.4"/><path d="M15.5 14.2c3.3-.6 6 1.6 6 5.3"/>', 'Two teams, most kills wins'],
+  ctf: ['<path d="M5 22V3M5 4h12l-3 4 3 4H5"/>', 'Steal their flag, bring it home'],
+  plant: ['<circle cx="11" cy="14" r="7"/><path d="M15.5 9l3-3M18 3.5l.8 1.6 1.7.4-1.4 1.1.3 1.7"/>', 'Plant the charge or stop it'],
+  gun: ['<path d="M3 9h16v4h-7l-1 3H8l1-3H6l-1 5H3z"/><path d="M15 9V7M19 17v4M17 19h4"/>', 'Every kill gives a new gun'],
+  infect: ['<circle cx="12" cy="13" r="2.2"/><path d="M12 10.8c-2.8-1.4-3.6-5 0-8 3.6 3 2.8 6.6 0 8zM10.1 14.1c.2 3.1-2.6 5.5-7 3.8.8-4.6 4-5.9 7-3.8zM13.9 14.1c-.2 3.1 2.6 5.5 7 3.8-.8-4.6-4-5.9-7-3.8z"/>', 'Survive the horde, 5 rounds'],
+};
+const modeIcon = (m) => `<svg viewBox="0 0 24 24" aria-hidden="true">${MODE_UI[m][0]}</svg>`;
+let page = 'play', preview = null;
+function setNav(name) {
+  $('menu').classList.toggle('in-screen', name !== page);
+  if (preview) preview.paused = name !== page;                 // the map behind the armory, locker and profile stands still
+  document.querySelectorAll('#mainnav .navb').forEach(b => b.classList.toggle('on', (b.dataset.page || b.dataset.screen) === name));
+}
+function showPage(name) {
+  page = name; closeScreen();
+  $('page-play').hidden = name !== 'play'; $('page-settings').hidden = name !== 'settings';
+  if (name === 'settings') showTab('settings');
+  setNav(name);
+}
+document.querySelectorAll('[data-page]').forEach(b => b.addEventListener('click', () => showPage(b.dataset.page)));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !game && !e.defaultPrevented && !rebinding && page === 'settings' && $('screen').hidden) showPage('play'); });
+// menu sounds
+document.addEventListener('pointerover', (e) => { const b = e.target.closest && e.target.closest('button:not([disabled]), .navb'); if (b && b !== document._hov) uiSound('hover'); document._hov = b; });
+document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('button'); if (b) uiSound(b.classList.contains('cta') ? 'confirm' : 'click'); }, true);
+
 // ---- map + mode selection
 let selMap = store.get('map', 'maple'); if (!MAP_LIST.find(m => m.id === selMap)) selMap = 'maple';
 let selMode = store.get('mode', 'ffa'); if (!MODES[selMode]) selMode = 'ffa';
@@ -104,9 +132,10 @@ const mapOk = (map, mode) => mapAllowed(map, mode);
 const modeForMap = (map) => (MAPS[map].info.modes || ['ffa'])[0];
 const naReason = (map, mode) => MAPS[map].info.modes ? `${MAPS[map].info.name} is built for ${MAPS[map].info.modes.map(m => MODES[m].name).join(' / ')}` : mode === 'infect' ? 'Infection plays on Hollow Pines' : 'Plant & defuse runs on Saltworks and Sunstone';
 if (!mapOk(selMap, selMode)) selMap = defaultMapFor(selMode, selMap);
-$('map-sel').innerHTML = MAP_LIST.map((m, i) => `<button type="button" class="mapbtn" data-map="${m.id}"><small>MAP 0${i + 1} · ${m.size}</small><b>${m.name}</b></button>`).join('');
-$('pause-map-seg').classList.add('seg2');
-$('pause-map-seg').innerHTML = MAP_LIST.map(m => `<button type="button" data-map="${m.id}">${m.name}</button>`).join('');
+$('map-sel').innerHTML = MAP_LIST.map((m) => `<button type="button" class="mapbtn" data-map="${m.id}"><span class="thumb" style="background-image:url(assets/maps/${m.id}.webp)"></span><b>${niceName(m.name)}</b><small>${m.size.toLowerCase()}</small></button>`).join('');
+$('mode-seg').innerHTML = Object.keys(MODE_UI).map(m => `<button type="button" class="modebtn" data-m="${m}">${modeIcon(m)}<b>${niceName(MODES[m].name)}</b><small>${MODE_UI[m][1]}</small></button>`).join('');
+$('pause-mode-seg').innerHTML = Object.keys(MODE_UI).map(m => `<button type="button" data-m="${m}">${niceName(MODES[m].name)}</button>`).join('');
+$('pause-map-seg').innerHTML = MAP_LIST.map(m => `<button type="button" data-map="${m.id}">${niceName(m.name)}</button>`).join('');
 let pMap = selMap, pMode = selMode;
 // ---- match rules (time / score / respawn), remembered per mode
 const savedRules = store.get('rules', {});
@@ -119,8 +148,7 @@ const RULE_ROWS = [
 ];
 function paintRules(el, mode, rules) {
   const def = defaultRules(mode);
-  if (mode === 'infect') { el.style.gridTemplateColumns = ''; el.innerHTML = '<p class="mono hint" style="margin:0">Infection runs a fixed 5-round match: 2 survival rounds, 2 generator rounds, then the helicopter extraction. 30% of the lobby starts each round infected.</p>'; return; }
-  el.style.gridTemplateColumns = mode === 'plant' ? 'repeat(2, 1fr)' : '';
+  if (mode === 'infect') { el.innerHTML = '<p class="hint">Infection always runs 5 rounds: two survival rounds, two generator rounds, then the helicopter. 30% of the lobby starts each round infected.</p>'; return; }
   el.innerHTML = RULE_ROWS.filter(r => !(r.skip && r.skip(mode))).map(r => {
     const list = r.list(mode), i = list.indexOf(rules[r.k]);
     return `<div class="step${rules[r.k] !== def[r.k] ? ' custom' : ''}"><small>${r.label(mode)}</small><button type="button" data-k="${r.k}" data-d="-1"${i <= 0 ? ' disabled' : ''}>−</button><b>${r.fmt(rules[r.k], mode)}</b><button type="button" data-k="${r.k}" data-d="1"${i >= list.length - 1 ? ' disabled' : ''}>+</button></div>`;
@@ -145,8 +173,9 @@ function paintSel() {
   document.querySelectorAll('#pause-map-seg button').forEach(b => { b.classList.toggle('na', !mapOk(b.dataset.map, pMode)); });
   document.querySelectorAll('#mode-seg button').forEach(b => b.classList.toggle('on', b.dataset.m === selMode));
   const mi = MAP_LIST.findIndex(m => m.id === selMap);
-  $('win-title').textContent = `MAP_0${mi + 1} / ${MAP_LIST[mi].name}`;
-  $('mode-blurb').textContent = `${MODES[selMode].name}: ${MODES[selMode].blurb} ${MAP_LIST[mi].blurb} Rules: ${rulesSummary(selMode, rulesFor(selMode))}.`;
+  $('win-title').textContent = niceName(MAP_LIST[mi].name);
+  $('mode-blurb').innerHTML = `<b>${escHtml(niceName(MODES[selMode].name))}.</b> ${escHtml(MODES[selMode].blurb)}<br><b>${escHtml(niceName(MAP_LIST[mi].name))}.</b> ${escHtml(MAP_LIST[mi].blurb)}`;
+  $('rules-sum').textContent = rulesSummary(selMode, rulesFor(selMode));
   document.querySelectorAll('#pause-map-seg button').forEach(b => b.classList.toggle('on', b.dataset.map === pMap));
   document.querySelectorAll('#pause-mode-seg button').forEach(b => b.classList.toggle('on', b.dataset.m === pMode));
   paintRules($('rules'), selMode, rulesFor(selMode));
@@ -154,10 +183,11 @@ function paintSel() {
   $('pause-rules-sum').textContent = rulesSummary(pMode, pRules);
 }
 function rulesSummary(mode, r) {
+  const nice = (t) => String(t).toLowerCase().replace(/^\w/, c => c.toUpperCase());
   return mode === 'plant'
-    ? `FIRST TO ${r.limit} ROUNDS · ${fmtTime(r.time)} A ROUND`
-    : mode === 'infect' ? '5 ROUNDS · SURVIVAL, GENERATOR, EXTRACTION · 30% START INFECTED'
-    : `${fmtTime(r.time)} · ${fmtLimit(mode, r.limit)} · RESPAWN ${r.respawn}s`;
+    ? `First to ${r.limit} rounds, ${nice(fmtTime(r.time))} each`
+    : mode === 'infect' ? '5 rounds: survival, generator, extraction. 30% start infected'
+    : `${nice(fmtTime(r.time))}, ${nice(fmtLimit(mode, r.limit))}, ${r.respawn}s respawn`;
 }
 // small gear buttons open the rules popovers
 function wirePop(btnId, popId) {
@@ -182,23 +212,52 @@ $('apply-match').onclick = () => {
   $('pause').style.display = 'none'; lock();
 };
 
-const preview = new MenuPreview($('preview'));
+preview = new MenuPreview($('preview'));
 preview.mapId = selMap;
 paintSel();
 if (!params.has('nopreview')) preview.start();
+// ---- vs bots / online
+let startTab = params.get('room') ? 'online' : store.get('startTab', 'solo');
+function paintStart() {
+  document.querySelectorAll('#start-seg button').forEach(b => b.classList.toggle('on', b.dataset.s === startTab));
+  document.querySelectorAll('.start-body').forEach(b => { b.hidden = b.dataset.s !== startTab; });
+  $('online-label').textContent = $('room').value ? 'Join room' : 'Create room';
+}
+$('start-seg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; startTab = b.dataset.s; store.set('startTab', startTab); paintStart(); });
 // room codes are case-insensitive: everything is upper-cased and stripped to A–Z / 0–9
 const normRoom = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
 $('room').value = normRoom(params.get('room'));
+$('room').addEventListener('input', () => paintStart());
+paintStart();
 $('room').addEventListener('input', () => { const el = $('room'), at = el.selectionStart, v = normRoom(el.value); if (v !== el.value) { el.value = v; try { el.setSelectionRange(at, at); } catch { } } });
 
+// the filled part of a slider follows its value
+function fillRange(el) { el.style.setProperty('--v', ((el.value - el.min) / (el.max - el.min) * 100).toFixed(1) + '%'); }
+document.addEventListener('input', (e) => { if (e.target.type === 'range') fillRange(e.target); });
+for (const id of ['bots', 'pause-bots']) fillRange($(id));
 function bindRange(id, key, fmt = (v) => v) {
   const el = $(id), out = $(id + '-val');
-  el.value = settings[key]; out.textContent = fmt(settings[key]);
+  el.value = settings[key]; out.textContent = fmt(settings[key]); fillRange(el);
   el.oninput = () => { settings[key] = parseFloat(el.value); out.textContent = fmt(settings[key]); store.set(key, settings[key]); if (key === 'volume') setVolume(settings.volume); };
 }
 bindRange('sens', 'sens', v => (+v).toFixed(2));
 bindRange('fov', 'fov', v => Math.round(v));
 bindRange('volume', 'volume', v => Math.round(v * 100) + '%');
+settings.uiVol = store.get('uiVol', 0.6);
+bindRange('uiVol', 'uiVol', v => v > 0 ? Math.round(v * 100) + '%' : 'Off');
+$('uiVol').addEventListener('change', () => { setUiVolume(settings.uiVol); uiSound('click'); });
+setUiVolume(settings.uiVol);
+bindRange('resScale', 'resScale', v => Math.round(v * 100) + '%');
+$('resScale').addEventListener('change', () => { settings._dyn = 1; applyQuality(); });
+const shSeg = $('shadow-seg'), paintSh = () => shSeg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === (settings.shadows || 'auto')));
+shSeg.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; settings.shadows = b.dataset.v; store.set('shadows', settings.shadows); paintSh(); applyQuality(); });
+paintSh();
+$('dynRes').checked = settings.dynRes; $('dynRes').onchange = () => { settings.dynRes = $('dynRes').checked; store.set('dynRes', settings.dynRes); if (!settings.dynRes) setDyn(1); };
+$('aa').checked = gfxProfile(settings).aa;
+$('aa').onchange = () => { settings.aa = $('aa').checked; store.set('aa', settings.aa); $('aa-note').innerHTML = 'Reload the page to apply. <button type="button" class="btn sm" onclick="location.reload()">Reload now</button>'; };
+// which GPU is Chrome really using? On two-GPU laptops it is often the slow one
+$('gpu-row').innerHTML = `<b>Graphics card in use</b><span>${escHtml(GPU.name)}</span>${GPU.integrated ? '<small>This looks like the integrated GPU. If your laptop also has an NVIDIA or AMD card, Windows is running Chrome on the slower one. Fix: Windows Settings → System → Display → Graphics → add or pick Chrome → Options → High performance → restart Chrome.</small>' : GPU.software ? '<small>Hardware acceleration is off, so the game runs on the CPU. Turn on "Use graphics acceleration when available" in Chrome settings → System.</small>' : ''}`;
+$('gpu-row').classList.toggle('warn', GPU.integrated || GPU.software);
 const qSeg = $('quality-seg');
 const paintQ = () => qSeg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.q === settings.quality));
 qSeg.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; settings.quality = b.dataset.q; store.set('quality', settings.quality); paintQ(); applyQuality(); });
@@ -220,6 +279,7 @@ async function enterLockedFullscreen() {
 $('showfps').checked = settings.showFps; $('showfps').onchange = () => { settings.showFps = $('showfps').checked; store.set('showFps', settings.showFps); $('fps').style.display = settings.showFps ? '' : 'none'; };
 $('fps').style.display = settings.showFps ? '' : 'none';
 $('killcam-on').checked = settings.killcam; $('killcam-on').onchange = () => { settings.killcam = $('killcam-on').checked; store.set('killcam', settings.killcam); };
+$('dmgnums').checked = settings.dmgNums; $('dmgnums').onchange = () => { settings.dmgNums = $('dmgnums').checked; store.set('dmgNums', settings.dmgNums); };
 $('invert').checked = settings.invert; $('invert').onchange = () => { settings.invert = $('invert').checked; store.set('invert', settings.invert); };
 
 // ---- loadout (non-economy modes)
@@ -234,10 +294,10 @@ function validLoadout(lo) {
   return out;
 }
 loadout = validLoadout(loadout);
-function paintLoadout() { $('lo-sum').textContent = `${WEAPONS[loadout.primary].name.toUpperCase()} + ${WEAPONS[loadout.secondary].name.toUpperCase()}`; }
+function paintLoadout() { $('lo-sum').innerHTML = `<span class="lo-gun">${ICONS[loadout.primary]}<b>${escHtml(WEAPONS[loadout.primary].name)}</b></span><span class="lo-gun">${ICONS[loadout.secondary]}<b>${escHtml(WEAPONS[loadout.secondary].name)}</b></span>`; }
 function setMenuLoadout(lo) { loadout = validLoadout({ ...loadout, ...lo }); store.set('loadout', loadout); paintLoadout(); }
 paintLoadout();
-initScreens({ getColor: () => color, getName: () => ($('name').value || 'Player').trim().slice(0, 16) || 'Player', getLoadout: () => loadout, setLoadout: (lo) => setMenuLoadout(lo) });
+initScreens({ onNav: (n) => setNav(n || page), getColor: () => color, getName: () => ($('name').value || 'Player').trim().slice(0, 16) || 'Player', getLoadout: () => loadout, setLoadout: (lo) => setMenuLoadout(lo) });
 $('name').addEventListener('input', () => paintChip());
 profile.onChange(() => { loadout = validLoadout(loadout); paintLoadout(); if (game && game.local) { game.local.att = profile.d.equip.att; game.refreshAttachments(); } });
 
@@ -271,7 +331,7 @@ async function start(mode) {
     $('status').textContent = '';
   }
   if (game) game.dispose();
-  preview.stop();
+  preview.stop(); closeScreen(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   game = new Game(renderer, opts);
   $('menu').style.display = 'none';
   game.hud.show(true);
@@ -296,19 +356,19 @@ function leaveToMenu(msg = '') {
 
 $('play-bots').onclick = () => start('offline');
 $('play-online').onclick = () => start('online');
-$('resume').onclick = () => { closePauseSettings(); $('pause').style.display = 'none'; lock(); };
+$('resume').onclick = () => { closePauseSettings(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); $('pause').style.display = 'none'; lock(); };
 $('copy-code').onclick = async () => {
   const code = game && game.roomCode; if (!code) return;
-  const b = $('copy-code'); try { await navigator.clipboard.writeText(code); b.innerHTML = 'COPIED ✓'; } catch { b.innerHTML = `ROOM CODE · <b>${code}</b>`; }
-  setTimeout(() => { b.innerHTML = `COPY ROOM CODE · <b id="code-val">${code}</b>`; }, 1500);
+  const b = $('copy-code'); try { await navigator.clipboard.writeText(code); b.innerHTML = 'Copied'; } catch { b.innerHTML = `Code <b>${code}</b>`; }
+  setTimeout(() => { b.innerHTML = `Copy code <b id="code-val">${code}</b>`; }, 1500);
 };
 $('copy-link').onclick = async () => {
-  try { await navigator.clipboard.writeText(location.href); $('copy-link').textContent = 'COPIED ✓'; } catch { $('copy-link').textContent = location.href; }
-  setTimeout(() => $('copy-link').textContent = 'COPY INVITE LINK', 1500);
+  try { await navigator.clipboard.writeText(location.href); $('copy-link').textContent = 'Copied'; } catch { $('copy-link').textContent = location.href; }
+  setTimeout(() => $('copy-link').textContent = 'Copy invite link', 1500);
 };
 $('quit').onclick = () => leaveToMenu();
-$('pause-bots').oninput = () => { $('pause-bots-val').textContent = $('pause-bots').value; if (game && game.isHost) game.setBotCount(+$('pause-bots').value); store.set('bots', +$('pause-bots').value); $('bots').value = $('pause-bots').value; $('bots-val').textContent = $('bots').value; renderPause(); };
-if (params.get('room')) $('room-hint').textContent = 'You were invited to room ' + normRoom(params.get('room')) + '. Hit JOIN.';
+$('pause-bots').oninput = () => { $('pause-bots-val').textContent = $('pause-bots').value; if (game && game.isHost) game.setBotCount(+$('pause-bots').value); store.set('bots', +$('pause-bots').value); $('bots').value = $('pause-bots').value; $('bots-val').textContent = $('bots').value; fillRange($('bots')); renderPause(); };
+if (params.get('room')) $('room-hint').textContent = 'You were invited to room ' + normRoom(params.get('room')) + '. Press Join room.';
 
 // ---------------------------------------------------------------- input
 const canvas = $('game');
@@ -334,7 +394,7 @@ document.addEventListener('pointerlockchange', () => {
   else if (!game.forceInput && !game.cursorFree) {
     game.input.keys.clear(); game.input.mouseL = false; game.input.mouseR = false;
     $('pause').style.display = 'flex';
-    $('pause-bots').value = game.botCount; $('pause-bots-val').textContent = game.botCount;
+    $('pause-bots').value = game.botCount; $('pause-bots-val').textContent = game.botCount; fillRange($('pause-bots'));
     diffIdx = Math.max(0, DIFFICULTIES.indexOf(game.difficulty)); paintSeg();
     $('pause')._painted = false;
     renderPause();
@@ -345,16 +405,16 @@ document.addEventListener('pointerlockchange', () => {
 
 // ---------------------------------------------------------------- pause menu (mode-aware)
 let pauseTimer = 0;
-const DIFF_NAMES = ['EASY', 'MEDIUM', 'HARD', 'LEGENDARY'];
-const escHtml = (t) => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const DIFF_NAMES = ['easy', 'medium', 'hard', 'legendary'];
+function escHtml(t) { return String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function renderPause() {
   if (!game || $('pause').style.display !== 'flex') return;
   const online = !!game.net, host = game.isHost;
-  $('pause-mode').textContent = online ? `ONLINE ROOM · ${game.roomCode}` : 'OFFLINE';
+  $('pause-mode').textContent = online ? `Online · ${game.roomCode}` : 'Offline';
   $('pause-mode').classList.toggle('on', online);
   $('pause-room').textContent = online
     ? (host ? 'You are the host. You manage bots and players.' : 'The host manages bots and players.')
-    : `Solo ${MODES[game.mode].name.toLowerCase()} on ${game.map.info.name} vs ${game.botCount} bot${game.botCount === 1 ? '' : 's'}. The match keeps running while paused.`;
+    : `The match keeps running while paused.`;
   $('pause-online').style.display = online ? '' : 'none';
   $('pause-bots-row').style.display = host ? '' : 'none';
   $('pause-match').style.display = host ? '' : 'none';
@@ -365,23 +425,23 @@ function renderPause() {
     const ns = game.netStatus();
     const sig = Object.entries(ns.sig || {}).map(([k, v]) => `${k} ${v}`).join(' · ');
     $('net-status').textContent = ns.peers
-      ? `● Connected · ${ns.peers + 1} players · host: ${ns.hostName}${ns.relayed ? ` · ${ns.relayed} via relay (your network blocks direct links)` : ''}`
-      : `● Searching for other players… Friends join with the same code. Networks: ${sig || '…'} · relay ${ns.brokers}${ns.error ? ' · ' + String(ns.error).slice(0, 80) : ''}`;
+      ? `Connected: ${ns.peers + 1} players, host ${ns.hostName}${ns.relayed ? `. ${ns.relayed} via relay (your network blocks direct links)` : ''}`
+      : `Looking for players. Friends join with the same code. Networks: ${sig || '…'}, relay ${ns.brokers}${ns.error ? ', ' + String(ns.error).slice(0, 80) : ''}`;
   }
   if (!$('pause')._painted) { pMap = game.mapId; pMode = game.mode; pRules = { ...game.rules }; paintSel(); $('pause')._painted = true; }
   $('bots-readonly').style.display = host ? 'none' : '';
-  $('bots-readonly').textContent = host ? '' : `${game.map.info.name} · ${MODES[game.mode].short} · BOTS ${game.botCount} · ${DIFF_NAMES[Math.max(0, DIFFICULTIES.indexOf(game.difficulty))]} · ${fmtTime(game.rules.time)} · ${fmtLimit(game.mode, game.rules.limit)} · RESPAWN ${game.rules.respawn}s (set by host)`;
-  $('quit').textContent = online ? 'LEAVE ROOM' : 'QUIT TO MENU';
+  $('bots-readonly').textContent = host ? '' : `${niceName(MODES[game.mode].name)} on ${niceName(game.map.info.name)}, set by the host. ${rulesSummary(game.mode, game.rules)}. ${game.botCount} ${DIFF_NAMES[Math.max(0, DIFFICULTIES.indexOf(game.difficulty))]} bot${game.botCount === 1 ? '' : 's'}.`;
+  $('quit').textContent = online ? 'Leave room' : 'Leave match';
   if (online) {
     const rows = game.playerList();
     $('plist').innerHTML = rows.map(r => `<div class="prow">
       <span class="dot" style="background:${r.color}"></span><b>${escHtml(r.name)}</b>
-      ${r.me ? '<i class="tag">YOU</i>' : ''}${r.host ? '<i class="tag host">HOST</i>' : ''}${r.afk ? '<i class="tag afk">AFK</i>' : ''}
+      ${r.me ? '<i class="tag">You</i>' : ''}${r.host ? '<i class="tag host">Host</i>' : ''}${r.afk ? '<i class="tag afk">AFK</i>' : ''}
       <span class="ping">${r.me ? '' : (r.ping ? r.ping + 'ms' : '…')}${r.relay ? ' · relay' : ''}</span>
-      ${host && !r.me ? `<button class="mini" data-act="${r.afk ? 'return' : 'afk'}" data-id="${r.id}">${r.afk ? 'RETURN' : 'AFK BOX'}</button><button class="mini red" data-act="kick" data-id="${r.id}">KICK</button>` : ''}
+      ${host && !r.me ? `<button class="mini" data-act="${r.afk ? 'return' : 'afk'}" data-id="${r.id}">${r.afk ? 'Return' : 'AFK box'}</button><button class="mini red" data-act="kick" data-id="${r.id}">Kick</button>` : ''}
     </div>`).join('');
     $('plist-hint').textContent = host
-      ? 'AFK BOX moves a player to a sealed glass room above the map. They can press ENTER to come back.'
+      ? 'The AFK box is a sealed glass room above the map. Players press Enter to come back.'
       : (rows.length < 2 ? 'Nobody else here yet. Copy the invite link above.' : '');
   }
 }
@@ -420,10 +480,10 @@ const DIGITS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Dig
 function paintBinds() {
   $('binds').innerHTML = ACTIONS.map(a => `<div class="bind"><span>${a.label}</span>${[0, 1].map(i => {
     const c = binds[a.id][i], wait = rebinding && rebinding.id === a.id && rebinding.slot === i;
-    return `<button type="button" class="kb${wait ? ' wait' : ''}${c && RISKY.has(c) ? ' risky' : ''}${c ? '' : ' empty'}" data-id="${a.id}" data-slot="${i}">${wait ? 'PRESS KEY' : c ? keyName(c) : '+'}</button>`;
-  }).join('')}</div>`).join('') + '<div class="bind fixed"><span>Fire · aim / scope</span><button type="button" class="kb" disabled>LMB</button><button type="button" class="kb" disabled>RMB</button></div>';
+    return `<button type="button" class="kb${wait ? ' wait' : ''}${c && RISKY.has(c) ? ' risky' : ''}${c ? '' : ' empty'}" data-id="${a.id}" data-slot="${i}">${wait ? 'Press a key' : c ? keyName(c) : '+'}</button>`;
+  }).join('')}</div>`).join('') + '<div class="bind fixed"><span>Fire / aim</span><button type="button" class="kb" disabled>LMB</button><button type="button" class="kb" disabled>RMB</button></div>';
   const risky = ACTIONS.some(a => binds[a.id].some(c => RISKY.has(c)));
-  $('binds-warn').textContent = risky ? 'Ctrl / Alt / Meta keys clash with browser shortcuts (Ctrl+W closes the tab). Turn on FULLSCREEN · LOCK BROWSER SHORTCUTS in Settings to use them safely.' : '';
+  $('binds-warn').textContent = risky ? 'Ctrl, Alt and Meta clash with browser shortcuts (Ctrl+W closes the tab). Turn on fullscreen shortcut lock under General to use them safely.' : '';
 }
 function setBind(id, slot, code) {
   if (code) for (const a of ACTIONS) binds[a.id] = binds[a.id].map(c => (c === code ? null : c));   // a key does one thing
@@ -443,11 +503,13 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'Backspace' || e.code === 'Delete') { const r = rebinding; rebinding = null; setBind(r.id, r.slot, null); return; }
   const r = rebinding; rebinding = null; setBind(r.id, r.slot, e.code);
 }, true);
-paintBinds();
+paintBinds(); applyKeyLabels();
 function applyKeyLabels() {
   const labels = {};
   for (const a of ACTIONS) labels[a.id] = binds[a.id] && binds[a.id][0] ? keyName(binds[a.id][0]) : '—';
   setPanelKey(labels.buy);
+  const kb = (...ids) => ids.map(id => `<kbd>${escHtml(labels[id])}</kbd>`).join('');
+  $('pause-keys').innerHTML = [['Jump, double jump, wall jump', kb('jump')], ['Slide / crouch', kb('crouch')], ['Reload', kb('reload')], ['Frag grenade', kb('grenade')], ['Blink disc, again to warp', kb('blink')], ['Quick knife', kb('quickknife')], ['Loadout / buy menu', kb('buy')], ['Scoreboard, map', kb('scores', 'map')]].map(([t, k]) => `<div><span>${t}</span>${k}</div>`).join('');
   if (game) game.hud.setKeys(labels);
 }
 
@@ -524,5 +586,6 @@ setInterval(() => {
 if (params.has('test')) {
   window.__THREE = THREE;
   window.__start = (mode) => start(mode);
+  window.__preview = preview;
   window.__mods = { stepMovement, makeMoveState, emptyInput };
 }

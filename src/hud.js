@@ -1,4 +1,5 @@
-// DOM heads-up display.
+// DOM heads-up display. Everything here is cached or pooled: elements are only touched when a value
+// changes, and one-shot effects use the Web Animations API so they never force a page layout.
 import { TEAMS } from './modes.js';
 import { SECONDARIES } from './config.js';
 const $ = (id) => document.getElementById(id);
@@ -21,8 +22,28 @@ export const ICONS = {
   grenade: '<svg viewBox="0 0 32 32"><circle cx="15" cy="19" r="10"/><path d="M12 6h8v5h-8zM20 7l6-3 1 2-6 3z"/></svg>',
   blink: '<svg viewBox="0 0 32 32"><ellipse cx="16" cy="16" rx="13" ry="5" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="16" cy="16" r="3.5"/><path d="M16 1l4 6h-8zM16 31l-4-6h8z"/></svg>',
   charge: '<svg viewBox="0 0 32 24"><path d="M3 6h26v14H3zM8 2h6v4H8zM20 9h6v4h-6z"/></svg>',
-  grenadeFeed: '✹', fall: '↓',
+  hs: '<svg class="hs" viewBox="0 0 24 24"><path d="M8 5h8v2h2v7h-2v3H8v-3H6V7h2zM11 0h2v4h-2zM11 19h2v5h-2zM0 10h5v2H0zM19 10h5v2h-5zM9 9v2h2V9zM13 9v2h2V9z" fill-rule="evenodd"/></svg>',
+  lock: '<svg class="ic" viewBox="0 0 16 16"><path d="M4 7V4h1V2h2V1h2v1h2v2h1v3h1v8H3V7zm2 0h4V5H9V3H7v2H6zm1 3v3h2v-3z" fill-rule="evenodd"/></svg>',
+  star: '<svg class="ic" viewBox="0 0 16 16"><path d="M7 1h2v4h6v2h-2v2h-1v2h1v4h-2v-1H9v-1H7v1H5v1H3v-4h1V9H3V7H1V5h6z"/></svg>',
 };
+
+const title = (s) => { s = String(s).toLowerCase(); return s.charAt(0).toUpperCase() + s.slice(1); };
+export const niceName = (s) => String(s).toLowerCase().replace(/(^|[\s&]+)(\w)/g, (m, a, b) => a + b.toUpperCase()).replace(/\b(For|The)\b/g, (m) => m.toLowerCase());
+const ord = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+// restartable one-shot animation (transform / opacity only)
+function play(el, frames, ms, easing = 'ease-out') {
+  if (el._an) el._an.cancel();
+  return (el._an = el.animate(frames, { duration: ms, easing }));
+}
+// chunky pixel artwork for full-screen effects: painted tiny, scaled up without smoothing
+function pixelImage(w, h, fn) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'), id = g.createImageData(w, h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const p = fn(x, y), o = (y * w + x) * 4; id.data[o] = p[0]; id.data[o + 1] = p[1]; id.data[o + 2] = p[2]; id.data[o + 3] = p[3]; }
+  g.putImageData(id, 0, 0);
+  return c.toDataURL();
+}
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
 export class Hud {
   constructor() {
@@ -30,10 +51,9 @@ export class Hud {
     this.feed = $('killfeed');
     this.cross = $('crosshair');
     this.hitm = $('hitmarker');
-    this.hitT = 0; this.noticeT = 0; this.promptText = '';
-    this.vignette = $('vignette');
-    this._cache = {};
-    // build ability tiles + weapon slots once
+    this.promptText = '';
+    this._cache = {}; this._els = {};
+    // ability tiles are built once
     $('abilities').innerHTML = [
       ['nade', 'G', 'grenade', 'FRAG', 'Throw a grenade'],
       ['blink', 'Q', 'blink', 'BLINK', 'Throw, press again to warp'],
@@ -46,54 +66,46 @@ export class Hud {
         <div class="ab-text"><b>${name}</b><span id="ab-${id}-sub">${sub}</span></div>
         <div class="ab-pips" id="ab-${id}-pips"></div>
       </div>`).join('');
-    // blood splatter textures (procedural)
-    const splat = () => {
-      const c = document.createElement('canvas'); c.width = c.height = 256;
-      const g = c.getContext('2d');
-      const red = (a) => `rgba(${95 + Math.random() * 45},${Math.random() * 6},${Math.random() * 8},${a})`;
-      // irregular core made of overlapping lobes
-      for (let i = 0; i < 18; i++) {
-        const a = Math.random() * 6.283, d = Math.random() * 34;
-        g.fillStyle = red(0.55 + Math.random() * 0.3);
-        g.beginPath(); g.ellipse(128 + Math.cos(a) * d, 128 + Math.sin(a) * d, 18 + Math.random() * 26, 12 + Math.random() * 20, Math.random() * 3, 0, 6.283); g.fill();
-      }
-      // spikes flung outward
-      for (let i = 0; i < 16; i++) {
-        const a = Math.random() * 6.283, l = 50 + Math.random() * 70, w = 2 + Math.random() * 5;
-        g.save(); g.translate(128, 128); g.rotate(a); g.fillStyle = red(0.75);
-        g.beginPath(); g.moveTo(20, -w); g.lineTo(l, 0); g.lineTo(20, w); g.fill();
-        g.beginPath(); g.arc(l + 4, 0, w * 0.9, 0, 6.283); g.fill(); g.restore();
-      }
-      // fine mist
-      for (let i = 0; i < 60; i++) { const a = Math.random() * 6.283, d = 40 + Math.random() * 85; g.fillStyle = red(0.6); g.beginPath(); g.arc(128 + Math.cos(a) * d, 128 + Math.sin(a) * d, 0.8 + Math.random() * 2.6, 0, 6.283); g.fill(); }
-      // drips
-      for (let i = 0; i < 4; i++) { const x = 100 + Math.random() * 56; const h = 50 + Math.random() * 80; g.fillStyle = red(0.8); g.fillRect(x, 140, 3 + Math.random() * 4, h); g.beginPath(); g.arc(x + 3, 140 + h, 4.5, 0, 6.283); g.fill(); }
-      return c.toDataURL();
-    };
-    $('lowhp').innerHTML = '<div class="tint"></div>' + ['tl', 'tr', 'bl', 'br', 'l', 'r'].map(pos => `<div class="splat ${pos}" style="background-image:url(${splat()})"></div>`).join('');
+    // red screen edges (hurt + low health): dithered pixels, darkest in the corners
+    const edge = pixelImage(96, 54, (x, y) => {
+      const dx = Math.abs(x + 0.5 - 48) / 48, dy = Math.abs(y + 0.5 - 27) / 27;
+      const k = Math.max(0, Math.pow(Math.max(dx, dy) * 0.55 + Math.hypot(dx, dy) * 0.45, 3.2) - 0.3) * 1.15;
+      const a = Math.floor(Math.min(1, k) * 5 + (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16) / 5;
+      return [214 - 60 * a, 22, 26, Math.round(Math.min(1, a) * 235)];
+    });
+    $('lowhp').innerHTML = `<div class="tint" style="background-image:url(${edge})"></div>`;
+    $('vignette').style.backgroundImage = `url(${edge})`;
+    // damage direction arcs
+    const arc = pixelImage(44, 12, (x, y) => {
+      const dx = x + 0.5 - 22, r = Math.hypot(dx, y + 0.5 - 44), on = r > 34.5 && r < 40.5 && Math.abs(dx) < 19, rim = r > 33.5 && r < 41.5 && Math.abs(dx) < 20;
+      return on ? (r > 38.6 ? [255, 120, 96, 255] : [255, 62, 48, 255]) : rim ? [40, 6, 8, 170] : [0, 0, 0, 0];
+    });
+    this.arcs = Array.from({ length: 6 }, () => { const d = document.createElement('div'); d.className = 'dmg-ind'; d.style.backgroundImage = `url(${arc})`; $('dmg-layer').appendChild(d); return d; });
+    this.arcN = 0;
     this.setSlots(['rifle', 'pistol', 'knife']);
   }
   show(v) { this.el.style.display = v ? 'block' : 'none'; }
   // current key labels per action (from the player's keybinds)
-  key(id) { return (this.keys && this.keys[id]) || ({ use: 'F', buy: 'B', drop: 'X', reload: 'R', blink: 'Q', grenade: 'G', quickknife: 'V', help: 'H', map: 'M', scores: 'TAB', back2: 'ENTER', jump: 'SPACE', crouch: 'SHIFT', left: 'A', right: 'D', primary: '1', sidearm: '2', knife: '3' }[id]); }
+  key(id) { return (this.keys && this.keys[id]) || ({ use: 'F', buy: 'B', drop: 'X', reload: 'R', blink: 'Q', grenade: 'G', quickknife: 'V', help: 'H', map: 'M', scores: 'TAB', back2: 'ENTER', jump: 'SPACE', crouch: 'SHIFT', left: 'A', right: 'D', forward: 'W', primary: '1', sidearm: '2', knife: '3' }[id]); }
   kb(id) { return `<kbd>${esc(this.key(id))}</kbd>`; }
   setKeys(labels) {
     this.keys = labels; this.dropKey = this.key('drop');
     const ab = { nade: 'grenade', blink: 'blink', melee: 'quickknife' };
     for (const [el, act] of Object.entries(ab)) { const k = document.querySelector(`#ab-${el} .ab-key`); if (k) k.textContent = this.key(act); }
+    document.querySelectorAll('.mm-key').forEach(k => { k.textContent = this.key('map'); });
     this._slots = null;
     const kb = (id) => this.kb(id);
-    $('help').innerHTML = `<h4>HOW TO PLAY <span>${esc(this.key('help'))} to hide</span></h4><ul>
-      <li>${kb('jump')} jump · tap again in air = <b>double jump</b> · hold to <b>bunny hop</b></li>
-      <li>${kb('crouch')} while running = <b>slide</b> (speed boost). Jump out of a slide to keep it</li>
-      <li>${kb('left')}/${kb('right')} + mouse turn in the air = <b>air strafe</b> for more speed</li>
-      <li>Jump along a tall wall holding ${kb('forward')} = <b>wall run</b> · ${kb('jump')} to <b>wall jump</b> (refreshes your double jump)</li>
-      <li>${kb('grenade')} <b>Frag grenade</b> · blast knocks you back</li>
-      <li>${kb('blink')} <b>Blink</b> · throw the disc, press ${kb('blink')} again to <b>teleport</b> to it</li>
-      <li>${kb('quickknife')} <b>Quick knife</b> · very close range · one hit = one kill</li>
-      <li>${kb('primary')} primary · ${kb('sidearm')} sidearm · ${kb('knife')} knife · <kbd>RMB</kbd> aim / scope · ${kb('reload')} reload</li>
-      <li>${kb('buy')} loadout / buy menu · ${kb('use')} inspect, plant, defuse · ${kb('drop')} drop the charge</li>
-      <li>${kb('scores')} scores · ${kb('map')} big map · rebind keys in the menu's Controls tab</li>
+    $('help').innerHTML = `<h4>How to play <span>${esc(this.key('help'))} to hide</span></h4><ul>
+      <li>${kb('jump')} jump, again in the air to <b>double jump</b>, hold to <b>bunny hop</b></li>
+      <li>${kb('crouch')} while running to <b>slide</b>. Jump out of a slide to keep the speed</li>
+      <li>${kb('left')}/${kb('right')} and turn the mouse in the air to <b>air strafe</b> faster</li>
+      <li>Jump along a tall wall holding ${kb('forward')} to <b>wall run</b>, then ${kb('jump')} to <b>wall jump</b></li>
+      <li>${kb('grenade')} <b>frag grenade</b>, the blast also knocks you back</li>
+      <li>${kb('blink')} throw the <b>blink</b> disc, ${kb('blink')} again to teleport to it</li>
+      <li>${kb('quickknife')} <b>quick knife</b>, one hit kills at close range</li>
+      <li>${kb('primary')} primary, ${kb('sidearm')} sidearm, ${kb('knife')} knife, <kbd>RMB</kbd> aim, ${kb('reload')} reload</li>
+      <li>${kb('buy')} loadout or buy menu, ${kb('use')} inspect, plant, defuse, ${kb('drop')} drop the charge</li>
+      <li>${kb('scores')} scores, ${kb('map')} big map. Change keys in Settings</li>
     </ul>`;
   }
   // owned weapons in key order (1 primary, 2 sidearm, 3 knife)
@@ -103,85 +115,84 @@ export class Hud {
     this._slots = key; this.slotList = list;
     const slotKey = (w) => w === 'knife' ? 3 : SECONDARIES.includes(w) ? 2 : 1;
     $('slots').innerHTML = list.map((w) => `<div class="slot" id="slot-${w}"><i>${slotKey(w)}</i>${ICONS[w]}</div>`).join('')
-      + (charge ? `<div class="slot charge" title="You carry the charge"><i>${this.dropKey || 'X'} DROP</i>${ICONS.charge}</div>` : '');
+      + (charge ? `<div class="slot charge" title="You carry the charge"><i>${this.dropKey || 'X'} drop</i>${ICONS.charge}</div>` : '');
     for (const k in this._cache) if (k.startsWith('slot-')) delete this._cache[k];
+    for (const k in this._els) if (k.startsWith('slot-')) delete this._els[k];
   }
 
+  _e(id) { return this._els[id] || (this._els[id] = $(id)); }
   _cls(el, cls, on) {
     const key = (el.id || el) + '.' + cls;
     if (this._cache[key] === on) return;
     this._cache[key] = on; el.classList.toggle(cls, on);
   }
-
   _set(id, prop, val) {
     const key = id + prop;
     if (this._cache[key] === val) return false;
     this._cache[key] = val;
-    const el = $(id);
+    const el = this._e(id);
     if (prop === 'html') el.innerHTML = val; else if (prop === 'text') el.textContent = val; else el.style.setProperty(prop, val);
     return true;
   }
+  _show(id, mode) { return this._set(id, 'display', mode); }   // mode: 'none' | 'flex' | 'block' | …
 
-  setVitals(hp, max, speed, armour = null) {
-    const row = $('armour-row');
-    if (armour === null) { if (row.style.display !== 'none') row.style.display = 'none'; }
-    else {
-      if (row.style.display !== 'flex') row.style.display = 'flex';
-      const a = Math.max(0, Math.round(armour));
-      if (this._lastAr !== undefined && a < this._lastAr) { row.classList.remove('hit'); void row.offsetWidth; row.classList.add('hit'); }
+  setVitals(hp, max, armour = null) {
+    this._show('armour-row', armour === null ? 'none' : 'flex');
+    if (armour !== null) {
+      const a = Math.max(0, Math.round(armour)), row = this._e('armour-row');
+      if (this._lastAr !== undefined && a < this._lastAr) play(this._e('ar-bar'), [{ filter: 'brightness(2.4)', transform: 'scaleY(1.7)' }, { filter: 'none', transform: 'none' }], 280);
       this._lastAr = a;
       this._set('ar-num', 'text', String(a));
       this._set('ar-fill', 'width', a + '%');
       this._cls(row, 'empty', a <= 0);
     }
-    const h = Math.max(0, Math.ceil(hp));
+    const h = Math.max(0, Math.ceil(hp)), w = Math.max(0, Math.round(hp / max * 1000) / 10) + '%';
     this._set('hp-num', 'text', String(h));
-    this._set('hp-fill', 'width', Math.max(0, hp / max * 100) + '%');
-    this._set('hp-fill', 'background', hp > 60 ? '#2bd66a' : hp > 30 ? '#ffd60a' : '#ff4a3d');
-    this._set('speed', 'text', (Math.round(speed * 10) / 10).toFixed(1));
+    this._set('hp-fill', 'width', w); this._set('hp-ghost', 'width', w);
+    this._set('hp-fill', 'background', hp > 60 ? '#4ade6b' : hp > 30 ? '#ffd60a' : '#ff4a3d');
   }
+  setSpeed(v) { this._set('speed', 'text', (Math.round(v * 10) / 10).toFixed(1)); }
 
   setWeapon(id, name, mag, magMax, reloading, reloadPct) {
     this._set('wpn-name', 'text', name);
-    if (id === 'knife') this._set('ammo', 'html', '<span class="inf">MELEE</span>');
-    else if (reloading) this._set('ammo', 'html', `<span class="reload">RELOADING<i style="width:${Math.round(reloadPct * 100)}%"></i></span>`);
+    if (id === 'knife') this._set('ammo', 'html', '<span class="inf">Melee</span>');
+    else if (reloading) {
+      if (this._set('ammo', 'html', '<span class="reload">Reloading<i><i></i></i></span>')) { this._rl = this._e('ammo').querySelector('i i'); this._rlP = -1; }
+      const p = Math.round(reloadPct * 200) / 200;
+      if (p !== this._rlP) { this._rlP = p; this._rl.style.transform = `scaleX(${p})`; }
+    }
     else this._set('ammo', 'html', `<b class="${mag <= Math.ceil(magMax * 0.25) ? 'low' : ''}">${mag}</b><span class="max">/ ${magMax}</span>`);
-    for (const w of this.slotList || []) { const el = $('slot-' + w); if (el) this._cls(el, 'on', w === id); }
+    for (const w of this.slotList || []) { const el = this._e('slot-' + w); if (el) this._cls(el, 'on', w === id); }
   }
 
   setAbilities(a) {
     // grenades
-    const n = $('ab-nade');
+    const n = this._e('ab-nade');
     this._cls(n, 'ready', a.nades > 0); this._cls(n, 'empty', a.nades === 0);
     this._set('ab-nade', '--p', (a.nades < a.nadeMax && !a.bought ? Math.round(a.nadePct * 100) : 0) + '%');
-    this._set('ab-nade-pips', 'html', Array.from({ length: a.nadeMax }, (_, i) => `<i class="${i < a.nades ? 'on' : ''}"></i>`).join(''));
+    if (this._nd !== a.nades * 10 + a.nadeMax) { this._nd = a.nades * 10 + a.nadeMax; this._set('ab-nade-pips', 'html', Array.from({ length: a.nadeMax }, (_, i) => `<i class="${i < a.nades ? 'on' : ''}"></i>`).join('')); }
     this._set('ab-nade-sub', 'text', a.nades > 0 ? `${a.nades} ready` : a.bought ? 'buy in the shop' : `recharging ${Math.ceil(a.nadeLeft)}s`);
     // blink
-    const b = $('ab-blink');
+    const b = this._e('ab-blink');
     this._cls(b, 'ready', a.blink === 'ready'); this._cls(b, 'active', a.blink === 'active'); this._cls(b, 'empty', a.blink === 'cooldown');
     this._set('ab-blink', '--p', (a.blink === 'cooldown' ? Math.round(a.blinkPct * 100) : 0) + '%');
     const bk = this.key('blink');
     this._set('ab-blink-sub', 'text', a.blink === 'active' ? `${bk} again: WARP!` : a.blink === 'cooldown' ? `cooldown ${Math.ceil(a.blinkCd)}s` : `throw · ${bk} again warps`);
     // knife
-    const m = $('ab-melee');
+    const m = this._e('ab-melee');
     this._cls(m, 'ready', a.knifeReady); this._cls(m, 'empty', !a.knifeReady);
     this._set('ab-melee-sub', 'text', a.knifeSub || 'One-hit melee');
     this._cls(n, 'off', !!a.noNades);
   }
 
   setScope(on, cycling) {
-    const el = $('scope');
+    const el = this._e('scope');
     this._cls(el, 'on', on); this._cls(el, 'cycling', !!cycling);
   }
 
-  setLowHealth(on, hp) {
-    const el = $('lowhp');
-    if (el.classList.contains('on') !== on) {
-      el.classList.toggle('on', on);
-      if (on) for (const s of el.querySelectorAll('.splat')) s.style.transform = `rotate(${Math.random() * 360}deg) scale(${0.8 + Math.random() * 0.5})`;
-    }
-
-  }
+  setLowHealth(on) { this._cls(this._e('lowhp'), 'on', on); }
+  // red flash at the screen edges, stronger for bigger hits
+  hurt(dmg) { play(this._e('vignette'), [{ opacity: Math.min(0.9, 0.3 + dmg / 70) }, { opacity: 0 }], 420, 'ease-in'); }
 
   setCrosshair(spread, visible, knife) {
     const gap = Math.round(4 + spread * 900);
@@ -191,256 +202,240 @@ export class Hud {
   }
 
   hitmarker(head, kill) {
-    this.hitm.className = 'show' + (head ? ' head' : '') + (kill ? ' kill' : '');
-    this.hitT = kill ? 0.35 : 0.16;
+    this.hitm.className = (head ? 'head' : '') + (kill ? ' kill' : '');
+    const s = kill ? 1.35 : head ? 1.12 : 1;
+    play(this.hitm, [{ opacity: 1, transform: `scale(${s * 1.5})` }, { opacity: 1, transform: `scale(${s})`, offset: kill ? 0.18 : 0.3 }, { opacity: 1, transform: `scale(${s})`, offset: 0.65 }, { opacity: 0, transform: `scale(${s * 0.9})` }], kill ? 420 : 190);
+  }
+  // running damage total beside the crosshair; restarts when you switch target or stop hitting
+  damage(id, dmg, head, kill) {
+    const n = this._e('dmg-num'), now = performance.now();
+    const same = this._dId === id && now - (this._dT || 0) < 1300;
+    this._dSum = (same ? this._dSum : 0) + dmg; this._dHead = (same && this._dHead) || head; this._dId = kill ? null : id; this._dT = now;
+    n.textContent = String(Math.round(this._dSum));
+    n.className = kill ? 'kill' : this._dHead ? 'head' : '';
+    play(n, [{ opacity: 1, transform: 'scale(1.35)' }, { opacity: 1, transform: 'scale(1)', offset: 0.1 }, { opacity: 1, transform: 'scale(1)', offset: 0.72 }, { opacity: 0, transform: 'translateY(-.35em)' }], 1000);
   }
 
-  setMatch({ timeLeft, endless, round, phase, myKills, killLimit, rank, total, leaderName, leaderKills, leaderColor, roomCode, players, isHost, bots, difficulty, modeName, teams, scoreA, scoreB, myTeam, mapName, killsLabel, teamsLabel }) {
-    const m = Math.max(0, Math.floor(timeLeft / 60)), s = Math.max(0, Math.floor(timeLeft % 60));
-    this._set('m-round', 'text', `ROUND ${round}`);
-    this._set('m-phase', 'text', phase === 'warmup' ? 'GET READY' : phase === 'end' ? 'ROUND OVER' : (modeName || 'FREE FOR ALL'));
-    this._cls($('match'), 'teams', !!teams);
+  // top bar: you against the leader (or whoever is chasing you), or the two teams
+  setMatch({ myKills, rank, total, leaderName, leaderKills, leaderColor, leading, roomCode, players, isHost, teams, scoreA, scoreB, myTeam, teamsLabel }) {
+    const L = this._e('match'), R = this._e('match-r');
     if (teams) {
-      const tot = killLimit || Math.max(10, scoreA, scoreB) * 1.25;
-      this._set('m-teams', 'html', `<div class="tm A${myTeam === 'A' ? ' me' : ''}"><span>${esc(TEAMS.A.name)}</span><b>${scoreA}</b></div><div class="tlim">${teamsLabel ? esc(teamsLabel) : '/' + (killLimit || '∞')}</div><div class="tm B${myTeam === 'B' ? ' me' : ''}"><b>${scoreB}</b><span>${esc(TEAMS.B.name)}</span></div>`
-        + `<div class="tbar"><i class="A" style="width:${Math.min(50, scoreA / tot * 50)}%"></i><i class="B" style="width:${Math.min(50, scoreB / tot * 50)}%"></i></div>`);
+      const side = (t, score) => { const n = `<div class="tn"><small>${esc(teamsLabel ? title(teamsLabel) : myTeam === t ? 'Your team' : 'Enemy team')}</small><span class="n">${esc(TEAMS[t].name)}</span></div>`; return t === 'A' ? `${n}<b>${score}</b>` : `<b>${score}</b>${n}`; };
+      this._set('match', 'html', side('A', scoreA)); this._set('match-r', 'html', side('B', scoreB));
+    } else {
+      this._set('match', 'html', `<div class="tn"><small>${ord(rank)} of ${total}</small><span class="n">You</span></div><b>${myKills}</b>`);
+      this._set('match-r', 'html', leaderName ? `<b>${leaderKills}</b><div class="tn"><small>${leading ? 'Second' : 'Leader'}</small><span class="n" style="color:${leaderColor}">${esc(leaderName)}</span></div>` : '');
     }
-    this._set('timer', 'text', phase === 'end' ? '--:--' : endless ? '∞' : `${m}:${String(s).padStart(2, '0')}`);
-    this._set('m-kills', 'text', String(myKills));
-    this._set('m-klabel', 'text', killsLabel || 'KILLS');
-    this._set('m-goal', 'text', killLimit ? String(killLimit) : '∞');
-    this._set('m-bar', 'width', Math.min(100, myKills / killLimit * 100) + '%');
-    this._set('m-rank', 'html', `<b>#${rank}</b> of ${total}`);
-    this._set('m-leader', 'html', leaderName ? `<span class="dot" style="background:${leaderColor}"></span>${esc(leaderName)} <b>${leaderKills}</b>` : '<i>you lead</i>');
-    this._set('room-pill', 'html', roomCode
-      ? `<span class="live"></span><b>ONLINE</b> ROOM ${esc(roomCode)} · ${players} PLAYER${players === 1 ? '' : 'S'}${isHost ? ' · HOST' : ''}`
-      : `<span class="off"></span><b>OFFLINE</b> ${bots} BOT${bots === 1 ? '' : 'S'} · ${String(difficulty).toUpperCase()}`);
+    this._cls(L, 'A', !!teams); this._cls(R, 'B', !!teams);
+    this._cls(L, 'me', !teams || myTeam === 'A'); this._cls(R, 'me', !!teams && myTeam === 'B');
+    this._show('room-pill', roomCode ? 'block' : 'none');
+    if (roomCode) this._set('room-pill', 'html', `<span class="live"></span><b>${esc(roomCode)}</b>${players} player${players === 1 ? '' : 's'}${isHost ? ', you host' : ''}`);
   }
 
   // objective side card (Infection rounds): round pips, goal, progress, a footer line
   objective(o) {
-    const el = $('objcard');
-    if (!o) { if (el.style.display !== 'none') el.style.display = 'none'; this._obj = null; return; }
-    if (el.style.display !== 'block') el.style.display = 'block';
-    const html = `<div class="oc-top"><b>ROUND ${o.round}/${o.rounds}</b><span>${esc(o.kind)}</span></div>
+    this._show('objcard', o ? 'block' : 'none');
+    if (!o) return;
+    this._set('objcard', 'html', `<div class="oc-top"><b>Round ${o.round} of ${o.rounds}</b><span>${esc(title(o.kind))}</span></div>
       <div class="oc-pips">${o.pips.map(p => `<i class="${p}"></i>`).join('')}</div>
       <div class="oc-main"><i class="oc-ic">${o.icon || '◆'}</i><div><b>${esc(o.title)}</b><small>${esc(o.sub || '')}</small></div></div>
       ${o.prog != null ? `<div class="oc-prog${o.warn ? ' warn' : ''}"><i style="width:${Math.round(Math.max(0, Math.min(1, o.prog)) * 100)}%"></i></div>` : ''}
-      ${o.foot ? `<div class="oc-foot">${o.foot}</div>` : ''}`;
-    if (html !== this._obj) { el.innerHTML = html; this._obj = html; }
-    this._cls(el, 'inf', !!o.infected);
+      ${o.foot ? `<div class="oc-foot">${o.foot}</div>` : ''}`);
+    this._cls(this._e('objcard'), 'inf', !!o.infected);
   }
   // screen-space markers: [{ x, y, off, label, dist, color }] (x/y in px, off = clamped to the edge)
   waypoints(list) {
-    const el = $('waypoints');
-    const key = list.map(w => `${w.label}|${w.color}|${w.icon || ''}`).join(';');
-    if (key !== this._wpKey) {
-      el.innerHTML = list.map(w => `<div class="wp"><i style="--c:${w.color}">${w.icon || ''}</i><b></b><small></small></div>`).join('');
-      this._wpKey = key;
+    const el = this._e('waypoints');
+    const key = list.length ? list.map(w => `${w.label}|${w.color}|${w.icon || ''}`).join(';') : '';
+    if (key !== (this._wpKey || '')) {
+      el.innerHTML = list.map(w => `<div class="wp"><i style="--c:${w.color}"><span>${w.icon || ''}</span></i><b></b><small></small></div>`).join('');
+      this._wpKey = key; this._wpD = [];
     }
     const kids = el.children;
-    list.forEach((w, i) => {
-      const k = kids[i]; if (!k) return;
-      k.style.transform = `translate(${Math.round(w.x)}px, ${Math.round(w.y)}px)`;
-      k.classList.toggle('off', !!w.off);
-      const b = k.children[1], sm = k.children[2];
-      if (b.textContent !== w.label) b.textContent = w.label;
-      const d = `${Math.round(w.dist)}m`; if (sm.textContent !== d) sm.textContent = d;
-    });
+    for (let i = 0; i < list.length; i++) {
+      const w = list[i], k = kids[i]; if (!k) continue;
+      k.style.transform = `translate(${w.x.toFixed(1)}px, ${w.y.toFixed(1)}px)`;
+      const d = Math.round(w.dist), st = (w.off ? 'o' : 'i') + d + w.label;
+      if (this._wpD[i] === st) continue;
+      this._wpD[i] = st; k.classList.toggle('off', !!w.off); k.children[1].textContent = w.label; k.children[2].textContent = d + 'm';
+    }
   }
 
   // big top-centre match clock (every mode except Plant & Defuse, which has its own bar)
   setClock(c) {
-    const el = $('topclock');
-    if (!c) { if (el.style.display !== 'none') el.style.display = 'none'; return; }
-    if (el.style.display !== 'flex') el.style.display = 'flex';
+    this._show('topclock', c ? 'flex' : 'none');
+    if (!c) return;
+    const el = this._e('topclock');
     this._set('tc-time', 'text', c.text);
     this._set('tc-label', 'text', c.label || '');
     this._cls(el, 'urgent', !!c.urgent);
     this._cls(el, 'warm', !!c.warm);
-    if (c.tone) el.style.setProperty('--tc', c.tone); else el.style.removeProperty('--tc');
+    this._set('topclock', '--tc', c.tone || '#d6deea');
   }
 
   // killcam banner + letterbox; hides the live HUD while it plays
   killcam(info) {
-    const el = $('killcam');
+    const el = this._e('killcam');
     this._cls(this.el, 'kc', !!info);
     if (!info) { el.style.display = 'none'; return; }
     el.style.display = 'block';
     el.innerHTML = `<div class="kc-bar top"></div><div class="kc-bar bot"></div>
-      <div class="kc-tag"><b>${info.final ? 'FINAL KILLCAM' : 'KILLCAM'}</b><span class="kc-who"><i class="dot" style="background:${info.color}"></i>${esc(info.killer)}<span class="kc-w">${ICONS[info.weapon] || ''}${info.head ? '<em>HS</em>' : ''}</span></span></div>
-      <div class="kc-skip">${info.final ? '' : `<kbd>${esc(this.key('jump'))}</kbd> / CLICK TO SKIP`}</div><div class="kc-slow">SLOW-MO</div>`;
+      <div class="kc-tag"><b>${info.final ? 'Final killcam' : 'Killcam'}</b><span class="kc-who" style="color:${info.color}">${esc(info.killer)}<span class="kc-w">${ICONS[info.weapon] || ''}${info.head ? ICONS.hs : ''}</span></span></div>
+      <div class="kc-skip">${info.final ? '' : `<kbd>${esc(this.key('jump'))}</kbd> or click to skip`}</div><div class="kc-slow">Slow motion</div>`;
   }
-  killcamSlow(on) { const el = document.querySelector('#killcam .kc-slow'); if (el) this._cls(el, 'on', on); }
+  killcamSlow(on) { const el = document.querySelector('#killcam .kc-slow'); if (el) el.classList.toggle('on', on); }
 
-  achievement(a) {
+  _toast(cls, html) {
     const t = document.createElement('div');
-    t.className = 'toast ach'; t.innerHTML = `<i>${esc(a.icon || '★')}</i><div><small>${esc(a.label || 'ACHIEVEMENT UNLOCKED')}</small><b>${esc(a.name)}</b><span>${esc(a.desc)}</span></div>`;
+    t.className = 'toast ' + cls; t.innerHTML = html;
     $('toasts').appendChild(t);
     setTimeout(() => t.classList.add('out'), 4200); setTimeout(() => t.remove(), 4800);
   }
-  levelUp(lv) {
-    const t = document.createElement('div');
-    t.className = 'toast lvl'; t.innerHTML = `<i>${lv}</i><div><small>LEVEL UP</small><b>LEVEL ${lv}</b><span>New unlocks may be waiting in the Locker &amp; Armory</span></div>`;
-    $('toasts').appendChild(t);
-    setTimeout(() => t.classList.add('out'), 4200); setTimeout(() => t.remove(), 4800);
-  }
+  achievement(a) { this._toast('ach', `<i>${a.icon ? esc(a.icon) : ICONS.star}</i><div><small>${esc(a.label || 'Achievement unlocked')}</small><b>${esc(a.name)}</b><span>${esc(a.desc)}</span></div>`); }
+  levelUp(lv) { this._toast('lvl', `<i>${lv}</i><div><small>Level up</small><b>Level ${lv}</b><span>Check the Locker and Armory for new unlocks</span></div>`); }
   // awards + XP summary shown with the end-of-match scoreboard
   endCard(info) {
     if (!info || (!info.awards && !info.xp)) { this._set('sb-extra', 'html', ''); return; }
-    const aw = (info.awards || []).map((a, i) => `<div class="aw${a.me ? ' me' : ''}${i === 0 ? ' mvp' : ''}" style="animation-delay:${i * 0.12}s"><small>${esc(a.title)}</small><b><i class="dot" style="background:${a.color}"></i>${esc(a.name)}</b><span>${esc(a.text)}</span></div>`).join('');
+    if (this._cache['sb-extrahtml'] && this._endInfo === info.xp && this._endAw === info.awards) return;
+    this._endInfo = info.xp; this._endAw = info.awards;
+    const aw = (info.awards || []).map((a, i) => `<div class="aw${a.me ? ' me' : ''}${i === 0 ? ' mvp' : ''}" style="animation-delay:${i * 0.1}s"><small>${esc(a.title === 'MVP' ? 'MVP' : title(a.title))}</small><b style="color:${a.color}">${esc(a.name)}</b><span>${esc(a.text)}</span></div>`).join('');
     let xp = '';
     const X = info.xp;
     if (X) {
       const pct = X.need ? Math.round(X.into / X.need * 100) : 100;
       const lines = X.lines.map(([k, v]) => `<span>${esc(k)} <b>+${v}</b></span>`).join('');
-      const unl = [...X.achievements.map(a => `★ ${a.name}`), ...X.unlocks.map(u => `${u.kind === 'gun' ? '🔫' : u.kind === 'skin' ? '🎽' : '🎨'} ${u.kind === 'gun' ? u.name.toUpperCase() : u.name}`)];
-      xp = `<div class="xpbox"><div class="xp-l"><span class="lvl">${X.level}</span><div><b>+${X.xp} XP</b>${X.level > X.fromLevel ? `<em>LEVEL UP!</em>` : ''}<i class="pc-bar"><i style="width:${pct}%"></i></i><small>${X.into} / ${X.need} to level ${X.level + 1}</small></div></div><div class="xp-lines">${lines}</div>${unl.length ? `<div class="xp-unl"><small>UNLOCKED</small>${unl.map(u => `<span>${esc(u)}</span>`).join('')}</div>` : ''}</div>`;
+      const unl = [...X.achievements.map(a => a.name), ...X.unlocks.map(u => u.name)];
+      xp = `<div class="xpbox"><div class="xp-l"><span class="lvl">${X.level}</span><div><b>+${X.xp} XP</b>${X.level > X.fromLevel ? '<em>Level up!</em>' : ''}<i class="pc-bar"><i style="width:${pct}%"></i></i><small>${X.into} / ${X.need} to level ${X.level + 1}</small></div></div><div class="xp-lines">${lines}</div>${unl.length ? `<div class="xp-unl"><small>Unlocked</small>${unl.map(u => `<span>${esc(u)}</span>`).join('')}</div>` : ''}</div>`;
     }
     this._set('sb-extra', 'html', (aw ? `<div class="awards">${aw}</div>` : '') + xp);
   }
 
   // gun game ladder: current gun, the next one and progress
   setGunGame(info) {
-    const el = $('ggbar');
-    if (!info) { if (el.style.display !== 'none') el.style.display = 'none'; return; }
-    el.style.display = 'flex';
+    this._show('ggbar', info ? 'flex' : 'none');
+    if (!info) return;
     const pips = info.per > 1 ? `<span class="gg-pips">${Array.from({ length: info.per }, (_, i) => `<i class="${i < info.prog ? 'on' : ''}"></i>`).join('')}</span>` : '';
     const lad = Array.from({ length: info.total }, (_, i) => `<i class="${i < info.level ? 'done' : i === info.level ? 'cur' : ''}"></i>`).join('');
-    this._set('ggbar', 'html', `<div class="gg-top"><b>GUN ${info.level + 1}<small>/${info.total}</small></b>${pips}<span class="gg-next">${info.next ? `NEXT ${ICONS[info.next] || ''}` : 'KNIFE KILL WINS'}</span></div><div class="gg-lad">${lad}</div>`);
+    this._set('ggbar', 'html', `<div class="gg-top"><b>Gun ${info.level + 1}<small> of ${info.total}</small></b>${pips}<span class="gg-next">${info.next ? `Next ${ICONS[info.next] || ''}` : 'A knife kill wins'}</span></div><div class="gg-lad">${lad}</div>`);
   }
 
   setFlags(f) {
-    const el = $('flagbar');
-    if (!f) { if (el.style.display !== 'none') el.style.display = 'none'; return; }
-    el.style.display = 'flex';
+    this._show('flagbar', f ? 'flex' : 'none');
+    if (!f) return;
     const chip = (t, name) => {
       const s = f[t].state;
       const who = s === 'carried' ? f.names(f[t].carrier) : '';
-      return `<div class="fchip ${t} ${s}${f.mine === t ? ' mine' : ''}"><i></i><b>${name}</b><span>${s === 'home' ? 'HOME' : s === 'carried' ? 'TAKEN · ' + esc(who) : 'DROPPED'}</span></div>`;
+      return `<div class="fchip ${t} ${s}${f.mine === t ? ' mine' : ''}"><i></i><b>${name}</b><span>${s === 'home' ? 'at base' : s === 'carried' ? 'taken by ' + esc(who) : 'dropped'}</span></div>`;
     };
-    this._set('flagbar', 'html', chip('A', 'EMBER FLAG') + chip('B', 'TIDE FLAG'));
+    this._set('flagbar', 'html', chip('A', 'Ember flag') + chip('B', 'Tide flag'));
   }
 
   // plant & defuse bar: alive pips per team, round clock or charge state, your role
   setPlant(st) {
-    const el = $('plantbar');
-    if (!st) { if (el.style.display !== 'none') el.style.display = 'none'; return; }
-    el.style.display = 'flex';
+    this._show('plantbar', st ? 'flex' : 'none');
+    this._cls(this.el, 'plant', !!st);
+    if (!st) return;
     const pips = (t) => st.alive[t].map(a => `<span class="pip${a ? '' : ' dead'}"></span>`).join('');
     const m = Math.max(0, Math.floor(st.t / 60)), sec = Math.max(0, Math.floor(st.t % 60));
     const clock = `${m}:${String(sec).padStart(2, '0')}`;
-    const mid = st.ph === 'planted' ? `<div class="pb-mid planted"><big>${clock}</big><small>CHARGE · SITE ${st.site}</small></div>`
-      : `<div class="pb-mid"><big>${st.ph === 'post' ? '--:--' : clock}</big><small>${st.ph === 'buy' ? 'BUY TIME' : st.ph === 'post' ? 'ROUND OVER' : 'ROUND ' + st.round}</small></div>`;
-    this._set('plantbar', 'html', `<div class="pb-team A">${pips('A')}<b>${st.score.A}</b></div>${mid}<div class="pb-team B"><b>${st.score.B}</b>${pips('B')}</div><div class="pb-role ${st.role === 'ATTACK' ? 'atk' : 'def'}">${st.role}${st.carrying ? ' · CHARGE' : ''}</div>`);
+    const mid = st.ph === 'planted' ? `<div class="pb-mid planted"><big>${clock}</big><small>Charge at site ${st.site}</small></div>`
+      : `<div class="pb-mid"><big>${st.ph === 'post' ? '--:--' : clock}</big><small>${st.ph === 'buy' ? 'Buy time' : st.ph === 'post' ? 'Round over' : 'Round ' + st.round}</small></div>`;
+    this._set('plantbar', 'html', `<div class="pb-team A">${pips('A')}<b>${st.score.A}</b></div>${mid}<div class="pb-team B"><b>${st.score.B}</b>${pips('B')}</div><div class="pb-role ${st.role === 'ATTACK' ? 'atk' : 'def'}">${title(st.role)}${st.carrying ? ', you have the charge' : ''}</div>`);
   }
   setMoney(v, sub = '') {
-    const el = $('money');
-    if (v === null) { if (el.style.display !== 'none') el.style.display = 'none'; return; }
-    el.style.display = 'block';
-    this._set('money', 'html', `$${v}${sub ? `<small>${esc(sub)}</small>` : ''}`);
+    this._show('money', v === null ? 'none' : 'block');
+    if (v !== null) this._set('money', 'html', `$${v}${sub ? `<small>${esc(sub)}</small>` : ''}`);
   }
   setAction(label, pct, kind) {
-    const el = $('actbar');
-    if (label === null) { if (el.style.display !== 'none') el.style.display = 'none'; return; }
-    el.style.display = 'block';
-    this._cls(el, 'defuse', kind === 'defuse');
+    this._show('actbar', label === null ? 'none' : 'block');
+    if (label === null) return;
+    this._cls(this._e('actbar'), 'defuse', kind === 'defuse');
     this._set('act-label', 'text', label);
-    this._set('act-fill', 'width', Math.round(pct * 100) + '%');
+    this._set('act-fill', 'transform', `scaleX(${Math.round(pct * 1000) / 1000})`);
   }
 
   setStreak(n) {
-    const el = $('streak');
-    el.style.display = n >= 2 ? 'flex' : 'none';
-    this._set('streak-n', 'text', String(n));
+    this._show('streak', n >= 2 ? 'flex' : 'none');
+    if (this._set('streak-n', 'text', String(n)) && n >= 2) play(this._e('streak'), [{ transform: 'translateX(-50%) scale(1.4)' }, { transform: 'translateX(-50%) scale(1)' }], 220);
   }
 
   prompt(text) {
+    text = text || '';
     if (text === this.promptText) return;
     this.promptText = text;
-    const el = $('prompt');
-    el.innerHTML = text || '';
+    const el = this._e('prompt');
+    if (text) el.innerHTML = text;
     el.style.opacity = text ? 1 : 0;
   }
 
-  addFeed(killer, kcolor, victim, vcolor, weapon, head) {
+  addFeed(killer, kcolor, victim, vcolor, weapon, head, mine = false) {
     const row = document.createElement('div');
-    row.className = 'feed-row';
-    const icon = ICONS[weapon] || (weapon === 'fall' ? '<span>FALL</span>' : ICONS.rifle);
-    row.innerHTML = killer
-      ? `<i class="dot" style="background:${kcolor}"></i><b>${esc(killer)}</b><span class="w">${icon}${head ? '<em>HS</em>' : ''}</span><i class="dot" style="background:${vcolor}"></i><b>${esc(victim)}</b>`
-      : `<span class="w">${icon}</span><i class="dot" style="background:${vcolor}"></i><b>${esc(victim)}</b>`;
-    this.feed.prepend(row);
-    while (this.feed.children.length > 6) this.feed.lastChild.remove();
-    setTimeout(() => row.classList.add('fade'), 5000);
-    setTimeout(() => row.remove(), 6000);
+    row.className = 'feed-row' + (mine ? ' mine' : '');
+    const icon = weapon === 'fall' ? '<span>fell</span>' : (ICONS[weapon] || ICONS.rifle);
+    row.innerHTML = `${killer ? `<b style="color:${kcolor}">${esc(killer)}</b>` : ''}<span class="w">${icon}${head ? ICONS.hs : ''}</span><b style="color:${vcolor}">${esc(victim)}</b>`;
+    this._feed(row, 5000);
   }
   feedText(text, color = '#fff') {
     const row = document.createElement('div');
     row.className = 'feed-row info'; row.innerHTML = `<i class="dot" style="background:${color}"></i><span>${esc(text)}</span>`;
+    this._feed(row, 4200);
+  }
+  _feed(row, ms) {
     this.feed.prepend(row);
-    setTimeout(() => row.classList.add('fade'), 4200);
-    setTimeout(() => row.remove(), 5000);
+    while (this.feed.children.length > 6) this.feed.lastChild.remove();
+    setTimeout(() => row.classList.add('fade'), ms);
+    setTimeout(() => row.remove(), ms + 900);
   }
   announce(text, sub = '') {
-    const a = $('announce');
+    const a = this._e('announce');
     a.innerHTML = `<div>${esc(text)}</div>${sub ? `<small>${esc(sub)}</small>` : ''}`;
-    a.classList.remove('pop'); void a.offsetWidth; a.classList.add('pop');
+    play(a, [{ opacity: 0, transform: 'translateX(-50%) scale(1.4)' }, { opacity: 1, transform: 'translateX(-50%) scale(1)', offset: 0.06 }, { opacity: 1, transform: 'translateX(-50%) scale(1)', offset: 0.84 }, { opacity: 0, transform: 'translateX(-50%) translateY(-.6em)' }], 2700);
   }
   notice(text) {
-    const n = $('notice');
-    n.textContent = text; n.style.opacity = 1; n.classList.remove('pop'); void n.offsetWidth; n.classList.add('pop');
-    this.noticeT = 1.4;
+    const n = this._e('notice');
+    n.textContent = text;
+    play(n, [{ opacity: 1, transform: 'translateX(-50%) scale(1.18)' }, { opacity: 1, transform: 'translateX(-50%) scale(1)', offset: 0.1 }, { opacity: 1, transform: 'translateX(-50%) scale(1)', offset: 0.85 }, { opacity: 0, transform: 'translateX(-50%) scale(1)' }], 1700);
   }
   // small "+1 KILL" chip under the crosshair; quick multi-kills stack into one chip
   killPop(reward, head) {
-    const n = $('killpop'), now = performance.now();
+    const n = this._e('killpop'), now = performance.now();
     this.kpN = now - (this.kpT || 0) < 1600 ? (this.kpN || 0) + 1 : 1; this.kpT = now;
-    n.innerHTML = `<b>+${this.kpN} KILL${this.kpN > 1 ? 'S' : ''}</b>${head ? '<i>HS</i>' : ''}${reward ? `<span>${esc(reward)}</span>` : ''}`;
-    n.classList.remove('kp'); void n.offsetWidth; n.classList.add('kp');
+    n.innerHTML = `<b>+${this.kpN} KILL${this.kpN > 1 ? 'S' : ''}</b>${head ? ICONS.hs : ''}${reward ? `<span>${esc(reward)}</span>` : ''}`;
+    play(n, [{ opacity: 0, transform: 'translateX(-50%) scale(1.6)' }, { opacity: 1, transform: 'translateX(-50%) scale(1)', offset: 0.09 }, { opacity: 1, transform: 'translateX(-50%) scale(1)', offset: 0.75 }, { opacity: 0, transform: 'translateX(-50%) translateY(-.7em)' }], 1300);
   }
   damageFrom(angle) {
-    const d = document.createElement('div');
-    d.className = 'dmg-ind';
-    d.style.transform = `translate(-50%,-50%) rotate(${angle}rad) translateY(-130px)`;
-    $('dmg-layer').appendChild(d);
-    setTimeout(() => d.remove(), 900);
+    const d = this.arcs[this.arcN]; this.arcN = (this.arcN + 1) % this.arcs.length;
+    const at = `translate(-50%,-50%) rotate(${angle.toFixed(3)}rad) translateY(-9.5em)`;
+    play(d, [{ opacity: 0.4, transform: `${at} scale(1.2)` }, { opacity: 1, transform: `${at} scale(1)`, offset: 0.08 }, { opacity: 0.9, transform: `${at} scale(1)`, offset: 0.55 }, { opacity: 0, transform: `${at} scale(1)` }], 950, 'linear');
   }
   death(killerName, color, respawnIn) {
-    const el = $('death');
-    if (killerName === null) { if (el.style.display !== 'none') el.style.display = 'none'; return; }
-    el.style.display = 'flex';
-    this._set('death-by', 'html', killerName ? `ELIMINATED BY <b style="color:${color}">${esc(killerName)}</b>` : 'YOU DIED');
-    this._set('death-timer', 'text', typeof respawnIn === 'string' ? respawnIn : respawnIn > 0 ? `Respawning in ${respawnIn.toFixed(1)}s · ${this.key('buy')} to change loadout` : 'Respawning…');
+    this._show('death', killerName === null ? 'none' : 'flex');
+    if (killerName === null) return;
+    this._set('death-by', 'html', killerName ? `Eliminated by <b style="color:${color}">${esc(killerName)}</b>` : 'You died');
+    this._set('death-timer', 'text', typeof respawnIn === 'string' ? respawnIn : respawnIn > 0 ? `Respawning in ${respawnIn.toFixed(1)}s, ${this.key('buy')} to change loadout` : 'Respawning…');
   }
   center(text) {
-    const el = $('centerbig');
-    if (el.textContent !== (text || '')) { el.textContent = text || ''; if (text) { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); } }
-    el.style.display = text ? 'block' : 'none';
+    text = text || '';
+    if (this._set('centerbig', 'text', text) && text) play(this._e('centerbig'), [{ opacity: 0, transform: 'translateX(-50%) scale(1.6)' }, { opacity: 1, transform: 'translateX(-50%) scale(1)', offset: 0.2 }, { opacity: 1, transform: 'translateX(-50%) scale(1)', offset: 0.8 }, { opacity: 0.85, transform: 'translateX(-50%) scale(.94)' }], 950);
+    this._show('centerbig', text ? 'block' : 'none');
   }
-  help(show) { this._cls($('help'), 'show', show); }
+  help(show) { this._cls(this._e('help'), 'show', show); }
   panel(html) {
-    const el = $('panel');
-    if (html === null) { if (el.style.display !== 'none') el.style.display = 'none'; this._panel = null; return; }
-    if (el.style.display !== 'block') el.style.display = 'block';
-    if (this._panel !== html) { el.innerHTML = html; this._panel = html; }
+    this._show('panel', html === null ? 'none' : 'block');
+    if (html === null) { this._cache.panelhtml = null; return; }
+    this._set('panel', 'html', html);
   }
-  setAfk(on) { this._cls($('afk-banner'), 'on', on); this._cls($('abilities'), 'off', on); this._cls($('weapon'), 'off', on); }
-  scoreboard(show, rows, title = 'SCOREBOARD', footer = '') {
-    const el = $('scoreboard');
-    el.style.display = show ? 'flex' : 'none';
+  setAfk(on) { this._cls(this._e('afk-banner'), 'on', on); this._cls(this._e('abilities'), 'off', on); this._cls(this._e('weapon'), 'off', on); }
+  scoreboard(show, rows, heading = 'Scoreboard', footer = '') {
+    this._show('scoreboard', show ? 'flex' : 'none');
     if (!show) return;
-    this._set('sb-title', 'text', title);
+    this._set('sb-title', 'text', heading);
     this._set('sb-footer', 'text', footer);
     let rank = 0;
     this._set('sb-body', 'html', rows.map((r) => r.header
-      ? `<tr class="team-h"><td colspan="8"><span class="dot" style="background:${r.color}"></span>${esc(r.label)}${r.mine ? ' <i class="tagbot host">YOUR TEAM</i>' : ''}<b>${r.score}</b></td></tr>`
+      ? `<tr class="team-h"><td colspan="8"><span class="dot" style="background:${r.color}"></span>${esc(r.label)}${r.mine ? ' <i class="tagbot host">Your team</i>' : ''}<b>${r.score}</b></td></tr>`
       : `<tr class="${r.me ? 'me' : ''}">
-      <td class="rk">${++rank}</td><td><span class="dot" style="background:${r.color}"></span>${esc(r.name)}${r.bot ? ' <i class="tagbot">BOT</i>' : ''}${r.host ? ' <i class="tagbot host">HOST</i>' : ''}${r.afk ? ' <i class="tagbot afk">AFK</i>' : ''}${r.money !== undefined ? ` <i class="tagbot money">$${r.money}</i>` : ''}</td>
+      <td class="rk">${++rank}</td><td><span class="dot" style="background:${r.color}"></span>${esc(r.name)}${r.bot ? ' <i class="tagbot">Bot</i>' : ''}${r.host ? ' <i class="tagbot host">Host</i>' : ''}${r.afk ? ' <i class="tagbot afk">AFK</i>' : ''}${r.money !== undefined ? ` <i class="tagbot money">$${r.money}</i>` : ''}</td>
       <td>${r.score}</td><td>${r.kills}</td><td>${r.deaths}</td><td>${r.best}</td><td>${r.wins}</td><td class="ping">${r.ping ?? ''}</td></tr>`).join(''));
-  }
-  update(dt) {
-    if (this.hitT > 0) { this.hitT -= dt; if (this.hitT <= 0) this.hitm.className = ''; }
-    if (this.noticeT > 0) { this.noticeT -= dt; if (this.noticeT <= 0) $('notice').style.opacity = 0; }
   }
 }

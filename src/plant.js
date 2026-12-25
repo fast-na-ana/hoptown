@@ -11,7 +11,7 @@ import { buyHtml, ITEM_ICONS } from './panels.js';
 const r2 = (v) => Math.round(v * 100) / 100;
 const BUY = [
   ...['mpistol', 'hcannon', 'smg', 'autosg', 'shotgun', 'burst', 'rifle', 'brute', 'lmg', 'dmr', 'sniper'].map(id => ({ id, kind: 'gun' })),
-  { id: 'armour', name: 'ARMOUR' }, { id: 'nade', name: 'FRAG' }, { id: 'kit', name: 'DEFUSE KIT' },
+  { id: 'armour', name: 'Armour' }, { id: 'nade', name: 'Frag grenade' }, { id: 'kit', name: 'Defuse kit' },
 ];
 
 function signTexture(letter, color) {
@@ -494,7 +494,7 @@ export class PlantMode {
       if (it.kind === 'gun') owned = inv.primary === it.id || inv.secondary === it.id;
       if (it.id === 'armour') owned = inv.armour >= 100;
       if (it.id === 'nade') { owned = inv.nades >= PLANT.maxNades; sub = `${inv.nades || 0}/${PLANT.maxNades}`; }
-      if (it.id === 'kit') { owned = !!inv.kit; if (p.team !== this.def) { off = true; sub = 'DEFENDERS'; } }
+      if (it.id === 'kit') { owned = !!inv.kit; if (p.team !== this.def) { off = true; sub = 'defenders only'; } }
       return { id: it.id, name, icon, price, owned, off: off || owned, sub };
     });
   }

@@ -79,7 +79,7 @@ export function levelFromXp(xp) {
 }
 export function unlockText(u) {
   if (!u) return '';
-  if (u.level) return `LEVEL ${u.level}`;
+  if (u.level) return `Level ${u.level}`;
   const a = ACHIEVEMENTS.find(x => x.id === u.ach);
-  return a ? `ACHIEVEMENT · ${a.name.toUpperCase()}` : '';
+  return a ? `“${a.name}” achievement` : '';
 }

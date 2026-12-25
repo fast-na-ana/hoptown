@@ -14,6 +14,19 @@ export function initAudio() {
 }
 export function setVolume(v) { volume = v; if (master) master.gain.value = v; }
 
+// menu sounds: quiet, short, and silent until the browser allows audio (first click)
+let uiVol = 0.6;
+export function setUiVolume(v) { uiVol = v; }
+export function uiSound(kind) {
+  if (uiVol <= 0) return;
+  if (!ctx) { if (kind === 'hover') return; initAudio(); }
+  if (!ctx || ctx.state !== 'running') return;
+  const t = ctx.currentTime, g = ctx.createGain(); g.gain.value = uiVol; g.connect(master);
+  if (kind === 'hover') tone(g, t, 0.03, 1500, 1700, 0.05, 'triangle');
+  else if (kind === 'confirm') { tone(g, t, 0.08, 520, 540, 0.2, 'triangle'); tone(g, t + 0.06, 0.16, 780, 800, 0.2, 'triangle'); }
+  else { tone(g, t, 0.045, 900, 620, 0.16, 'triangle'); }
+}
+
 let listener = { x: 0, y: 0, z: 0, yaw: 0 };
 export function setListener(x, y, z, yaw) { listener.x = x; listener.y = y; listener.z = z; listener.yaw = yaw; }
 

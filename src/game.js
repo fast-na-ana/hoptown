@@ -19,7 +19,7 @@ import { makeMoveState, emptyInput, stepMovement, findFreeSpot } from './movemen
 import { Avatar } from './avatar.js';
 import { ViewModel } from './viewmodel.js';
 import { Effects } from './effects.js';
-import { Hud } from './hud.js';
+import { Hud, niceName } from './hud.js';
 import { sfx, setListener } from './audio.js';
 import { Bot, BOT_NAMES } from './bots.js';
 import { PlantMode } from './plant.js';
@@ -258,7 +258,7 @@ export class Game {
     if (ev === 'take') {
       if (pl && pl.isLocal) this.hud.announce('YOU HAVE THE FLAG', 'Bring it back to your base');
       else this.hud.feedText(`${name} took ${TEAMS[t].name}'s flag`, TEAMS[t].color);
-      if (mine && !(pl && pl.isLocal)) this.hud.notice('YOUR FLAG WAS TAKEN');
+      if (mine && !(pl && pl.isLocal)) this.hud.notice('Your flag was taken');
       sfx.pad(null);
     } else if (ev === 'drop') this.hud.feedText(`${TEAMS[t].name} flag dropped`, TEAMS[t].color);
     else if (ev === 'return') { this.hud.feedText(`${TEAMS[t].name} flag returned${name ? ' by ' + name : ''}`, TEAMS[t].color); }
@@ -362,7 +362,7 @@ export class Game {
     for (const p of this.players.values()) { p.wins = 0; if (!this.teams) this.setTeamNull(p); }
     if (this.teams) { if (!this.net) { if (!this.local.team) this.setTeam(this.local, 'A'); for (const b of this.bots) if (!b.p.team) this.setTeam(b.p, this._pickTeam(b.p)); } this._balanceTeams(); }
     this._onPhase('warmup');
-    this.hud.announce(`${MODES[this.mode].name}`, `${this.map.info.name} · ${MODES[this.mode].blurb}`);
+    this.hud.announce(MODES[this.mode].name, niceName(this.map.info.name));
     if (broadcast && this.net && this.isHost) { this.net.send('restart', { mp: this.mapId, mo: this.mode, ru: this.rules }); this._sendMatch(); }
   }
 
@@ -747,7 +747,11 @@ export class Game {
   ownsDamage(target) { return target.isLocal || (target.isBot && target.owner === this.selfId); }
 
   applyHit(shooter, target, dmg, head, weapon) {
-    if (shooter.isLocal) { this.hud.hitmarker(head, target.hp - dmg <= 0 && this.match.phase === 'play'); sfx.hit(head); }
+    if (shooter.isLocal) {
+      const kill = target.hp - dmg <= 0 && this.match.phase === 'play';
+      this.hud.hitmarker(head, kill); sfx.hit(head);
+      if (this.settings.dmgNums !== false) this.hud.damage(target.id, Math.min(dmg, Math.max(1, target.hp)), head, kill);
+    }
     if (this.ownsDamage(target)) this.damage(target, dmg, shooter.id, weapon, head, this.posOf(shooter));
     else if (this.net) this.net.send('hit', { t: target.id, a: shooter.id, d: dmg, h: head ? 1 : 0, w: weapon, p: this.posOf(shooter).map(r2) }, target.owner);
   }
@@ -771,6 +775,7 @@ export class Game {
         const ang = Math.atan2(dx, dz) - (this.view.yaw + Math.PI);
         this.hud.damageFrom(-ang);
       }
+      this.hud.hurt(amount);
       this.view.shake = Math.min(0.5, this.view.shake + amount / 200);
     }
     if (target.isBot) { const b = this.bots.find(x => x.p === target); if (b) b.onHurt(attackerId); }
@@ -801,7 +806,7 @@ export class Game {
     } else if (msg.k === msg.v) {
       v.score = Math.max(0, v.score - 50);
     }
-    this.hud.addFeed(k ? k.name : null, k ? this.displayColor(k) : '#fff', v.name, this.displayColor(v), msg.w, !!msg.h);
+    this.hud.addFeed(k ? k.name : null, k ? this.displayColor(k) : '#fff', v.name, this.displayColor(v), msg.w, !!msg.h, v.isLocal || !!(k && k.isLocal));
     if (k && k.isLocal) {
       sfx.kill();
       const cash = this.plant && v.team && k.team !== v.team && (this.plant.ph === 'live' || this.plant.ph === 'planted');
@@ -836,13 +841,14 @@ export class Game {
       v.set(w.pos[0], w.pos[1], w.pos[2]).project(cam);
       let x = (v.x * 0.5 + 0.5) * W, y = (-v.y * 0.5 + 0.5) * H, off = false;
       if (v.z > 1) { x = W - x; y = H - y; off = true; }
-      const mx = 44, top = 150, bot = H - 120;
+      const mx = 44, top = H * 0.17, bot = H * 0.84, em = Math.max(12, Math.min(21, H * 0.015));   // em: the HUD's font size
       if (off || x < mx || x > W - mx || y < top || y > bot) {
         off = true;
         const cx = W / 2, cy = H / 2, dx = x - cx, dy = y - cy;
         const k = Math.min(Math.abs((W / 2 - mx) / (dx || 1e-6)), Math.abs(((dy < 0 ? cy - top : bot - cy)) / (dy || 1e-6)));
         x = cx + dx * k; y = cy + dy * k;
-        if (x < 300 && y < 410) { if (x <= mx + 1) y = 410; else x = 300; }   // clear the objective card
+        const cw = em * 16.5, ch = em * 29;
+        if (x < cw && y < ch) { if (x <= mx + 1) y = ch; else x = cw; }   // stay clear of the minimap and objective card
       }
       const dist = Math.hypot(w.pos[0] - cam.position.x, w.pos[1] - cam.position.y, w.pos[2] - cam.position.z);
       return { x, y, off, dist, label: w.label, color: w.color, icon: w.icon };
@@ -886,7 +892,7 @@ export class Game {
 
   blinkAction(p, yaw, pitch) {
     if (!p.alive || this.frozenFor(p)) return;
-    if (this.carrying(p)) { if (p.isLocal) this.hud.notice('NO BLINKING WITH THE FLAG'); return; }
+    if (this.carrying(p)) { if (p.isLocal) this.hud.notice("You can't blink with the flag"); return; }
     if (p.blink && !p.blink.dead) { this.teleport(p); return; }
     if (p.blinkCd > 0) return;
     const d = this.forward(yaw, pitch);
@@ -906,7 +912,7 @@ export class Game {
     if (b.normal) { target[0] += b.normal[0] * 0.45; target[2] += b.normal[2] * 0.45; }
     const spot = findFreeSpot(this.world, target, p.ms.height);
     b.dead = true; p.blink = null; p.blinkCd = BLINK.cooldown;
-    if (!spot) { if (p.isLocal) this.hud.notice('BLINK BLOCKED'); return; }
+    if (!spot) { if (p.isLocal) this.hud.notice('No room to blink there'); return; }
     const from = [...p.ms.pos];
     p.ms.pos[0] = spot[0]; p.ms.pos[1] = spot[1]; p.ms.pos[2] = spot[2];
     p.prevPos = [...p.ms.pos];
@@ -1434,7 +1440,7 @@ export class Game {
     if (pressed.has('KeyB')) {
       const want = this.plant ? (this.plant.ph === 'buy' && L.team ? 'buy' : null) : 'loadout';
       this.setPanel(this.panelOpen ? null : want);
-      if (this.plant && !want) this.hud.notice('BUY MENU ONLY DURING BUY TIME');
+      if (this.plant && !want) this.hud.notice('You can only buy during buy time');
     }
     if (this.panelOpen === 'buy' && (!this.plant || this.plant.ph !== 'buy')) this.setPanel(null);
     if (this.panelOpen) {
@@ -1732,42 +1738,49 @@ export class Game {
     const L = this.local, h = this.hud;
     const W = this.W(L);
     const reloading = this.time < L.reloadUntil;
-    h.setVitals(L.hp, L.maxHp || PLAYER.maxHealth, L.alive ? Math.hypot(L.ms.vel[0], L.ms.vel[2]) : 0, this.plant ? (L.alive ? (L.armour || 0) : (L.inv ? L.inv.armour : 0)) : null);
+    // every frame: the things you aim and react with
+    h.setVitals(L.hp, L.maxHp || PLAYER.maxHealth, this.plant ? (L.alive ? (L.armour || 0) : (L.inv ? L.inv.armour : 0)) : null);
     h.setWeapon(L.weapon, W.name, L.mag[L.weapon] ?? 0, W.mag, reloading, reloading ? 1 - (L.reloadUntil - this.time) / W.reload : 0);
+    h.setCrosshair(this.spreadFor(L, this.adsAccuracy(L, this.view.ads)), L.alive && this.view.ads < 0.6, L.weapon === 'knife');
+    h.setScope(!!this.scoped, this.time < L.nextShot);
+    const wps = this.ctl('waypoints', L);
+    h.waypoints(wps && wps.length && !this.kcDriving ? this._projectWaypoints(wps) : []);
+    this.minimap.update(dt);
+    // 20 times a second is plenty for the rest (scores, clocks, abilities, prompts, scoreboard)
+    this._hudAcc = (this._hudAcc ?? 1) + dt;
+    if (this._hudAcc < 0.05) return;
+    this._hudAcc = 0;
+    h.setSpeed(L.alive ? Math.hypot(L.ms.vel[0], L.ms.vel[2]) : 0);
     const blinkActive = !!(L.blink && !L.blink.dead);
     h.setAbilities({
       nades: L.nades, nadeMax: GRENADE.max, nadePct: L.nadeT / GRENADE.rechargeTime, nadeLeft: GRENADE.rechargeTime - L.nadeT, bought: !!this.plant,
       blink: blinkActive ? 'active' : L.blinkCd > 0 ? 'cooldown' : 'ready', blinkPct: L.blinkCd / BLINK.cooldown, blinkCd: L.blinkCd,
       knifeReady: this.time >= L.nextMelee, knifeSub: this.ctl('meleeDamage', L) ? 'Claws · 2 hits turn' : 'One-hit melee', noNades: !!this.ctl('noNades', L),
     });
-    h.setCrosshair(this.spreadFor(L, this.adsAccuracy(L, this.view.ads)), L.alive && this.view.ads < 0.6, L.weapon === 'knife');
-    h.setScope(!!this.scoped, this.time < L.nextShot);
-    h.setLowHealth(L.alive && L.hp < 20, L.hp);
+    h.setLowHealth(L.alive && L.hp < 20);
     h.setStreak(L.streak);
     // contextual prompt
     let prompt = '', swb = null;
     const pAct = this.plant && L.alive ? this.plant.actionAvailable(L) : null;
-    if (L.alive && pAct && !this.plant.hold) prompt = pAct === 'plant' ? `Hold ${h.kb('use')} to PLANT the charge` : `Hold ${h.kb('use')} to DEFUSE${L.inv && L.inv.kit ? ' (kit)' : ''}`;
-    else if (L.alive && (swb = this.brk.switchNear(L))) prompt = `Press ${h.kb('use')} to ${swb.state === 'open' ? 'CLOSE' : 'OPEN'} the blast door`;
+    if (L.alive && pAct && !this.plant.hold) prompt = pAct === 'plant' ? `Hold ${h.kb('use')} to plant the charge` : `Hold ${h.kb('use')} to defuse${L.inv && L.inv.kit ? ' (kit)' : ''}`;
+    else if (L.alive && (swb = this.brk.switchNear(L))) prompt = `Press ${h.kb('use')} to ${swb.state === 'open' ? 'close' : 'open'} the blast door`;
     else if (L.alive && this.plant && this.plant.ph === 'buy' && this.panelOpen !== 'buy') prompt = `Press ${h.kb('buy')} to buy`;
     else if (L.alive) {
-      if (blinkActive) prompt = `Press ${h.kb('blink')} to WARP to your disc`;
+      if (blinkActive) prompt = `Press ${h.kb('blink')} to warp to your disc`;
       else if (W.mag && L.mag[L.weapon] === 0 && !reloading) prompt = `Press ${h.kb('reload')} to reload`;
-      else if (this.match.phase === 'warmup' && this.match.round === 1) prompt = `Press ${h.kb('help')} for controls &amp; abilities`;
+      else if (this.match.phase === 'warmup' && this.match.round === 1) prompt = `Press ${h.kb('help')} for controls and abilities`;
     }
     h.prompt(prompt);
     if (this.helpUntil !== Infinity && this.time > this.helpUntil) { this.helpShown = false; this.helpUntil = Infinity; }
     h.help(this.helpShown && this.match.phase !== 'end');
     const ranked = this.ranking();
     const rank = ranked.indexOf(L) + 1;
-    const top = ranked[0] === L ? null : ranked[0];
+    const leading = ranked[0] === L, top = leading ? ranked[1] : ranked[0];   // who you are racing
     const mh = this.ctl('hudMatch', L) || {};
     h.setMatch({
-      timeLeft: this.plant && this.match.phase === 'play' ? this.plant.t : this.match.t, endless: !this.plant && !(this.modeCtl && this.modeCtl.ownsRounds) && this.match.phase === 'play' && !this.match.roundTime, round: this.match.round, phase: this.match.phase, myKills: L.kills, killLimit: this.match.killLimit,
-      rank, total: ranked.length, leaderName: top ? top.name : '', leaderColor: top ? top.color : '#fff',
-      roomCode: this.roomCode, players: [...this.players.values()].filter(p => !p.isBot).length, isHost: this.net && this.isHost,
-      bots: this.botCount, difficulty: this.difficulty,
-      modeName: MODES[this.mode].name, teams: this.teams, scoreA: this.plant ? this.plant.score.A : this.teamScore.A, scoreB: this.plant ? this.plant.score.B : this.teamScore.B, myTeam: L.team, mapName: this.map.info.name,
+      myKills: L.kills, rank, total: ranked.length, leading, leaderName: top ? top.name : '', leaderColor: top ? top.color : '#fff',
+      roomCode: this.roomCode, players: this.roomCode ? [...this.players.values()].filter(p => !p.isBot).length : 0, isHost: this.net && this.isHost,
+      teams: this.teams, scoreA: this.plant ? this.plant.score.A : this.teamScore.A, scoreB: this.plant ? this.plant.score.B : this.teamScore.B, myTeam: L.team,
       ...mh, leaderKills: top ? (mh.leaderValue ? mh.leaderValue(top) : top.kills) : 0,
     });
     h.setGunGame(this.modeCtl instanceof GunGame ? this.modeCtl.hudInfo(L) : null);
@@ -1775,27 +1788,24 @@ export class Game {
     if (!this.plant) {
       const m = this.match, ph = m.phase, endless = ph === 'play' && !m.roundTime;
       const t = Math.max(0, Math.ceil(m.t));
-      const text = ph === 'end' ? 'ROUND OVER' : endless ? '∞' : `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+      const text = ph === 'end' ? '0:00' : endless ? '∞' : `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
       const M = MODES[this.mode];
-      const label = ph === 'warmup' ? 'GET READY' : ph === 'end' ? '' : this.ctl('clockLabel', L)
-        || (m.killLimit ? `FIRST TO ${m.killLimit} ${this.teams ? M.limitLabel.toUpperCase() : 'KILLS'}` : 'MOST POINTS AT THE BUZZER');
+      const label = ph === 'warmup' ? 'Get ready' : ph === 'end' ? 'Round over' : this.ctl('clockLabel', L)
+        || (this.mode === 'gun' ? 'First to clear the ladder' : m.killLimit ? `First to ${m.killLimit} ${this.teams ? M.limitLabel : 'kills'}` : 'Most points wins');
       const urgent = ph === 'play' && !endless && m.t <= 30;
       h.setClock({ text, label, urgent, warm: ph === 'warmup', tone: this.mode === 'infect' && L.team ? TEAMS[L.team].color : null });
       if (urgent && m.t <= 10 && t > 0 && this._lastUrgentTick !== t) { this._lastUrgentTick = t; sfx.tick(); }
     } else h.setClock(null);
-    // objective side card + on-screen waypoints (Infection rounds)
-    h.objective(this.ctl('objective', L) || null);
-    const wps = this.ctl('waypoints', L);
-    h.waypoints(wps && wps.length && !this.kcDriving ? this._projectWaypoints(wps) : []);
+    h.objective(this.ctl('objective', L) || null);   // side card (Infection rounds)
     if (L.alive) h.setSlots(this.ownedWeapons(L), !!(this.plant && this.plant.ch.s === 'carried' && this.plant.ch.c === L.id));
     if (this.plant) {
       const P = this.plant, alive = { A: [], B: [] };
       for (const p of this.players.values()) if (p.team && !p.afk) alive[p.team].push(p.alive);
       for (const t of ['A', 'B']) alive[t].sort((a, b) => b - a);
       h.setPlant({ ph: P.ph, t: P.t, round: P.round, score: P.score, alive, site: P.ch.site, role: L.team === P.atk ? 'ATTACK' : 'DEFEND', carrying: P.ch.s === 'carried' && P.ch.c === L.id });
-      h.setMoney(L.streak >= 2 && L.alive ? null : (L.money ?? 0));
+      h.setMoney(L.money ?? 0);
       const hold = P.hold;
-      h.setAction(hold ? (hold.kind === 'plant' ? 'PLANTING…' : (L.inv && L.inv.kit ? 'DEFUSING · KIT' : 'DEFUSING…')) : null, hold ? hold.t / hold.need : 0, hold && hold.kind);
+      h.setAction(hold ? (hold.kind === 'plant' ? 'Planting the charge' : (L.inv && L.inv.kit ? 'Defusing with kit' : 'Defusing')) : null, hold ? hold.t / hold.need : 0, hold && hold.kind);
     } else { h.setPlant(null); h.setMoney(null); h.setAction(null); }
     if (this.panelOpen === 'loadout') h.panel(loadoutHtml(L.loadout, L.pendingLoadout, false, (w) => profile.gunUnlocked(w) ? 0 : GUN_UNLOCKS[w]));
     else if (this.panelOpen === 'buy' && this.plant) h.panel(this.plant.buyHtml(L));
@@ -1806,15 +1816,13 @@ export class Game {
       const k = L.killedBy && this.players.get(L.killedBy);
       if (this.plant) {
         const sp = this.plant.spec && this.players.get(this.plant.spec);
-        h.death(this.plant.joinedLate ? null : (k ? k.name : ''), k ? k.color : '#fff', sp ? `Spectating ${sp.name} · click to switch` : 'Out until next round');
-        if (this.plant.joinedLate) h.center('NEXT ROUND');
+        h.death(this.plant.joinedLate ? null : (k ? k.name : ''), k ? k.color : '#fff', sp ? `Spectating ${sp.name}, click to switch` : 'Out until next round');
       } else if (L.out) {
         const st = this._specState, sp = st && st.spec && this.players.get(st.spec);
-        h.death(k ? k.name : '', k ? k.color : '#fff', sp && sp.alive ? `Out this round · spectating ${sp.name} · click to switch` : 'Out until the next round');
+        h.death(k ? k.name : '', k ? k.color : '#fff', sp && sp.alive ? `Out this round. Spectating ${sp.name}, click to switch` : 'Out until the next round');
       } else h.death(k ? k.name : '', k ? k.color : '#fff', L.respawnAt - this.time);
     } else h.death(null);
-    if (this.match.phase === 'warmup') h.center(Math.ceil(this.match.t) > 0 ? String(Math.ceil(this.match.t)) : '');
-    else h.center('');
+    h.center(this.match.phase === 'warmup' && Math.ceil(this.match.t) > 0 ? String(Math.ceil(this.match.t)) : this.plant && this.plant.joinedLate && !L.alive ? 'NEXT ROUND' : '');
     if (this.match.phase === 'warmup' && this._lastTick !== Math.ceil(this.match.t)) { this._lastTick = Math.ceil(this.match.t); if (this._lastTick > 0) sfx.tick(); }
     const showSb = keys.has('Tab') || (this.match.phase === 'end' && !this.kcDriving && !(this.killcam.active && this.killcam.active.final));
     if (showSb) {
@@ -1830,14 +1838,12 @@ export class Game {
         }
       } else rows = ranked.map(row);
       const wt = this.match.winnerTeam;
-      const endTitle = this.teams ? (wt ? `${TEAMS[wt].name} WINS ROUND ${this.match.round}` : 'DRAW') : (w ? `${w.name.toUpperCase()} WINS ROUND ${this.match.round}` : 'ROUND OVER');
+      const endTitle = this.teams ? (wt ? `${TEAMS[wt].name} wins round ${this.match.round}` : 'Draw') : (w ? `${w.isLocal ? 'You win' : w.name + ' wins'} round ${this.match.round}` : 'Round over');
       h.endCard(this.match.phase === 'end' ? { awards: this.endAwards, xp: this.endSummary } : null);
       h.scoreboard(true, rows,
-        this.match.phase === 'end' ? endTitle : this.plant ? `ROUND ${this.plant.round} · PLANT & DEFUSE · ${TEAMS.A.name} ${this.plant.score.A} – ${this.plant.score.B} ${TEAMS.B.name}` : `ROUND ${this.match.round} · ${MODES[this.mode].name} · ${this.map.info.name} · ${this.net ? 'ONLINE ' + this.roomCode : 'OFFLINE'}`,
-        this.match.phase === 'end' ? `NEXT ROUND IN ${Math.max(0, Math.ceil(this.match.t))}S` : 'HOLD TAB');
+        this.match.phase === 'end' ? endTitle : `${niceName(MODES[this.mode].name)} on ${niceName(this.map.info.name)}`,
+        this.match.phase === 'end' ? `Next round in ${Math.max(0, Math.ceil(this.match.t))}s` : this.net ? `Room ${this.roomCode}` : `Round ${this.plant ? this.plant.round : this.match.round}`);
     } else h.scoreboard(false, []);
-    this.minimap.update(dt);
-    h.update(dt);
   }
 
   ranking() {

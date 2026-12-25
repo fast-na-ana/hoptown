@@ -1,6 +1,6 @@
 // HTML for the in-game panels: loadout picker (FFA/TDM/CTF) and buy menu (plant mode).
 import { WEAPONS, PRIMARIES, SECONDARIES, GUN_CLASS } from './config.js';
-import { ICONS } from './hud.js';
+import { ICONS, niceName } from './hud.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ARMOUR = '<svg viewBox="0 0 32 32"><path d="M16 2l12 5v8c0 8-5 13-12 15C9 28 4 23 4 15V7z"/></svg>';
@@ -15,18 +15,18 @@ export function loadoutHtml(lo, pending, immediate, lockedAt = () => 0) {
   const cur = pending || lo;
   const item = (w, i) => {
     const slot = PRIMARIES.includes(w) ? 'primary' : 'secondary', lk = lockedAt(w);
-    return `<div class="gp-item${cur[slot] === w ? ' gp-on' : ''}${lk ? ' gp-off' : ''}" ${lk ? '' : `data-i="${i}"`}>${ICONS[w]}<b>${esc(WEAPONS[w].name)}</b><span>${lk ? `🔒 LEVEL ${lk}` : GUN_CLASS[w]}</span></div>`;
+    return `<div class="gp-item${cur[slot] === w ? ' gp-on' : ''}${lk ? ' gp-off' : ''}" ${lk ? '' : `data-i="${i}"`}>${ICONS[w]}<b>${esc(WEAPONS[w].name)}</b><span>${lk ? `${ICONS.lock} Level ${lk}` : GUN_CLASS[w].length < 4 ? GUN_CLASS[w] : niceName(GUN_CLASS[w])}</span></div>`;
   };
-  return `<div class="gp-head"><h3>LOADOUT</h3><span class="mono">${pending && !immediate ? 'APPLIES ON NEXT SPAWN' : 'CLICK TO EQUIP'}</span></div>
-    <div class="gp-sec">PRIMARY</div><div class="gp-grid">${PRIMARIES.map((w, i) => item(w, i)).join('')}</div>
-    <div class="gp-sec">SIDEARM</div><div class="gp-grid">${SECONDARIES.map((w, i) => item(w, i + PRIMARIES.length)).join('')}</div>
-    <div class="gp-foot"><span>Click outside or press <kbd>${esc(closeKey)}</kbd> to close</span><button type="button" class="gp-close">DONE</button></div>`;
+  return `<div class="gp-head"><h3>Loadout</h3><span class="mono">${pending && !immediate ? 'Applies on your next spawn' : 'Click to equip'}</span></div>
+    <div class="gp-sec">Primary</div><div class="gp-grid">${PRIMARIES.map((w, i) => item(w, i)).join('')}</div>
+    <div class="gp-sec">Sidearm</div><div class="gp-grid">${SECONDARIES.map((w, i) => item(w, i + PRIMARIES.length)).join('')}</div>
+    <div class="gp-foot"><span>Click outside or press <kbd>${esc(closeKey)}</kbd> to close</span><button type="button" class="gp-close">Done</button></div>`;
 }
 
 // items: [{ id, name, icon, price, owned, off, sub }]
 export function buyHtml({ money, items, timeLeft, role }) {
-  const card = (it, i) => `<div class="gp-item${it.owned ? ' gp-owned' : ''}${it.off ? ' gp-off' : ''}" data-i="${i}">${it.icon}<b>${esc(it.name)}</b><span>${it.price ? '$' + it.price : 'FREE'}${it.sub ? ' · ' + esc(it.sub) : ''}</span></div>`;
-  return `<div class="gp-head"><h3>BUY · ${esc(role)}</h3><span class="mono">BUY TIME ${Math.max(0, Math.ceil(timeLeft))}s</span><span class="money">$${money}</span></div>
+  const card = (it, i) => `<div class="gp-item${it.owned ? ' gp-owned' : ''}${it.off ? ' gp-off' : ''}" data-i="${i}">${it.icon}<b>${esc(it.name)}</b><span>${it.price ? '$' + it.price : 'Free'}${it.sub ? ', ' + esc(it.sub) : ''}</span></div>`;
+  return `<div class="gp-head"><h3>Buy menu</h3><span class="mono">${niceName(role)} round, ${Math.max(0, Math.ceil(timeLeft))}s left to buy</span><span class="money">$${money}</span></div>
     <div class="gp-grid">${items.map(card).join('')}</div>
-    <div class="gp-foot"><span>Click to buy · one primary at a time</span><button type="button" class="gp-close">DONE</button></div>`;
+    <div class="gp-foot"><span>Click to buy. You can carry one primary at a time</span><button type="button" class="gp-close">Done</button></div>`;
 }
