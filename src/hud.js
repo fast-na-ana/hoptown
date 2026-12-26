@@ -45,6 +45,9 @@ function pixelImage(w, h, fn) {
 }
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
+// small tag that says what a player is on
+export const pfTag = (pf) => pf === 'm' ? ' <i class="tagbot pf m">Mobile</i>' : pf === 'p' ? ' <i class="tagbot pf">PC</i>' : '';
+
 export class Hud {
   constructor() {
     this.el = $('hud');
@@ -281,7 +284,7 @@ export class Hud {
     el.style.display = 'block';
     el.innerHTML = `<div class="kc-bar top"></div><div class="kc-bar bot"></div>
       <div class="kc-tag"><b>${info.final ? 'Final killcam' : 'Killcam'}</b><span class="kc-who" style="color:${info.color}">${esc(info.killer)}<span class="kc-w">${ICONS[info.weapon] || ''}${info.head ? ICONS.hs : ''}</span></span></div>
-      <div class="kc-skip">${info.final ? '' : `<kbd>${esc(this.key('jump'))}</kbd> or click to skip`}</div><div class="kc-slow">Slow motion</div>`;
+      <div class="kc-skip">${info.final ? '' : this.touch ? 'Tap to skip' : `<kbd>${esc(this.key('jump'))}</kbd> or click to skip`}</div><div class="kc-slow">Slow motion</div>`;
   }
   killcamSlow(on) { const el = document.querySelector('#killcam .kc-slow'); if (el) el.classList.toggle('on', on); }
 
@@ -412,7 +415,7 @@ export class Hud {
     this._show('death', killerName === null ? 'none' : 'flex');
     if (killerName === null) return;
     this._set('death-by', 'html', killerName ? `Eliminated by <b style="color:${color}">${esc(killerName)}</b>` : 'You died');
-    this._set('death-timer', 'text', typeof respawnIn === 'string' ? respawnIn : respawnIn > 0 ? `Respawning in ${respawnIn.toFixed(1)}s, ${this.key('buy')} to change loadout` : 'Respawning…');
+    this._set('death-timer', 'text', typeof respawnIn === 'string' ? respawnIn : respawnIn > 0 ? `Respawning in ${respawnIn.toFixed(1)}s${this.touch ? '' : `, ${this.key('buy')} to change loadout`}` : 'Respawning…');
   }
   center(text) {
     text = text || '';
@@ -435,7 +438,7 @@ export class Hud {
     this._set('sb-body', 'html', rows.map((r) => r.header
       ? `<tr class="team-h"><td colspan="8"><span class="dot" style="background:${r.color}"></span>${esc(r.label)}${r.mine ? ' <i class="tagbot host">Your team</i>' : ''}<b>${r.score}</b></td></tr>`
       : `<tr class="${r.me ? 'me' : ''}">
-      <td class="rk">${++rank}</td><td><span class="dot" style="background:${r.color}"></span>${esc(r.name)}${r.bot ? ' <i class="tagbot">Bot</i>' : ''}${r.host ? ' <i class="tagbot host">Host</i>' : ''}${r.afk ? ' <i class="tagbot afk">AFK</i>' : ''}${r.money !== undefined ? ` <i class="tagbot money">$${r.money}</i>` : ''}</td>
+      <td class="rk">${++rank}</td><td><span class="dot" style="background:${r.color}"></span>${esc(r.name)}${r.bot ? ' <i class="tagbot">Bot</i>' : ''}${pfTag(r.pf)}${r.host ? ' <i class="tagbot host">Host</i>' : ''}${r.afk ? ' <i class="tagbot afk">AFK</i>' : ''}${r.money !== undefined ? ` <i class="tagbot money">$${r.money}</i>` : ''}</td>
       <td>${r.score}</td><td>${r.kills}</td><td>${r.deaths}</td><td>${r.best}</td><td>${r.wins}</td><td class="ping">${r.ping ?? ''}</td></tr>`).join(''));
   }
 }

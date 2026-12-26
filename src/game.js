@@ -70,6 +70,7 @@ export class Game {
     this.lastMatchSend = 0; this.lastStateSend = 0; this.lastRosterSend = 0;
     this.kicked = new Set();
     this.paused = false;
+    this.touchOn = false;                 // on-screen controls are driving (phones and tablets)
 
     this._setupScene();
     this.world = new World();
@@ -88,6 +89,7 @@ export class Game {
     this.plant = MODES[this.mode].plant && this.map.plant ? new PlantMode(this) : null;
     this.panelOpen = null;
     this.local = this.addPlayer(this.selfId, { name: opts.name, color: opts.color, isLocal: true, owner: this.selfId, skin: opts.skin || 'default' });
+    this.local.pf = opts.platform === 'm' ? 'm' : 'p';   // shown as a Mobile / PC tag
     this.local.att = opts.att || null;   // live reference to the profile's equipped attachments
     this.refreshAttachments();
     if (opts.loadout) this.local.loadout = { primary: PRIMARIES.includes(opts.loadout.primary) ? opts.loadout.primary : 'rifle', secondary: SECONDARIES.includes(opts.loadout.secondary) ? opts.loadout.secondary : 'pistol' };
@@ -1114,7 +1116,7 @@ export class Game {
     if (p.ms) this.spawn(p);              // owner teleports into / out of the box
     if (on && p.blink) { p.blink.dead = true; p.blink = null; }
     if (p.isLocal) {
-      if (on) this.hud.announce('AFK BOX', `Press ${this.hud.key('back2')} to rejoin the match`);
+      if (on) this.hud.announce('AFK BOX', this.hud.touch ? 'Tap Rejoin to come back' : `Press ${this.hud.key('back2')} to rejoin the match`);
       else this.hud.announce('BACK IN!', 'Welcome back');
     } else this.hud.feedText(`${p.name} ${on ? 'moved to the AFK box' : 'is back in the match'}`, on ? '#aaa' : p.color);
   }
@@ -1135,7 +1137,7 @@ export class Game {
 
   playerList() {
     return [...this.players.values()].filter(p => !p.isBot).map(p => ({
-      id: p.id, name: p.name, color: this.displayColor(p), me: p.isLocal, host: p.id === this.hostId, afk: p.afk, ping: p.ping, team: p.team, relay: !p.isLocal && !!this.net && this.net.isRelayed(p.id),
+      id: p.id, name: p.name, color: this.displayColor(p), me: p.isLocal, host: p.id === this.hostId, pf: p.pf, afk: p.afk, ping: p.ping, team: p.team, relay: !p.isLocal && !!this.net && this.net.isRelayed(p.id),
     }));
   }
 
@@ -1143,7 +1145,7 @@ export class Game {
   _setupNet() {
     const net = this.net;
     this.roomCode = this.opts.roomCode;
-    const hello = (to) => net.send('hello', { n: this.local.name, c: this.local.color, sk: this.local.skin }, to);
+    const hello = (to) => net.send('hello', { n: this.local.name, c: this.local.color, sk: this.local.skin, pf: this.local.pf }, to);
     hello();
     net.onJoin((id) => { hello(id); if (this.isHost) { this._announceHost(id); this._sendSync(id); } });
     net.onLeave((id) => {
@@ -1160,6 +1162,7 @@ export class Game {
       if (!p) { p = this.addPlayer(from, { name: d.n, color: d.c, owner: from, skin: d.sk || 'default' }); this.hud.feedText(`${d.n} joined`, d.c); if (this.isHost && this.teams) this._balanceTeams(); if (this.isHost && this.brk.list.length) net.send('brkall', this.brk.snapshot(), from); }
       else if (p.name !== d.n || p.color !== d.c) { p.name = d.n; p.color = d.c; p.avatar.setName(d.n, d.c); }
       if (d.sk && p.skin !== d.sk) { p.skin = d.sk; if (p.avatar) { const vis = p.avatar.root.visible; p.avatar.dispose(this.scene); p.avatar = new Avatar(this.displayColor(p), p.name, this.skinOf(p)); p.avatar.root.visible = vis; this.scene.add(p.avatar.root); } }
+      p.pf = d.pf === 'm' ? 'm' : d.pf === 'p' ? 'p' : null;
       p.lastSeen = now();
     });
     net.on('st', (d, from) => {
@@ -1294,6 +1297,7 @@ export class Game {
     net.on('inf', (d, from) => { if (from === this.hostId && this.modeCtl instanceof Infection) this.modeCtl.onNet(d); });
     net.on('restart', (d, from) => { if (from === this.hostId) this.applyMatchSettings(d.mp, d.mo, false, d.ru || null); });
     net.on('host', (d, from) => this._onHostClaim(from, +d.age || 0));
+    net.on('handover', (d, from) => { if (from === this.hostId && !this.isHost && typeof d.to === 'string' && d.to !== from) this._handTo(d.to); });
     net.on('sync', (d, from) => { if (this.isHost) { this._announceHost(from); this._sendSync(from); } else if (this.hostId === this.selfId) this._becomeHost(); });
     net.on('ping', (d, from) => net.send('pong', d, from));
     net.on('pong', (d, from) => { const p = this.players.get(from); if (p) p.ping = Math.round((now() - d) * 1000); });
@@ -1340,12 +1344,32 @@ export class Game {
     if (!initial && !was) { this.hud.feedText('You are now the host', '#ffd60a'); this._sendMatch(); this._sendRoster(true); }
     this._announceHost();
   }
+  // Someone else should run the match: a phone freezes its browser the moment you switch apps, and a PC makes
+  // the steadier host. Everything is sent once more, then the others are told who takes over.
+  handOver(to = null) {
+    if (!this.net || !this.isHost) return false;
+    if (!to) to = this._hostOrder(this.net.peerIds().filter(id => this.players.has(id) && !this.kicked.has(id)))[0];
+    if (!to) return false;
+    this._sendSync();
+    this.net.send('handover', { to });
+    this._handTo(to);
+    return true;
+  }
+  _handTo(to) {
+    if (to === this.selfId) { this._becomeHost(); return; }
+    this.hostId = to; this.hostHeard = now();
+    for (const p of [...this.players.values()]) if (p.isBot && p.owner !== to) this.removePlayer(p.id);
+  }
+  // PCs first, then phones; lowest id breaks ties so everyone picks the same one
+  _hostOrder(ids) { const m = (id) => { const p = this.players.get(id); return p && p.pf === 'm' ? 1 : 0; }; return [...ids].sort((a, b) => m(a) - m(b) || (a < b ? -1 : 1)); }
+  // this device was asleep: whoever took over meanwhile keeps the match
+  wokeUp() { if (!this.net) return; this.hostHeard = now(); if (this.isHost && this.net.peerIds().length) this.hostSince = now(); }
   // the host left or went silent: the lowest id among those still here takes over
   _hostLost() {
     if (!this.net) return;
     const lost = this.hostId;
     if (lost !== this.selfId) this.hostFailed.add(lost);
-    const ids = [this.selfId, ...this.net.peerIds()].filter(id => id !== lost && !this.hostFailed.has(id)).sort();
+    const ids = this._hostOrder([this.selfId, ...this.net.peerIds()].filter(id => id !== lost && !this.hostFailed.has(id)));
     const pick = ids[0] || this.selfId;
     if (pick === this.selfId) this._becomeHost();
     else {
@@ -1421,7 +1445,7 @@ export class Game {
     const inp = this.input;
     const L = this.local;
     const sens = (this.settings.sens || 1) * 0.0022 * (this.view.ads > 0.5 ? WEAPONS[L.weapon].adsFov * 0.85 : 1);
-    const inputActive = !this.paused && (document.pointerLockElement != null || this.cursorFree) || this.forceInput;
+    const inputActive = !this.paused && (document.pointerLockElement != null || this.cursorFree || this.touchOn) || this.forceInput;
     if (inputActive && L.alive) {
       this.view.yaw -= inp.dx * sens;
       this.view.pitch -= inp.dy * sens * (this.settings.invert ? -1 : 1);
@@ -1498,7 +1522,7 @@ export class Game {
         } else if (L.mag[L.weapon] <= 0 && inp.clickL) { sfx.dry(); this.reload(L); inp.clickL = false; }
         else if (!W.auto && this.time + 0.12 < L.nextShot) inp.clickL = false; // too early: drop buffered click
       } else if (!W.auto) inp.clickL = false;
-    } else inp.clickL = false;
+    } else if (L.alive) inp.clickL = false;   // while dead a click skips the killcam or changes who you watch
     const spraying = inp.mouseL && inputActive && WEAPONS[L.weapon].auto && this.time - (L.lastShotT ?? -9) < 0.2;
     if (!spraying) {
       L.bloom = Math.max(0, L.bloom - dt * 0.12);
@@ -1546,6 +1570,7 @@ export class Game {
     if (L.alive && !frozen && !holding) {
       mvIn.fwd = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
       mvIn.right = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+      if (inp.stick && this.touchOn && inputActive) { mvIn.fwd = inp.stick.f; mvIn.right = inp.stick.r; }   // direction only, the speed is the same
       mvIn.jump = keys.has('Space');
       mvIn.crouch = keys.has('ShiftLeft');
       mvIn.yaw = this.view.yaw;
@@ -1599,8 +1624,12 @@ export class Game {
         if (this.isHost && this.bots.length) this.net.send('bs', this.bots.map(b => this._stateOf(b.p)));
       }
       if (this.isHost && this.time - this.lastRosterSend > 2) this._sendRoster();
-      if (this.isHost && now() - (this.lastHostSend || 0) > 1) this._announceHost();
-      if (now() - (this.lastHello || 0) > 3) { this.lastHello = now(); this.net.send('hello', { n: this.local.name, c: this.local.color, sk: this.local.skin }); }
+      if (this.isHost && now() - (this.lastHostSend || 0) > 1) {
+        this._announceHost();
+        // a phone hosting for a PC passes the match on between rounds
+        if (this.local.pf === 'm' && this.match.phase === 'warmup') { const pc = this._hostOrder(this.net.peerIds().filter(id => { const p = this.players.get(id); return p && p.pf === 'p' && p.snaps.length > 5 && !this.kicked.has(id); }))[0]; if (pc) this.handOver(pc); }
+      }
+      if (now() - (this.lastHello || 0) > 3) { this.lastHello = now(); this.net.send('hello', { n: this.local.name, c: this.local.color, sk: this.local.skin, pf: this.local.pf }); }
       if (!this.isHost && now() - this.hostHeard > 6) this._hostLost();      // host silent: take over / pick next
       if (!this._lastPing || this.time - this._lastPing > 2) { this._lastPing = this.time; this.net.send('ping', now()); }
     }
@@ -1620,6 +1649,7 @@ export class Game {
 
     this.killcam.record();
     this._updateCamera(dt, mdx, mdy);
+    if (!L.alive) inp.clickL = false;
     this.effects.update(dt, this.camera.position);
     this.brk.update(dt);
     if (this.modeCtl && this.modeCtl.update) this.modeCtl.update(dt);
@@ -1804,12 +1834,12 @@ export class Game {
     else if (L.alive && this.plant && this.plant.ph === 'buy' && this.panelOpen !== 'buy') prompt = `Press ${h.kb('buy')} to buy`;
     else if (L.alive) {
       if (blinkActive) prompt = `Press ${h.kb('blink')} to warp to your disc`;
-      else if (W.mag && L.mag[L.weapon] === 0 && !reloading) prompt = `Press ${h.kb('reload')} to reload`;
-      else if (this.match.phase === 'warmup' && this.match.round === 1) prompt = `Press ${h.kb('help')} for controls and abilities`;
+      else if (!h.touch && W.mag && L.mag[L.weapon] === 0 && !reloading) prompt = `Press ${h.kb('reload')} to reload`;
+      else if (!h.touch && this.match.phase === 'warmup' && this.match.round === 1) prompt = `Press ${h.kb('help')} for controls and abilities`;
     }
     h.prompt(prompt);
     if (this.helpUntil !== Infinity && this.time > this.helpUntil) { this.helpShown = false; this.helpUntil = Infinity; }
-    h.help(this.helpShown && this.match.phase !== 'end');
+    h.help(this.helpShown && !h.touch && this.match.phase !== 'end');
     const ranked = this.ranking();
     const rank = ranked.indexOf(L) + 1;
     const leading = ranked[0] === L, top = leading ? ranked[1] : ranked[0];   // who you are racing
@@ -1853,10 +1883,10 @@ export class Game {
       const k = L.killedBy && this.players.get(L.killedBy);
       if (this.plant) {
         const sp = this.plant.spec && this.players.get(this.plant.spec);
-        h.death(this.plant.joinedLate ? null : (k ? k.name : ''), k ? k.color : '#fff', sp ? `Spectating ${sp.name}, click to switch` : 'Out until next round');
+        h.death(this.plant.joinedLate ? null : (k ? k.name : ''), k ? k.color : '#fff', sp ? `Spectating ${sp.name}, ${this.hud.touch ? 'tap' : 'click'} to switch` : 'Out until next round');
       } else if (L.out) {
         const st = this._specState, sp = st && st.spec && this.players.get(st.spec);
-        h.death(k ? k.name : '', k ? k.color : '#fff', sp && sp.alive ? `Out this round. Spectating ${sp.name}, click to switch` : 'Out until the next round');
+        h.death(k ? k.name : '', k ? k.color : '#fff', sp && sp.alive ? `Out this round. Spectating ${sp.name}, ${this.hud.touch ? 'tap' : 'click'} to switch` : 'Out until the next round');
       } else h.death(k ? k.name : '', k ? k.color : '#fff', L.respawnAt - this.time);
     } else h.death(null);
     h.center(this.match.phase === 'warmup' && Math.ceil(this.match.t) > 0 ? String(Math.ceil(this.match.t)) : this.plant && this.plant.joinedLate && !L.alive ? 'NEXT ROUND' : '');
@@ -1865,7 +1895,7 @@ export class Game {
     if (showSb) {
       const w = this.match.winner && this.players.get(this.match.winner);
       const gg = this.modeCtl instanceof GunGame ? this.modeCtl : null;
-      const row = (p) => ({ name: p.name, color: this.displayColor(p), bot: p.isBot, afk: p.afk, host: !!this.net && p.id === this.hostId, score: gg ? `GUN ${gg.level(p) + 1}/${gg.ladder.length}` : p.score, kills: p.kills, deaths: p.deaths, best: p.best, wins: p.wins, caps: p.caps || 0, me: p.isLocal, ping: p.isLocal ? '' : p.isBot ? 'BOT' : (p.ping ? p.ping + 'ms' : ''), money: this.plant && p.team === L.team ? p.money : undefined });
+      const row = (p) => ({ name: p.name, color: this.displayColor(p), bot: p.isBot, pf: p.isBot ? null : p.pf, afk: p.afk, host: !!this.net && p.id === this.hostId, score: gg ? `GUN ${gg.level(p) + 1}/${gg.ladder.length}` : p.score, kills: p.kills, deaths: p.deaths, best: p.best, wins: p.wins, caps: p.caps || 0, me: p.isLocal, ping: p.isLocal ? '' : p.isBot ? 'BOT' : (p.ping ? p.ping + 'ms' : ''), money: this.plant && p.team === L.team ? p.money : undefined });
       let rows;
       if (this.teams) {
         rows = [];

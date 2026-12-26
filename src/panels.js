@@ -10,17 +10,18 @@ export const ITEM_ICONS = { armour: ARMOUR, kit: KIT, nade: ICONS.grenade };
 export const LOADOUT_KEYS = [...PRIMARIES, ...SECONDARIES];
 
 let closeKey = 'B';
-export function setPanelKey(k) { closeKey = k; }
+export function setPanelKey(k) { closeKey = k; }   // null on touch screens
+const click = () => (closeKey === null ? 'Tap' : 'Click');
 export function loadoutHtml(lo, pending, immediate, lockedAt = () => 0) {
   const cur = pending || lo;
   const item = (w, i) => {
     const slot = PRIMARIES.includes(w) ? 'primary' : 'secondary', lk = lockedAt(w);
     return `<div class="gp-item${cur[slot] === w ? ' gp-on' : ''}${lk ? ' gp-off' : ''}" ${lk ? '' : `data-i="${i}"`}>${ICONS[w]}<b>${esc(WEAPONS[w].name)}</b><span>${lk ? `${ICONS.lock} Level ${lk}` : GUN_CLASS[w].length < 4 ? GUN_CLASS[w] : niceName(GUN_CLASS[w])}</span></div>`;
   };
-  return `<div class="gp-head"><h3>Loadout</h3><span class="mono">${pending && !immediate ? 'Applies on your next spawn' : 'Click to equip'}</span></div>
+  return `<div class="gp-head"><h3>Loadout</h3><span class="mono">${pending && !immediate ? 'Applies on your next spawn' : click() + ' to equip'}</span></div>
     <div class="gp-sec">Primary</div><div class="gp-grid">${PRIMARIES.map((w, i) => item(w, i)).join('')}</div>
     <div class="gp-sec">Sidearm</div><div class="gp-grid">${SECONDARIES.map((w, i) => item(w, i + PRIMARIES.length)).join('')}</div>
-    <div class="gp-foot"><span>Click outside or press <kbd>${esc(closeKey)}</kbd> to close</span><button type="button" class="gp-close">Done</button></div>`;
+    <div class="gp-foot"><span>${closeKey === null ? 'Tap outside to close' : `Click outside or press <kbd>${esc(closeKey)}</kbd> to close`}</span><button type="button" class="gp-close">Done</button></div>`;
 }
 
 // items: [{ id, name, icon, price, owned, off, sub }]
@@ -28,5 +29,5 @@ export function buyHtml({ money, items, timeLeft, role }) {
   const card = (it, i) => `<div class="gp-item${it.owned ? ' gp-owned' : ''}${it.off ? ' gp-off' : ''}" data-i="${i}">${it.icon}<b>${esc(it.name)}</b><span>${it.price ? '$' + it.price : 'Free'}${it.sub ? ', ' + esc(it.sub) : ''}</span></div>`;
   return `<div class="gp-head"><h3>Buy menu</h3><span class="mono">${niceName(role)} round, ${Math.max(0, Math.ceil(timeLeft))}s left to buy</span><span class="money">$${money}</span></div>
     <div class="gp-grid">${items.map(card).join('')}</div>
-    <div class="gp-foot"><span>Click to buy. You can carry one primary at a time</span><button type="button" class="gp-close">Done</button></div>`;
+    <div class="gp-foot"><span>${click()} to buy. You can carry one primary at a time</span><button type="button" class="gp-close">Done</button></div>`;
 }

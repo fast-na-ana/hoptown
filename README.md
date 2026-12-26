@@ -45,6 +45,7 @@ A fast-movement multiplayer arena shooter that runs in the browser, built with T
   - Teammates' death spots are marked.
   - Press **M** for the full-screen map.
 - **Bots:** 0–9 bots at Easy, Medium, Hard or Legendary. They pathfind, strafe, jump, throw grenades and knife you up close (see [Bot AI](#bot-ai))
+- **Phones and tablets:** on-screen controls in landscape, in the same rooms as PC players (see [On a phone](#on-a-phone))
 - **Multiplayer:** peer-to-peer, with no game server. Create a room and share the link (see [How multiplayer works](#how-multiplayer-works))
 
 ## How multiplayer works
@@ -64,6 +65,7 @@ flowchart LR
 - **One identity per peer.** Each player has an app-level id, learnt in a small handshake on every link, so the game sees one peer however many links it has to them.
 - **Host-authoritative state.** One player's browser is the host. It owns the match and round state, the bots, and everyone's money and inventory; the others mirror it.
 - **Host election without synchronised clocks.** The player who has been hosting longest wins (ties go to the lower id). Hosts broadcast their hosting *age* rather than a timestamp, so clocks on different machines never need to agree. A newcomer never takes over an existing room, and two rooms that formed separately merge automatically once their players can see each other.
+- **Phones make poor hosts.** Switching apps freezes a phone's browser, so a hosting phone hands the match over the moment it goes to the background, passes it to a PC between rounds if one is there, and never grabs it back. PCs are also preferred when a new host is picked.
 - **Host migration.** If the host leaves or goes silent, the lowest remaining id takes over, rebuilds the bots and re-syncs everyone. The match keeps going.
 
 ## Bot AI
@@ -92,6 +94,16 @@ Medium and Hard sit in between. Other parameters cover turn speed, spray control
 | G | Grenade |
 | Q (or E) | Throw the blink disc. Press again to teleport to it |
 | Tab | Scoreboard |
+
+## On a phone
+Open the same link, press Play and hold the phone sideways. On an iPhone, use Share → Add to Home Screen for full screen.
+
+- **Layout:** follows Call of Duty: Mobile's default. Left thumb: a stick that appears where you touch (pull it far up to lock running), with a hip-fire button above it. Right thumb: drag to look, Fire (aims while you hold it), Aim, Jump, Slide, Reload and Frag. Blink sits under the map. Knife and Use pop up when there is something to stab or use. Tap the weapon bar to swap, the map for the big map and the score for the scoreboard.
+- **Settings → Controls:** look and aiming sensitivity, what the right Fire button does, button opacity, and an editor to move and resize every button.
+- **Aim assist and auto-fire** exist only on phones. Aim assist is light: it slows your aim near an enemy you can see and follows a small part of their movement, and does nothing while your thumb is still. Auto-fire is off by default. Both need a device that passes every phone check (`src/device.js`) and real fingers on the screen, and stop for the rest of the match if a mouse or keyboard is used. Tablets get the controls without the assists.
+- **Tags:** the scoreboard and player list show **Mobile** or **PC** next to each player.
+
+Touch only fills in the same input the keyboard and mouse use (`src/touch.js`), so movement and guns behave exactly the same on every device.
 
 ## Development
 ```

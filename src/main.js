@@ -3,7 +3,7 @@ import { Game } from './game.js';
 import { initAudio, setVolume, setUiVolume, setAmbVolume, uiSound, warmAudio } from './audio.js';
 import { LocalNet, RtcNet } from './net.js';
 import { COLORS, WEAPONS, PRIMARIES, SECONDARIES, DEFAULT_LOADOUT } from './config.js';
-import { ICONS, niceName } from './hud.js';
+import { ICONS, niceName, pfTag } from './hud.js';
 import { ACTIONS, RISKY, loadBinds, buildMap, keyName } from './keybinds.js';
 import { setPanelKey } from './panels.js';
 import { DIFFICULTIES } from './bots.js';
@@ -13,6 +13,8 @@ import { MODES, RULE_OPTIONS, defaultRules, resolveRules, fmtTime, fmtLimit, tim
 import { stepMovement, makeMoveState, emptyInput } from './movement.js';
 import { profile } from './profile.js';
 import { gfxProfile, pixelRatio, gpuInfo, probeGpu } from './gfx.js';
+import { detectDevice } from './device.js';
+import { TouchControls } from './touch.js';
 import { initScreens, paintChip, close as closeScreen, warmThumbs } from './screens.js';
 
 const $ = (id) => document.getElementById(id);
@@ -46,6 +48,11 @@ function applyQuality() {
 applyQuality();
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NoToneMapping;   // colours are authored in display space, see gfx.js
+
+// phones and tablets get on-screen controls; a PC never even builds them
+const DEVICE = detectDevice(GPU.raw + ' ' + GPU.name), TOUCH = DEVICE.touch;
+document.documentElement.classList.toggle('touch', TOUCH);
+let touch = null;
 
 let game = null;
 let last = performance.now();
@@ -312,14 +319,14 @@ function commonOpts() {
   store.set('name', name);
   store.set('bots', +$('bots').value);
   store.set('difficulty', DIFFICULTIES[diffIdx]);
-  return { name, color, settings, skin: profile.skin, finish: profile.finish, att: profile.d.equip.att, bots: +$('bots').value, difficulty: DIFFICULTIES[diffIdx], map: selMap, mode: selMode, rules: rulesFor(selMode), loadout: { ...loadout }, onLoadout: (lo) => setMenuLoadout(lo),
-    panelCursor: (open) => { if (!game || game.forceInput) return; game.cursorFree = open; if (open) { if (document.pointerLockElement) document.exitPointerLock(); } else lock(); } };
+  return { name, color, settings, skin: profile.skin, finish: profile.finish, att: profile.d.equip.att, bots: +$('bots').value, difficulty: DIFFICULTIES[diffIdx], map: selMap, mode: selMode, platform: DEVICE.kind === 'pc' ? 'p' : 'm', rules: rulesFor(selMode), loadout: { ...loadout }, onLoadout: (lo) => setMenuLoadout(lo),
+    panelCursor: (open) => { if (!game || game.forceInput) return; game.cursorFree = open; if (open) { if (document.pointerLockElement) document.exitPointerLock(); } else lock(); if (TOUCH && open) touch.reset(); } };
 }
 
 function randRoom() { return Math.random().toString(36).slice(2, 7).toUpperCase(); }
 
 async function start(mode) {
-  enterLockedFullscreen();
+  if (TOUCH) goLandscape(); else enterLockedFullscreen();
   initAudio(); setVolume(settings.volume);
   const opts = commonOpts();
   if (mode === 'online') {
@@ -340,8 +347,9 @@ async function start(mode) {
   preview.stop(); closeScreen(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   game = new Game(renderer, opts);
   $('menu').style.display = 'none';
+  game.hud.touch = TOUCH; if (TOUCH) { document.body.classList.add('playing'); touch.begin(); }
   game.hud.show(true);
-  if (opts.roomCode) game.hud.feedText(`Online room ${opts.roomCode}. Press Esc to copy the invite link`, '#ffd60a');
+  if (opts.roomCode) game.hud.feedText(TOUCH ? `Room ${opts.roomCode}. Invite friends from the pause menu` : `Online room ${opts.roomCode}. Press Esc to copy the invite link`, '#ffd60a');
   applyKeyLabels();
   game.onKicked = () => { leaveToMenu('You were removed from the room by the host.'); };
   game.input.lastInput = performance.now();
@@ -350,6 +358,8 @@ async function start(mode) {
 
 function leaveToMenu(msg = '') {
   if (game) { game.dispose(); game = null; }
+  document.body.classList.remove('playing');
+  if (TOUCH) { try { if (document.fullscreenElement) document.exitFullscreen(); } catch { } }
   try { if (navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock(); } catch { }
   clearInterval(pauseTimer);
   if (document.pointerLockElement) document.exitPointerLock();
@@ -362,7 +372,7 @@ function leaveToMenu(msg = '') {
 
 $('play-bots').onclick = () => start('offline');
 $('play-online').onclick = () => start('online');
-$('resume').onclick = () => { closePauseSettings(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); $('pause').style.display = 'none'; lock(); };
+$('resume').onclick = () => { if (TOUCH) goLandscape(); closePauseSettings(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); $('pause').style.display = 'none'; lock(); };
 $('copy-code').onclick = async () => {
   const code = game && game.roomCode; if (!code) return;
   const b = $('copy-code'); try { await navigator.clipboard.writeText(code); b.innerHTML = 'Copied'; } catch { b.innerHTML = `Code <b>${code}</b>`; }
@@ -378,7 +388,17 @@ if (params.get('room')) $('room-hint').textContent = 'You were invited to room '
 
 // ---------------------------------------------------------------- input
 const canvas = $('game');
+// the whole screen, sideways. Android can do both; iPhones ignore it (see the rotate card and the home screen tip)
+function goLandscape() {
+  const el = document.documentElement;
+  try {
+    const f = el.requestFullscreen && !document.fullscreenElement ? el.requestFullscreen({ navigationUI: 'hide' }) : null;
+    const turn = () => { try { const o = screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape'); if (o && o.catch) o.catch(() => { }); } catch { } };
+    if (f && f.then) f.then(turn, () => { }); else turn();
+  } catch { }
+}
 function lock() {
+  if (TOUCH) { if (game) { closePauseSettings(); $('pause').style.display = 'none'; clearInterval(pauseTimer); game.paused = false; game.touchOn = true; game.input.lastInput = performance.now(); } return; }
   const fallback = () => { try { const r2 = canvas.requestPointerLock(); if (r2 && r2.catch) r2.catch(() => { }); } catch { } };
   try { const r = canvas.requestPointerLock({ unadjustedMovement: true }); if (r && r.catch) r.catch(fallback); } catch { fallback(); }
 }
@@ -397,7 +417,13 @@ $('panel').addEventListener('click', (e) => {
 document.addEventListener('pointerlockchange', () => {
   if (!game) return;
   if (document.pointerLockElement === canvas) { closePauseSettings(); $('pause').style.display = 'none'; game.paused = false; }
-  else if (!game.forceInput && !game.cursorFree) {
+  else if (!game.forceInput && !game.cursorFree) openPause();
+  if (document.pointerLockElement === canvas) clearInterval(pauseTimer);
+});
+function openPause() {
+    if (!game || $('pause').style.display === 'flex') return;
+    if (TOUCH && game.panelOpen) game.setPanel(null);
+    game.touchOn = false;
     game.input.keys.clear(); game.input.mouseL = false; game.input.mouseR = false;
     $('pause').style.display = 'flex';
     $('pause-bots').value = game.botCount; $('pause-bots-val').textContent = game.botCount; fillRange($('pause-bots'));
@@ -405,9 +431,7 @@ document.addEventListener('pointerlockchange', () => {
     $('pause')._painted = false;
     renderPause();
     clearInterval(pauseTimer); pauseTimer = setInterval(renderPause, 1000);
-  } 
-  if (document.pointerLockElement === canvas) clearInterval(pauseTimer);
-});
+}
 
 // ---------------------------------------------------------------- pause menu (mode-aware)
 let pauseTimer = 0;
@@ -442,12 +466,12 @@ function renderPause() {
     const rows = game.playerList();
     $('plist').innerHTML = rows.map(r => `<div class="prow">
       <span class="dot" style="background:${r.color}"></span><b>${escHtml(r.name)}</b>
-      ${r.me ? '<i class="tag">You</i>' : ''}${r.host ? '<i class="tag host">Host</i>' : ''}${r.afk ? '<i class="tag afk">AFK</i>' : ''}
+      ${r.me ? '<i class="tag">You</i>' : ''}${r.host ? '<i class="tag host">Host</i>' : ''}${pfTag(r.pf)}${r.afk ? '<i class="tag afk">AFK</i>' : ''}
       <span class="ping">${r.me ? '' : (r.ping ? r.ping + 'ms' : '…')}${r.relay ? ' · relay' : ''}</span>
       ${host && !r.me ? `<button class="mini" data-act="${r.afk ? 'return' : 'afk'}" data-id="${r.id}">${r.afk ? 'Return' : 'AFK box'}</button><button class="mini red" data-act="kick" data-id="${r.id}">Kick</button>` : ''}
     </div>`).join('');
     $('plist-hint').textContent = host
-      ? 'The AFK box is a sealed glass room above the map. Players press Enter to come back.'
+      ? `The AFK box is a sealed glass room above the map. Players ${TOUCH ? 'can come back whenever they like' : 'press Enter to come back'}.`
       : (rows.length < 2 ? 'Nobody else here yet. Copy the invite link above.' : '');
   }
 }
@@ -513,7 +537,8 @@ paintBinds(); applyKeyLabels();
 function applyKeyLabels() {
   const labels = {};
   for (const a of ACTIONS) labels[a.id] = binds[a.id] && binds[a.id][0] ? keyName(binds[a.id][0]) : '—';
-  setPanelKey(labels.buy);
+  if (TOUCH) Object.assign(labels, { use: 'Use', buy: 'Bag', blink: 'Blink', reload: 'Reload', drop: 'Bomb', jump: 'Jump' });
+  setPanelKey(TOUCH ? null : labels.buy);
   const kb = (...ids) => ids.map(id => `<kbd>${escHtml(labels[id])}</kbd>`).join('');
   $('pause-keys').innerHTML = [['Jump, double jump, wall jump', kb('jump')], ['Slide / crouch', kb('crouch')], ['Reload', kb('reload')], ['Frag grenade', kb('grenade')], ['Blink disc, again to warp', kb('blink')], ['Quick knife', kb('quickknife')], ['Loadout / buy menu', kb('buy')], ['Scoreboard, map', kb('scores', 'map')]].map(([t, k]) => `<div><span>${t}</span>${k}</div>`).join('');
   if (game) game.hud.setKeys(labels);
@@ -536,7 +561,46 @@ document.addEventListener('keyup', (e) => { if (!game) return; const code = keyM
 // safety net: Ctrl+W etc. during a match asks before leaving
 window.addEventListener('beforeunload', (e) => { if (game && !game.forceInput) { e.preventDefault(); e.returnValue = ''; } });
 window.addEventListener('blur', () => { if (game) { game.input.keys.clear(); game.input.mouseL = false; } });
-window.addEventListener('resize', () => { if (game) game.onResize(); });
+window.addEventListener('resize', () => { if (touch) touch.resize(); if (game) game.onResize(); });
+
+// ---------------------------------------------------------------- phones and tablets
+if (TOUCH) {
+  touch = new TouchControls(DEVICE, store, {
+    getGame: () => game,
+    pause: () => openPause(),
+    // a mouse or keyboard joined in: no more assists this match, and the others see a PC player
+    onForeignInput: () => { if (!game) return; game.local.pf = 'p'; game.lastHello = 0; game.hud.feedText('Mouse or keyboard detected: aim assist is off for this match', '#ffd60a'); },
+  });
+  const o = touch.opt, range = (id, key, fmt) => { const el = $(id), p = () => { $(id + '-val').textContent = fmt(o[key]); fillRange(el); }; el.value = o[key]; el.oninput = () => { touch.set(key, +el.value); p(); }; p(); };
+  range('t-sens', 'sens', v => v.toFixed(2)); range('t-ads', 'adsSens', v => v.toFixed(2)); range('t-op', 'opacity', v => Math.round(v * 100) + '%');
+  const paintFire = () => $('t-fire').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === o.fireMode));
+  $('t-fire').onclick = (e) => { const b = e.target.closest('button'); if (b) { touch.set('fireMode', b.dataset.v); paintFire(); } }; paintFire();
+  for (const [id, key] of [['t-assist', 'assist'], ['t-auto', 'autoFire']]) {
+    const el = $(id); el.checked = DEVICE.phone && o[key]; el.onchange = () => { if (DEVICE.phone) touch.set(key, el.checked); };
+    if (!DEVICE.phone) { el.disabled = true; $(id + '-row').classList.add('na'); $(id + '-s').textContent = 'Phones only'; }
+  }
+  $('t-edit').onclick = () => touch.edit(true);
+  $('invert-t').textContent = 'Invert vertical look'; $('invert-s').textContent = 'Dragging up looks down';
+  // leaving the browser freezes the page, so a hosting phone hands the match over first
+  let hid = 0;
+  const away = () => { if (hid) return; hid = performance.now(); if (game) { touch.reset(); if (game.net) game.handOver(); } };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) away(); else { if (game && performance.now() - hid > 1500) { game.wokeUp(); game.input.lastInput = performance.now(); openPause(); } hid = 0; last = performance.now(); } });
+  window.addEventListener('pagehide', away);
+  // swiping out of full screen on Android opens the pause menu, Resume goes back in
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && game && game.touchOn) openPause(); });
+  if (window.visualViewport) visualViewport.addEventListener('resize', () => { touch.resize(); if (game) game.onResize(); });
+  window.addEventListener('orientationchange', () => setTimeout(() => { touch.resize(); if (game) game.onResize(); }, 250));
+  for (const t of ['gesturestart', 'dblclick']) document.addEventListener(t, (e) => e.preventDefault(), { passive: false });   // no zooming
+  // Play stays in reach while you scroll through modes and maps
+  const quick = $('m-play'), solo = () => !document.querySelector('.start-body[data-s="solo"]').hidden;
+  quick.onclick = () => $(solo() ? 'play-bots' : 'play-online').click();
+  const seen = new Set(), paintQuick = () => { quick.classList.toggle('off', seen.size > 0 || page !== 'play'); quick.firstElementChild.textContent = solo() ? 'Play' : $('online-label').textContent; };
+  const io = new IntersectionObserver((es) => { for (const e of es) seen[e.isIntersecting ? 'add' : 'delete'](e.target); paintQuick(); });
+  io.observe($('play-bots')); io.observe($('play-online'));
+  document.addEventListener('click', () => setTimeout(paintQuick, 0));
+  const app = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone;
+  if (DEVICE.iphone && !app) $('ios-tip').hidden = false;
+}
 
 // ---------------------------------------------------------------- dynamic resolution
 // Keeps the frame rate at the display's refresh rate by lowering the internal resolution (never
@@ -575,7 +639,7 @@ function frame(t = performance.now()) {
   const dt = Math.max(0, Math.min(0.1, (t - last) / 1000)); last = Math.max(last, t);
   if (!game) return;
   const reps = window.__speed || 1;   // tests only: run the sim faster than it renders
-  for (let i = 0; i < reps; i++) game.update(dt);
+  for (let i = 0; i < reps; i++) { if (touch) touch.tick(dt); game.update(dt); }
   game.render();
 }
 requestAnimationFrame(frame);

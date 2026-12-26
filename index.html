@@ -2,13 +2,19 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Hoptown — fast browser FPS</title>
 <meta name="description" content="Hoptown: a fast-movement browser arena shooter. Bunny hop, slide, wall run, blink and frag your friends.">
 <meta name="theme-color" content="#0b0e13">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Hoptown">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%23ffd60a%27/%3E%3Cpath d=%27M9 25 11 7h5l-1 7h4l1-7h5l-2 18h-5l1-7h-4l-1 7z%27 fill=%27%2312151b%27/%3E%3C/svg%3E">
 <link rel="preload" href="fonts/rubik.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=94fedcdc">
+<link rel="stylesheet" href="style.css?v=f76c72a9">
 </head>
 <body>
 <canvas id="game"></canvas>
@@ -63,6 +69,7 @@
           <button type="button" id="play-online" class="cta"><span id="online-label">Create room</span></button>
         </div>
         <p id="status" class="hint status"></p>
+        <p id="ios-tip" class="hint" hidden>For full screen on iPhone: tap Share, then <b>Add to Home Screen</b>, and open Hoptown from there.</p>
       </div>
     </aside>
   </main>
@@ -73,12 +80,12 @@
         <div class="tab-bar"><button type="button" class="tab on" data-tab="settings">General</button><button type="button" class="tab" data-tab="graphics">Graphics</button><button type="button" class="tab" data-tab="audio">Audio</button><button type="button" class="tab" data-tab="controls">Controls</button></div>
         <div class="tab-stack">
           <div class="tab-body on" id="tab-settings">
-            <div class="setrow"><div><b>Mouse sensitivity</b><small>Applies to hip fire and scales while aiming</small></div><div class="ctl"><input id="sens" type="range" min="0.1" max="4" step="0.05"><output id="sens-val"></output></div></div>
+            <div class="setrow pc-only"><div><b>Mouse sensitivity</b><small>Applies to hip fire and scales while aiming</small></div><div class="ctl"><input id="sens" type="range" min="0.1" max="4" step="0.05"><output id="sens-val"></output></div></div>
             <div class="setrow"><div><b>Field of view</b><small>How much you see. Higher feels faster</small></div><div class="ctl"><input id="fov" type="range" min="60" max="100" step="1"><output id="fov-val"></output></div></div>
-            <label class="setrow"><div><b>Invert mouse Y</b><small>Moving the mouse up looks down</small></div><input class="sw-in" id="invert" type="checkbox"><i class="sw-ui"></i></label>
+            <label class="setrow"><div><b id="invert-t">Invert mouse Y</b><small id="invert-s">Moving the mouse up looks down</small></div><input class="sw-in" id="invert" type="checkbox"><i class="sw-ui"></i></label>
             <label class="setrow"><div><b>Damage numbers</b><small>Show the damage you deal next to the crosshair</small></div><input class="sw-in" id="dmgnums" type="checkbox"><i class="sw-ui"></i></label>
             <label class="setrow"><div><b>Killcam</b><small>Replay your death from the killer's view</small></div><input class="sw-in" id="killcam-on" type="checkbox"><i class="sw-ui"></i></label>
-            <label class="setrow"><div><b>Fullscreen and lock browser shortcuts</b><small>Keeps keys like Ctrl+W inside the game (Chrome, Edge)</small></div><input class="sw-in" id="kblock" type="checkbox"><i class="sw-ui"></i></label>
+            <label class="setrow pc-only"><div><b>Fullscreen and lock browser shortcuts</b><small>Keeps keys like Ctrl+W inside the game (Chrome, Edge)</small></div><input class="sw-in" id="kblock" type="checkbox"><i class="sw-ui"></i></label>
           </div>
           <div class="tab-body" id="tab-graphics">
             <div class="gpu-row" id="gpu-row"></div>
@@ -95,8 +102,17 @@
             <div class="setrow"><div><b>Interface sounds</b><small>Clicks and hovers in the menus</small></div><div class="ctl"><input id="uiVol" type="range" min="0" max="1" step="0.05"><output id="uiVol-val"></output></div></div>
           </div>
           <div class="tab-body" id="tab-controls">
-            <div class="binds-head"><p class="hint">Click a key to change it. Esc cancels, Backspace clears.</p><button type="button" class="btn sm" id="binds-reset">Reset to defaults</button></div>
-            <div class="binds" id="binds"></div>
+            <div class="touch-only" id="touch-set">
+              <div class="setrow"><div><b>Look sensitivity</b><small>How far a drag turns you</small></div><div class="ctl"><input id="t-sens" type="range" min="0.3" max="2.5" step="0.05"><output id="t-sens-val"></output></div></div>
+              <div class="setrow"><div><b>Aiming sensitivity</b><small>While looking down the sights</small></div><div class="ctl"><input id="t-ads" type="range" min="0.3" max="2" step="0.05"><output id="t-ads-val"></output></div></div>
+              <div class="setrow"><div><b>Right fire button</b><small>The one above the stick always fires from the hip</small></div><div class="ctl"><div class="seg" id="t-fire"><button type="button" data-v="ads">Aim and fire</button><button type="button" data-v="hip">Hip fire</button></div></div></div>
+              <label class="setrow" id="t-assist-row"><div><b>Aim assist</b><small id="t-assist-s">Slows your aim near an enemy and helps you follow them</small></div><input class="sw-in" id="t-assist" type="checkbox"><i class="sw-ui"></i></label>
+              <label class="setrow" id="t-auto-row"><div><b>Auto-fire</b><small id="t-auto-s">Shoots by itself when the crosshair is on an enemy</small></div><input class="sw-in" id="t-auto" type="checkbox"><i class="sw-ui"></i></label>
+              <div class="setrow"><div><b>Button opacity</b></div><div class="ctl"><input id="t-op" type="range" min="0.3" max="1" step="0.05"><output id="t-op-val"></output></div></div>
+              <div class="setrow"><div><b>Button layout</b><small>Move and resize every button</small></div><div class="ctl end"><button type="button" class="btn" id="t-edit">Edit layout</button></div></div>
+            </div>
+            <div class="binds-head pc-only"><p class="hint">Click a key to change it. Esc cancels, Backspace clears.</p><button type="button" class="btn sm" id="binds-reset">Reset to defaults</button></div>
+            <div class="binds pc-only" id="binds"></div>
             <p class="hint" id="binds-warn"></p>
           </div>
         </div>
@@ -104,6 +120,7 @@
     </section>
   </main>
 
+  <button type="button" id="m-play" class="cta touch-only off"><span>Play</span></button>
   <div id="screen" class="screen" hidden></div>
 </div>
 
@@ -154,7 +171,7 @@
   <div id="hitmarker"><i></i><i></i><i></i><i></i></div>
   <b id="dmg-num"></b>
   <div id="prompt"></div>
-  <div id="afk-banner"><b>AFK box</b><span>You can't shoot or be shot here. Press <kbd>Enter</kbd> to rejoin.</span></div>
+  <div id="afk-banner"><b>AFK box</b><span>You can't shoot or be shot here.<span class="pc-only"> Press <kbd>Enter</kbd> to rejoin.</span></span></div>
   <div id="fps"></div>
   <div id="announce"></div>
   <div id="notice"></div>
@@ -229,6 +246,6 @@
 </div>
 
 <noscript>Hoptown needs JavaScript and WebGL.</noscript>
-<script type="module" src="dist/game.js?v=f276cb1b"></script>
+<script type="module" src="dist/game.js?v=98f8de00"></script>
 </body>
 </html>
