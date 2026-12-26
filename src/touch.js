@@ -10,6 +10,7 @@
 // The mouse code path never calls them, so there is nothing on a PC to switch on.
 import { ICONS } from './hud.js';
 import { WEAPONS, KNIFE, MOVE, PLAYER } from './config.js';
+import { view } from './view.js';
 
 const $ = (id) => document.getElementById(id);
 const wrap = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
@@ -112,7 +113,7 @@ export class TouchControls {
   }
 
   resize() {
-    const h = window.innerHeight, w = window.innerWidth, long = Math.max(w, h), short = Math.min(w, h);
+    const { w, h } = view, long = Math.max(w, h), short = Math.min(w, h);
     this.u = clamp(Math.min(short / 39, long / 82), 7.4, 13);
     document.documentElement.style.setProperty('--tu', this.u.toFixed(2) + 'px');
   }
@@ -137,7 +138,7 @@ export class TouchControls {
       const hit = c.target.closest ? c.target.closest('[data-b]') : null, id = hit && hit.dataset.b;
       const f = { id, x: c.clientX, y: c.clientY, x0: c.clientX, y0: c.clientY, t0: performance.now(), el: hit, look: false };
       if (id) hit.classList.add('down');
-      const left = !id && c.clientX < window.innerWidth * 0.42;
+      const left = !id && c.clientX - view.x < view.w * 0.42;
       if (!g.local.alive && id !== 'pause' && id !== 'guns' && id !== 'rejoin') { g.input.clickL = true; if (!left) { f.dead = true; this.t.set(c.identifier, f); continue; } }   // skip the killcam / next teammate
       if (id === 'pause') { this.reset(); this.hooks.pause(); return; }
       if (id === 'guns') { g.input.pressed.add('KeyB'); continue; }
@@ -187,8 +188,8 @@ export class TouchControls {
 
   // ---------------------------------------------------------------- the stick
   _stickBase(f) {
-    const u = this.u, r = STICK.r * u, W = window.innerWidth, H = window.innerHeight;
-    f.bx = clamp(f.x0, r * 0.7, W * 0.42); f.by = clamp(f.y0, r, H - r * 0.7);
+    const u = this.u, r = STICK.r * u;
+    f.bx = clamp(f.x0, view.x + r * 0.7, view.x + view.w * 0.42); f.by = clamp(f.y0, view.y + r, view.y + view.h - r * 0.7);
     this.stickEl.style.transform = 'none';
     const b = this.stickEl.getBoundingClientRect();
     this.stickEl.style.transform = `translate(${f.bx - (b.left + b.width / 2)}px, ${f.by - (b.top + b.height / 2)}px)`;
@@ -295,7 +296,7 @@ export class TouchControls {
     // looking around
     let dx = this.lx, dy = this.ly; this.lx = this.ly = 0;
     const speed = Math.hypot(dx, dy) / Math.max(dt * 1000, 4), gain = clamp(0.8 + speed * 0.28, 0.8, 1.55);   // quick flicks turn further
-    const k = 0.0056 * this.opt.sens * (v.ads > 0.5 ? this.opt.adsSens : 1) * gain * (390 / clamp(Math.min(window.innerHeight, window.innerWidth), 320, 560));
+    const k = 0.0056 * this.opt.sens * (v.ads > 0.5 ? this.opt.adsSens : 1) * gain * (390 / clamp(Math.min(view.h, view.w), 320, 560));
     let yaw = dx * k, pitch = dy * k;                                    // radians, mouse sign
     if (target) {
       yaw *= 1 - ASSIST.slow * target.t; pitch *= 1 - ASSIST.slow * target.t;
@@ -396,7 +397,7 @@ export class TouchControls {
   _editMove(e) {
     const d = this.drag; if (!d) return; stop(e);
     for (const c of e.changedTouches) if (c.identifier === d.k) {
-      const L = LAYOUT[d.id], o = this._lay(d.id), W = window.innerWidth / this.u, H = window.innerHeight / this.u, dx = (c.clientX - d.x) / this.u, dy = (c.clientY - d.y) / this.u;
+      const L = LAYOUT[d.id], o = this._lay(d.id), W = view.w / this.u, H = view.h / this.u, dx = (c.clientX - d.x) / this.u, dy = (c.clientY - d.y) / this.u;
       const nx = d.ox + (L.side === 'l' ? dx : -dx), ny = d.oy - dy;
       o.x = clamp(L.x + nx, L.r * 0.8, W - L.r) - L.x; o.y = clamp(L.y + ny, L.r * 0.8, H - L.r) - L.y;
       this.applyLayout();

@@ -15,6 +15,7 @@ import { profile } from './profile.js';
 import { gfxProfile, pixelRatio, gpuInfo, probeGpu } from './gfx.js';
 import { detectDevice } from './device.js';
 import { TouchControls } from './touch.js';
+import { watchView } from './view.js';
 import { initScreens, paintChip, close as closeScreen, warmThumbs } from './screens.js';
 
 const $ = (id) => document.getElementById(id);
@@ -561,7 +562,6 @@ document.addEventListener('keyup', (e) => { if (!game) return; const code = keyM
 // safety net: Ctrl+W etc. during a match asks before leaving
 window.addEventListener('beforeunload', (e) => { if (game && !game.forceInput) { e.preventDefault(); e.returnValue = ''; } });
 window.addEventListener('blur', () => { if (game) { game.input.keys.clear(); game.input.mouseL = false; } });
-window.addEventListener('resize', () => { if (touch) touch.resize(); if (game) game.onResize(); });
 
 // ---------------------------------------------------------------- phones and tablets
 if (TOUCH) {
@@ -588,8 +588,6 @@ if (TOUCH) {
   window.addEventListener('pagehide', away);
   // swiping out of full screen on Android opens the pause menu, Resume goes back in
   document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && game && game.touchOn) openPause(); });
-  if (window.visualViewport) visualViewport.addEventListener('resize', () => { touch.resize(); if (game) game.onResize(); });
-  window.addEventListener('orientationchange', () => setTimeout(() => { touch.resize(); if (game) game.onResize(); }, 250));
   for (const t of ['gesturestart', 'dblclick']) document.addEventListener(t, (e) => e.preventDefault(), { passive: false });   // no zooming
   // Play stays in reach while you scroll through modes and maps
   const quick = $('m-play'), solo = () => !document.querySelector('.start-body[data-s="solo"]').hidden;
@@ -601,6 +599,8 @@ if (TOUCH) {
   const app = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone;
   if (DEVICE.iphone && !app) $('ios-tip').hidden = false;
 }
+
+watchView(TOUCH, () => { if (touch) touch.resize(); if (game) game.onResize(); });
 
 // ---------------------------------------------------------------- dynamic resolution
 // Keeps the frame rate at the display's refresh rate by lowering the internal resolution (never

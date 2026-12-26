@@ -28,6 +28,7 @@ import { Bot, BOT_NAMES } from './bots.js';
 import { PlantMode } from './plant.js';
 import { loadoutHtml, LOADOUT_KEYS } from './panels.js';
 import { effectiveWeapon } from './attachments.js';
+import { view } from './view.js';
 
 // sheet materials bullets go through (with reduced damage)
 const PENETRABLE = new Set(['plywood', 'drywall', 'bglass']);
@@ -402,8 +403,8 @@ export class Game {
   }
 
   onResize() {
-    const w = window.innerWidth, h = window.innerHeight;
-    this.renderer.setSize(w, h);
+    const { w, h } = view;
+    this.renderer.setSize(w, h, !view.touch);      // on phones the canvas fills its box through CSS, so it can never stretch the page
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     this.vm.setAspect(w / h);
     this.effects.setViewport(h * Math.min(window.devicePixelRatio || 1, this.renderer.getPixelRatio ? this.renderer.getPixelRatio() : 1), this.camera.fov);
@@ -850,7 +851,7 @@ export class Game {
 
   // world points -> screen markers, pinned to the screen edge when off-screen or behind
   _projectWaypoints(list) {
-    const W = innerWidth, H = innerHeight, cam = this.camera, v = this._wpV || (this._wpV = new THREE.Vector3());
+    const W = view.w, H = view.h, cam = this.camera, v = this._wpV || (this._wpV = new THREE.Vector3());
     return list.map(w => {
       v.set(w.pos[0], w.pos[1], w.pos[2]).project(cam);
       let x = (v.x * 0.5 + 0.5) * W, y = (-v.y * 0.5 + 0.5) * H, off = false;

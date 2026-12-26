@@ -16,7 +16,7 @@ console.log('--- phone, aim assist on (the default)'); let p = await phone(b, 'a
 await p.aim(40); const free = await drag(p, -40); await p.aim(1.6); const near = await drag(p, -40); console.log('   same drag: open space', free.toFixed(1) + ' deg, across an enemy', near.toFixed(1) + ' deg');
 ok('aim slows down near an enemy, lightly', near < free * 0.9 && near > free * 0.5, Math.round((1 - near / free) * 100) + '% slower');
 await p.aim(1.6); await p.down(3, 520, 120); await sleep(700); const rest = await p.yaw(); await p.up(3); ok('a resting thumb gets no help at all', Math.abs(rest - 1.6) < 0.01, `moved ${(rest - 1.6).toFixed(3)} deg`);
-let r = await track(p, 4, true); ok('following a strafing enemy while shooting: only part of the way', r.view / r.target > 0.15 && r.view / r.target < 0.7, `enemy moved ${r.target.toFixed(1)} deg, view helped ${r.view.toFixed(1)} deg`);
+let r = await track(p, 4, true); ok('following a strafing enemy while shooting: only part of the way', r.view / r.target > 0.1 && r.view / r.target < 0.4, `enemy moved ${r.target.toFixed(1)} deg, view helped ${r.view.toFixed(1)} deg`);
 await p.G(g => { g.__save = g.world.lineOfSight; g.world.lineOfSight = () => false; }); r = await track(p, 4, true); ok('no help through walls', Math.abs(r.view) < 0.6, r.view.toFixed(2)); await p.G(g => { g.world.lineOfSight = g.__save; });
 await p.G(g => { g.__dist = 60; }); r = await track(p, 9, true); ok('no help beyond 42 m', Math.abs(r.view) < 0.6); await p.G(g => { g.__dist = 13; });
 let m0; await p.aim(0); m0 = await p.mag(); await p.down(3, 520, 120); await sleep(900); ok('auto-fire is off by default', (await p.mag()) === m0); await p.up(3);
