@@ -1,46 +1,39 @@
-// Armory: list, detail, 3D preview, equip + attachments (locked / unlocked), screenshots.
-import puppeteer from 'puppeteer-core';
-const b = await puppeteer.launch({executablePath:'/usr/bin/google-chrome',headless:'new',protocolTimeout:600000,args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-const p = await b.newPage(); await p.setViewport({width:1366,height:860});
-const errs = []; p.on('pageerror', e => errs.push(e.message + ' ' + (e.stack || '').split('\n')[1])); p.on('console', m => { if (m.type() === 'error') errs.push('console: ' + m.text()); });
-await p.goto('http://localhost:8123/index.html?test&nopreview', {waitUntil:'load'});
-await p.evaluate(() => { localStorage.removeItem('hoptown.profile'); });
-await p.reload({ waitUntil: 'load' });
-await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('hoptown.profile')); d.xp = 14000; d.gunKills = { burst: 42, rifle: 8 }; localStorage.setItem('hoptown.profile', JSON.stringify(d)); });
-await p.reload({ waitUntil: 'load' });
-const wait = (ms) => new Promise(r => setTimeout(r, ms));
-await p.evaluate(() => document.querySelector('.navb[data-screen="armory"]').click());
-await wait(900);
+// Armory and locker: weapon list, attachment slots, locked parts to try on, five at most, melee weapons, part pictures,
+// and the locker showing finishes on your guns. Works on a PC and on a phone held sideways.
+import { launch, sleep } from './step-lib.mjs'; import { phone } from './phone-lib.mjs';
+const b = await launch(); let bad = 0; const ok = (n, c, x = '') => { console.log((c ? 'ok   ' : 'FAIL ') + n + (x !== '' ? '  ' + (typeof x === 'string' ? x : JSON.stringify(x)) : '')); if (!c) bad++; };
+const seed = (p, d) => p.evaluate((d) => { localStorage.removeItem('hoptown.profile'); localStorage.removeItem('hoptown.loadout'); const x = { v: 2, id: 'g', xp: 0, stats: {}, gunKills: {}, ach: {}, equip: { skin: 'default', finish: 'factory', att: {} }, seen: {}, ...d }; localStorage.setItem('hoptown.profile', JSON.stringify(x)); }, d).then(() => p.reload({ waitUntil: 'load' }));
+const p = await b.newPage(); await p.setViewport({ width: 1366, height: 860 }); const errs = []; p.on('pageerror', e => errs.push(e.message + ' ' + (e.stack || '').split('\n')[1])); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+await p.goto('http://localhost:8123/index.html?test&nopreview', { waitUntil: 'load' });
+await seed(p, { xp: 30000, gunKills: { burst: 260, rifle: 8 }, stats: { knifeKills: 12 } });   // level 7
+const ev = (f, ...a) => p.evaluate(f, ...a), click = async (s) => { await ev((s) => document.querySelector(s).click(), s); await sleep(250); }, txt = (s) => ev((s) => { const e = document.querySelector(s); return e ? e.innerText.replace(/\s+/g, ' ').trim() : null; }, s), fitted = (g) => ev((g) => window.__t.profile.attachments(g), g);
+await click('.navb[data-screen="armory"]'); await sleep(500);
+ok('12 guns and 3 melee weapons listed, the ones above your level locked', (await ev(() => document.querySelectorAll('.ar-row').length)) === 15 && JSON.stringify(await ev(() => [...document.querySelectorAll('.ar-row.locked')].map(e => e.dataset.armSel).sort())) === '["autosg","brute","lmg"]');
+await click('[data-arm-sel="burst"]'); ok('gun page', await txt('.ad-top h2') === 'Triad BR');
+ok('seven slots', (await ev(() => [...document.querySelectorAll('.at-slot small')].map(e => e.textContent).join())) === 'Muzzle,Barrel,Sight,Underbarrel,Magazine,Stock,Signature');
+await sleep(300); const pics = await ev(() => [...document.querySelectorAll('.at-pic')].map(i => i.src.length)); ok('every part has a picture of its own', pics.length === 3 && pics.every(n => n > 900) && new Set(pics).size === pics.length, pics);
+await click('[data-part="comp"]'); ok('fitting a part', JSON.stringify(await fitted('burst')) === '{"muzzle":"comp"}' && (await txt('.at-n')) === '1 of 5 fitted' && (await ev(() => document.querySelector('[data-part="comp"]').classList.contains('on'))));
+const z = () => ev(() => 0), bars = await ev(() => document.querySelectorAll('.st .up, .st .dn').length); ok('the bars show what changed', bars >= 1, bars);
+await click('[data-part="supp"]'); ok('a locked part is only tried on', JSON.stringify(await fitted('burst')) === '{"muzzle":"comp"}' && (await ev(() => document.querySelector('[data-part="supp"]').classList.contains('peek'))), await txt('[data-part="supp"] .lockline'));
+for (const [s, a] of [['barrel', 'long'], ['sight', 'wide'], ['grip', 'vgrip'], ['mag', 'ext']]) { await click(`[data-atslot="${s}"]`); await click(`[data-part="${a}"]`); }
+await click('[data-atslot="stock"]'); await click('[data-part="light"]'); ok('five parts at most, with a reason', Object.keys(await fitted('burst')).length === 5 && /Five parts at most/.test(await txt('.at-n')), await txt('.at-n'));
+await click('[data-atslot="grip"]'); await click('[data-part="vgrip"]'); await click('[data-atslot="stock"]'); await click('[data-part="light"]'); ok('take one off, fit another', JSON.stringify(await fitted('burst')) === '{"muzzle":"comp","barrel":"long","sight":"wide","mag":"ext","stock":"light"}', await fitted('burst'));
 await p.screenshot({ path: 'test/shots/armory1.png' });
-const r = await p.evaluate(async () => {
-  const w = (ms) => new Promise(r => setTimeout(r, ms));
-  const out = {};
-  out.rows = document.querySelectorAll('.ar-row').length; out.locked = document.querySelectorAll('.ar-row.locked').length;
-  document.querySelector('[data-arm-sel="burst"]').click(); await w(400);
-  out.title = document.querySelector('.ad-top h2').textContent;
-  out.attUnlocked = document.querySelectorAll('.att[data-att]').length; out.attLocked = document.querySelectorAll('.att.locked').length;
-  document.querySelector('[data-arm-equip="burst"]').click(); await w(200);
-  out.loSum = document.getElementById('lo-sum').textContent;
-  for (const id of ['supp', 'ext']) { const b = document.querySelector(`.att[data-att="${id}"]`); if (b) { b.click(); await w(250); } }
-  out.att = JSON.parse(localStorage.getItem('hoptown.profile')).equip.att;
-  out.onCount = document.querySelectorAll('.att.on').length;
-  out.canvas = !!document.querySelector('#ar-prev-slot canvas');
-  // locked attachment can't be equipped
-  const lk = document.querySelector('.att.locked'); if (lk) lk.click(); await w(100);
-  out.attAfterLocked = JSON.parse(localStorage.getItem('hoptown.profile')).equip.att;
-  return out;
-});
-await wait(500);
-await p.screenshot({ path: 'test/shots/armory2.png' });
-// the game sees the attachments
-const g = await p.evaluate(async () => {
-  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-  document.getElementById('bots').value = 0;
-  await window.__start('offline');
-  const g = window.__hoptown.game; const L = g.local;
-  while (g.match.phase !== 'play') await new Promise(r => setTimeout(r, 50));
-  return { weapon: L.weapon, mag: L.mag[L.weapon], W: { mag: g.W(L).mag, supp: !!g.W(L).suppressed, att: g.W(L).att } };
-});
-console.log(JSON.stringify(r)); console.log(JSON.stringify(g));
-console.log('ERR', errs.slice(0, 6));
-await b.close();
+await click('[data-arm-equip="burst"]'); await click('[data-arm-sel="katana"]'); ok('melee page', await txt('.ad-top h2') === 'Moonedge Katana' && /2\.9 m/.test(await txt('.ad-nums')) && !(await ev(() => document.getElementById('at-box'))), await txt('.ad-nums')); await click('[data-arm-equip="katana"]');
+ok('home page shows the whole loadout', /Triad BR.*K-12 Sidearm.*Moonedge Katana/.test((await ev(() => document.getElementById('lo-sum').textContent))), await ev(() => document.getElementById('lo-sum').textContent)); await p.screenshot({ path: 'test/shots/armory2.png' });
+await click('[data-arm-sel="brute"]'); ok('a locked gun can be looked at but not fitted', /level 16/.test(await txt('.ad-eq')) && (await ev(() => [...document.querySelectorAll('.att')].every(e => e.disabled))), await txt('.ad-eq'));
+// ---- locker
+const poly = () => ev(() => window.__t.finishNow());
+await click('.navb[data-screen="locker"]'); await sleep(700); ok('locker opens on the character', (await ev(() => document.querySelector('#lk-view .on').dataset.view)) === 'char');
+await click('[data-eq="finish"][data-id="gold"]'); ok('a locked finish is shown on your primary', (await ev(() => document.querySelector('#lk-view .on').dataset.view)) === 'primary' && /Gold.*Triad BR.*Preview only/.test(await txt('.lk-cap')) && (await poly()) === 'gold', await txt('.lk-cap')); await p.screenshot({ path: 'test/shots/locker_finish.png' });
+await click('[data-view="melee"]'); ok('...and on your melee weapon', /Moonedge Katana/.test(await txt('.lk-cap'))); await click('[data-eq="finish"][data-id="carbon"]'); ok('an unlocked one is equipped', (await ev(() => window.__t.profile.finish)) === 'carbon' && (await poly()) === 'carbon' && !/Preview only/.test(await txt('.lk-cap')));
+await click('[data-eq="skin"][data-id="inferno"]'); ok('a locked skin goes on the character', (await ev(() => document.querySelector('#lk-view .on').dataset.view)) === 'char' && /Inferno.*Preview only/.test(await txt('.lk-cap')) && (await ev(() => window.__t.profile.skin)) === 'default', await txt('.lk-cap'));
+await click('[data-eq="finish"][data-id="magma"]'); await click('.navb[data-page="play"]'); ok('leaving puts the equipped finish back', (await poly()) === 'carbon');
+// ---- in a match
+const g = await ev(async () => { document.getElementById('bots').value = 0; await window.__start('offline'); const g = window.__hoptown.game, L = g.local; return { w: L.weapon, mag: L.mag[L.weapon], cap: g.W(L).mag, fit: Object.keys(g.vm.models.burst.fit), melee: g.meleeOf(L).name, fin: window.__t.finishNow() }; });
+ok('the match uses the build, the melee weapon and the finish', g.w === 'burst' && g.mag === 34 && g.cap === 34 && g.fit.length === 5 && g.melee === 'Moonedge Katana' && g.fin === 'carbon', g); ok('no errors', errs.length === 0, errs.slice(0, 5));
+// ---- phone
+const m = await phone(b, 'iphone'); await seed(m, { xp: 30000, gunKills: { rifle: 500 } }); await sleep(400);
+for (const s of ['armory', 'locker']) { await m.evaluate((s) => document.querySelector(`[data-screen="${s}"]`).click(), s); await sleep(700); const r = await m.evaluate(() => { const e = document.getElementById('screen'), q = document.querySelector('.lk-prev, .ar-list').getBoundingClientRect(); e.scrollTo(0, 500); const r = document.querySelector('.lk-prev, .ar-list').getBoundingClientRect(); return { wide: e.scrollWidth <= e.clientWidth, stays: r.top > 0 && r.top < 90 && r.bottom <= innerHeight + 2, h: [q.height, innerHeight] }; }); ok(`phone ${s}: fits, and the left column stays in view`, r.wide && r.stays, r); await m.screenshot({ path: `test/shots/phone_${s}.png` }); }
+ok('no errors on the phone', m.errs.length === 0, m.errs);
+console.log(bad ? `${bad} FAILED` : 'ALL PASS'); await b.close(); process.exit(bad ? 1 : 0);

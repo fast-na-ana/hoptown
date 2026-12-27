@@ -1,5 +1,5 @@
 // GUN GAME: free-for-all up a ladder of guns. Every kill (or every N kills, a host rule) moves you
-// to the next gun; the last rung is the knife and a knife kill there wins the match. Being knifed
+// to the next gun; the last rung is your melee weapon and a kill with it wins the match. Being knifed
 // drops you a rung. Grenades are off; blink stays. Every client applies the same death events, and
 // the host's roster re-syncs levels every couple of seconds.
 import { WEAPONS } from './config.js';
@@ -30,7 +30,7 @@ export class GunGame {
   _equip(p) {
     const g = this.g, w = this.weaponOf(p);
     if (!p.alive || !g.simulatedHere(p)) return;
-    if (w !== 'knife') p.mag[w] = WEAPONS[w].mag;
+    if (w !== 'knife') p.mag[w] = this.g.W(p, w).mag;
     p.reloadUntil = 0;
     if (p.weapon !== w) {
       p.weapon = w; p.nextShot = Math.max(p.nextShot, g.time + 0.25); p.bloom = 0;
@@ -46,8 +46,8 @@ export class GunGame {
     // knifed: drop a rung
     if (k && msg.w === 'knife' && (v.gg || 0) > 0) {
       v.gg--; v.ggK = 0;
-      if (v.isLocal) { g.hud.announce('HUMILIATED', `${k.name} knifed you · back to ${WEAPONS[this.weaponOf(v)].name}`); }
-      else if (k.isLocal) g.hud.feedText(`You knifed ${v.name} down a rung`, '#ffd60a');
+      if (v.isLocal) { g.hud.announce('HUMILIATED', `${k.name} got you up close, back to ${WEAPONS[this.weaponOf(v)].name}`); }
+      else if (k.isLocal) g.hud.feedText(`You knocked ${v.name} down a rung`, '#ffd60a');
     }
     // suicide (own grenade, fall, ...) also drops a rung
     if ((!k || k === v) && (!msg.k || msg.k === msg.v) && (v.gg || 0) > 0) {
@@ -67,9 +67,9 @@ export class GunGame {
       const w = this.weaponOf(k);
       if (k.isLocal) {
         sfx.levelUp && sfx.levelUp();
-        g.hud.notice(this.level(k) >= last ? 'Final rung: get a knife kill to win' : `${WEAPONS[w].name}, gun ${this.level(k) + 1} of ${this.ladder.length}`);
+        g.hud.notice(this.level(k) >= last ? `Final rung: win with a ${this.g.meleeOf(k).name} kill` : `${WEAPONS[w].name}, gun ${this.level(k) + 1} of ${this.ladder.length}`);
       }
-      if (this.level(k) >= last && !k.isLocal) g.hud.feedText(`${k.name} is on the knife. Stop them!`, k.color);
+      if (this.level(k) >= last && !k.isLocal) g.hud.feedText(`${k.name} is on the last rung. Stop them!`, k.color);
       this._equip(k);
     }
   }

@@ -15,7 +15,7 @@ export function computeAwards(g) {
   const add = (id, title, r, fmt) => { if (r) pool.push({ id, title, p: r.p, text: fmt(r.v, r.p) }); };
   add('streak', 'BEST STREAK', top(p => p.best || 0, 3), v => `${v} in a row`);
   add('hs', 'HEADHUNTER', top(p => p.mHs || 0, 2), v => `${v} headshot kills`);
-  add('knife', 'BLADE RUNNER', top(p => p.mKnife || 0, 1), v => `${v} knife kill${v === 1 ? '' : 's'}`);
+  add('knife', 'BLADE RUNNER', top(p => p.mKnife || 0, 1), v => `${v} melee kill${v === 1 ? '' : 's'}`);
   add('nade', 'DEMOLITION', top(p => p.mNade || 0, 1), v => `${v} grenade kill${v === 1 ? '' : 's'}`);
   add('obj', 'OBJECTIVE ACE', top(p => p.mObj || 0, 1), v => `${v} objective${v === 1 ? '' : 's'}`);
   add('inf', 'PATIENT ZERO', top(p => p.mInf || 0, 2), v => `${v} infected`);

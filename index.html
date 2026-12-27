@@ -14,7 +14,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%23ffd60a%27/%3E%3Cpath d=%27M9 25 11 7h5l-1 7h4l1-7h5l-2 18h-5l1-7h-4l-1 7z%27 fill=%27%2312151b%27/%3E%3C/svg%3E">
 <link rel="preload" href="fonts/rubik.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=2ca971b1">
+<link rel="stylesheet" href="style.css?v=addbc200">
 </head>
 <body>
 <canvas id="game"></canvas>
@@ -45,7 +45,7 @@
         <p id="mode-blurb"></p>
         <div class="brief-rules"><span class="tag">Rules</span><span id="rules-sum"></span>
           <button type="button" class="btn sm" id="rules-btn" aria-haspopup="true" aria-expanded="false">Edit rules</button>
-          <div class="gpop" id="rules-pop" hidden><div class="pop-head"><b>Match rules</b><button type="button" class="pop-x" data-close="rules-pop" aria-label="Close">✕</button></div><div class="rules" id="rules"></div></div>
+          <div class="gpop" id="rules-pop" hidden><div class="pop-head"><b>Match rules</b><button type="button" class="pop-x" data-close="rules-pop" aria-label="Close">✕</button></div><div class="rules" id="rules"></div><label class="setrow vote-sw"><div><b>Map vote</b><small>After a match, real players pick the next map</small></div><input class="sw-in" id="mapvote" type="checkbox"><i class="sw-ui"></i></label></div>
         </div>
       </div>
     </section>
@@ -60,7 +60,7 @@
         <div class="seg" id="start-seg"><button type="button" data-s="solo">Against bots</button><button type="button" data-s="online">Online</button></div>
         <div class="start-body" data-s="solo">
           <div class="field"><label for="bots">Bots <b id="bots-val"></b></label><input id="bots" type="range" min="0" max="9" step="1"></div>
-          <div class="field"><span class="lbl">Difficulty</span><div class="seg" id="diff-seg"><button type="button" data-d="0">Easy</button><button type="button" data-d="1">Medium</button><button type="button" data-d="2">Hard</button><button type="button" data-d="3">Legend</button></div></div>
+          <div class="field"><span class="lbl">Difficulty<em id="diff-xp"></em></span><div class="seg" id="diff-seg"><button type="button" data-d="0">Easy</button><button type="button" data-d="1">Medium</button><button type="button" data-d="2">Hard</button><button type="button" data-d="3">Legend</button></div></div>
           <button type="button" id="play-bots" class="cta"><span>Play</span></button>
         </div>
         <div class="start-body" data-s="online" hidden>
@@ -144,8 +144,8 @@
       <li>Jump along a tall wall holding <kbd>W</kbd> = <b>wall run</b> · <kbd>Space</kbd> to <b>wall jump</b></li>
       <li><kbd>G</kbd> <b>Frag grenade</b> · 2 charges, refills over time · blast knocks you back</li>
       <li><kbd>Q</kbd> <b>Blink</b> · throw the disc, press <kbd>Q</kbd> again to <b>teleport</b> to it</li>
-      <li><kbd>V</kbd> <b>Quick knife</b> · very close range · one hit = one kill · <kbd>4</kbd> to hold it</li>
-      <li><kbd>1</kbd> rifle · <kbd>2</kbd> sniper (scope with <kbd>RMB</kbd>) · <kbd>3</kbd> pistol · <kbd>4</kbd> knife</li>
+      <li><kbd>V</kbd> <b>Quick melee</b> · very close range · one hit = one kill · <kbd>4</kbd> to hold it</li>
+      <li><kbd>1</kbd> rifle · <kbd>2</kbd> sniper (scope with <kbd>RMB</kbd>) · <kbd>3</kbd> pistol · <kbd>4</kbd> melee</li>
       <li><kbd>RMB</kbd> aim · <kbd>R</kbd> reload · <kbd>Tab</kbd> scores · <kbd>M</kbd> big map</li>
       <li>Cyan pads in the backyards launch you onto the roofs</li>
     </ul>
@@ -197,7 +197,8 @@
     <div class="sb-card">
       <h2 id="sb-title"></h2>
       <div id="sb-extra"></div>
-      <table><thead><tr><th>#</th><th>Player</th><th>Score</th><th>Kills</th><th>Deaths</th><th>Streak</th><th>Wins</th><th>Ping</th></tr></thead><tbody id="sb-body"></tbody></table>
+      <div id="sb-side" hidden><div id="sb-vote"></div><div class="sb-act"><button type="button" class="btn" id="sb-leave">Leave game</button><button type="button" class="btn accent" id="sb-now">Start now</button></div></div>
+      <div class="sb-rows"><table><thead><tr><th>#</th><th>Player</th><th>Score</th><th>Kills</th><th>Deaths</th><th>Streak</th><th>Wins</th><th>Ping</th></tr></thead><tbody id="sb-body"></tbody></table></div>
       <p id="sb-footer"></p>
     </div>
   </div>
@@ -235,6 +236,7 @@
           <div class="brief-rules"><span id="pause-rules-sum"></span><button type="button" class="btn sm" id="pause-rules-btn" aria-haspopup="true" aria-expanded="false">Edit rules</button>
             <div class="gpop" id="pause-rules-pop" hidden><div class="pop-head"><b>Match rules</b><button type="button" class="pop-x" data-close="pause-rules-pop" aria-label="Close">✕</button></div><div class="rules" id="pause-rules"></div></div></div>
           <button type="button" id="apply-match" class="btn wide accent">Apply and restart</button>
+          <label class="setrow vote-sw"><div><b>Map vote</b><small>After a match, real players pick the next map</small></div><input class="sw-in" id="pause-mapvote" type="checkbox"><i class="sw-ui"></i></label>
         </div>
       </div>
     </div>
@@ -246,6 +248,6 @@
 </div>
 
 <noscript>Hoptown needs JavaScript and WebGL.</noscript>
-<script type="module" src="dist/game.js?v=3dcf32bc"></script>
+<script type="module" src="dist/game.js?v=1a11862f"></script>
 </body>
 </html>

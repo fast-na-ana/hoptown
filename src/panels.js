@@ -1,5 +1,5 @@
 // HTML for the in-game panels: loadout picker (FFA/TDM/CTF) and buy menu (plant mode).
-import { WEAPONS, PRIMARIES, SECONDARIES, GUN_CLASS } from './config.js';
+import { WEAPONS, MELEE, PRIMARIES, SECONDARIES, GUN_CLASS } from './config.js';
 import { ICONS, niceName } from './hud.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -7,7 +7,8 @@ const ARMOUR = '<svg viewBox="0 0 32 32"><path d="M16 2l12 5v8c0 8-5 13-12 15C9 
 const KIT = '<svg viewBox="0 0 32 32"><path d="M4 9h24v17H4zM11 5h10v4h-3V7h-4v2h-3zM14 12h4v4h4v4h-4v4h-4v-4h-4v-4h4z"/></svg>';
 export const ITEM_ICONS = { armour: ARMOUR, kit: KIT, nade: ICONS.grenade };
 
-export const LOADOUT_KEYS = [...PRIMARIES, ...SECONDARIES];
+export const LOADOUT_KEYS = [...PRIMARIES, ...SECONDARIES, ...Object.keys(MELEE)];
+export const MELEE_NOTE = { knife: 'All-round', sticks: 'Fast, short reach', katana: 'Long reach, slow' };
 
 let closeKey = 'B';
 export function setPanelKey(k) { closeKey = k; }   // null on touch screens
@@ -15,12 +16,13 @@ const click = () => (closeKey === null ? 'Tap' : 'Click');
 export function loadoutHtml(lo, pending, immediate, lockedAt = () => 0) {
   const cur = pending || lo;
   const item = (w, i) => {
-    const slot = PRIMARIES.includes(w) ? 'primary' : 'secondary', lk = lockedAt(w);
-    return `<div class="gp-item${cur[slot] === w ? ' gp-on' : ''}${lk ? ' gp-off' : ''}" ${lk ? '' : `data-i="${i}"`}>${ICONS[w]}<b>${esc(WEAPONS[w].name)}</b><span>${lk ? `${ICONS.lock} Level ${lk}` : GUN_CLASS[w].length < 4 ? GUN_CLASS[w] : niceName(GUN_CLASS[w])}</span></div>`;
+    const m = MELEE[w], slot = m ? 'melee' : PRIMARIES.includes(w) ? 'primary' : 'secondary', lk = lockedAt(w);
+    return `<div class="gp-item${cur[slot] === w ? ' gp-on' : ''}${lk ? ' gp-off' : ''}" ${lk ? '' : `data-i="${i}"`}>${ICONS[w]}<b>${esc((m || WEAPONS[w]).name)}</b><span>${lk ? `${ICONS.lock} Level ${lk}` : m ? MELEE_NOTE[w] : GUN_CLASS[w].length < 4 ? GUN_CLASS[w] : niceName(GUN_CLASS[w])}</span></div>`;
   };
   return `<div class="gp-head"><h3>Loadout</h3><span class="mono">${pending && !immediate ? 'Applies on your next spawn' : click() + ' to equip'}</span></div>
-    <div class="gp-sec">Primary</div><div class="gp-grid">${PRIMARIES.map((w, i) => item(w, i)).join('')}</div>
-    <div class="gp-sec">Sidearm</div><div class="gp-grid">${SECONDARIES.map((w, i) => item(w, i + PRIMARIES.length)).join('')}</div>
+    <div class="gp-sec">Primary</div><div class="gp-grid five">${PRIMARIES.map((w, i) => item(w, i)).join('')}</div>
+    <div class="gp-two"><div><div class="gp-sec">Sidearm</div><div class="gp-grid three">${SECONDARIES.map((w, i) => item(w, i + PRIMARIES.length)).join('')}</div></div>
+      <div><div class="gp-sec">Melee</div><div class="gp-grid three">${Object.keys(MELEE).map((w, i) => item(w, i + PRIMARIES.length + SECONDARIES.length)).join('')}</div></div></div>
     <div class="gp-foot"><span>${closeKey === null ? 'Tap outside to close' : `Click outside or press <kbd>${esc(closeKey)}</kbd> to close`}</span><button type="button" class="gp-close">Done</button></div>`;
 }
 

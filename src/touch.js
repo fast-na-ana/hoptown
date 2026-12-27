@@ -8,8 +8,8 @@
 //   2. the browser itself reports real fingers on the glass right now (synthetic events are ignored),
 //   3. no mouse or keyboard has been used since the match started (one touch of either ends it).
 // The mouse code path never calls them, so there is nothing on a PC to switch on.
-import { ICONS } from './hud.js';
-import { WEAPONS, KNIFE, MOVE, PLAYER } from './config.js';
+import { ICONS, meleeWord } from './hud.js';
+import { WEAPONS, MOVE, PLAYER } from './config.js';
 import { view } from './view.js';
 
 const $ = (id) => document.getElementById(id);
@@ -139,7 +139,7 @@ export class TouchControls {
       const f = { id, x: c.clientX, y: c.clientY, x0: c.clientX, y0: c.clientY, t0: performance.now(), el: hit, look: false };
       if (id) hit.classList.add('down');
       const left = !id && c.clientX - view.x < view.w * 0.42;
-      if (!g.local.alive && id !== 'pause' && id !== 'guns' && id !== 'rejoin') { g.input.clickL = true; if (!left) { f.dead = true; this.t.set(c.identifier, f); continue; } }   // skip the killcam / next teammate
+      if ((!g.local.alive || (g.killcam.active && g.killcam.active.final)) && id !== 'pause' && id !== 'guns' && id !== 'rejoin') { g.input.clickL = true; if (!left) { f.dead = true; this.t.set(c.identifier, f); continue; } }   // skip the killcam / next teammate
       if (id === 'pause') { this.reset(); this.hooks.pause(); return; }
       if (id === 'guns') { g.input.pressed.add('KeyB'); continue; }
       if (id === 'rejoin') { g.input.pressed.add('Enter'); continue; }
@@ -214,7 +214,7 @@ export class TouchControls {
 
   // ---------------------------------------------------------------- buttons
   _press(g, id) {
-    const inp = g.input, W = WEAPONS[g.local.weapon];
+    const inp = g.input, W = g.W(g.local);
     if (id === 'fire' || id === 'lfire') {
       const aimed = id === 'fire' && this.opt.fireMode === 'ads' && !W.melee && !this.ads;
       this.fireHold = { aimed, scope: aimed && !!W.scope };
@@ -265,7 +265,7 @@ export class TouchControls {
   // ---------------------------------------------------------------- every frame, just before game.update
   tick(dt) {
     const g = this.g; if (!g) return;
-    const inp = g.input, L = g.local, W = WEAPONS[L.weapon], v = g.view, on = !!g.touchOn;
+    const inp = g.input, L = g.local, W = g.W(L), v = g.view, on = !!g.touchOn;
     if (!on) { inp.stick = null; this.lx = this.ly = 0; return; }
     if (!L.alive) { if (this.ads || this.fireHold || this.crouchOn || this.crouchAuto || this.runLock) { this.ads = this.crouchOn = this.crouchAuto = this.runLock = false; this.fireHold = null; this.scopeShot = this.adsTail = 0; this.pend = false; inp.keys.delete('ShiftLeft'); this.stickEl.classList.remove('locked'); this._drawStick(null); } }
     for (const k of this.letGo) if (!this.fresh.has(k)) { inp.keys.delete(k); this.letGo.delete(k); }
@@ -344,7 +344,7 @@ export class TouchControls {
   _autoFire(g, L, W, dt, inp) {
     if (!this.opt.autoFire || !this._assistAllowed() || !L.alive || L.afk || W.scope || g.match.phase !== 'play' || g.time < L.reloadUntil || g.panelOpen) { this.autoT = 0; return false; }
     const eye = g.eyeOf(L), d = g.forward(g.view.yaw + g.view.recoilYaw, g.view.pitch + g.view.recoil), tr = g._trace(L, eye, d);
-    const reach = W.melee ? KNIFE.range : W.pellets ? 14 : ASSIST.range;
+    const reach = W.melee ? g.meleeOf(L).range : W.pellets ? 14 : ASSIST.range;
     const hit = tr.target && !tr.layers.length && tr.t < reach && g.time >= tr.target.protectUntil;
     this.autoT = hit ? this.autoT + dt : 0;
     if (this.autoT < ASSIST.autoDelay) return false;
@@ -367,6 +367,7 @@ export class TouchControls {
     const active = !!(L.blink && !L.blink.dead); c(this.b.blink, 'act', active); c(this.b.blink, 'empty', !active && L.blinkCd > 0);
     const cd = Math.round(clamp(L.blinkCd / 6, 0, 1) * 100); if (this._cd !== cd) { this._cd = cd; this.b.blink.style.setProperty('--p', cd + '%'); }
     const rl = g.time < L.reloadUntil ? Math.round((L.reloadUntil - g.time) / (L.reloadDur || 1) * 100) : 0; if (this._rl !== rl) { this._rl = rl; this.b.reload.style.setProperty('--p', rl + '%'); }
+    if (this._mi !== g.hud.meleeIc) { this._mi = g.hud.meleeIc; const s = this.b.knife.querySelector('svg'); if (s) s.outerHTML = ICONS[this._mi]; this.b.knife.querySelector('em').textContent = meleeWord(this._mi); }
     c(this.b.reload, 'gone', !!W.melee); c(this.b.lfire, 'gone', !!W.melee);
     c(this.b.use, 'show', !!(L.alive && ((g.plant && g.plant.actionAvailable(L)) || g.brk.switchNear(L))));
     c(this.b.knife, 'show', !W.melee && L.alive && this._closeEnemy(g, L));

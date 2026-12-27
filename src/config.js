@@ -142,11 +142,18 @@ export const SECONDARIES = ['pistol', 'hcannon', 'mpistol'];
 export const GUNS = [...PRIMARIES, ...SECONDARIES];
 // classes for the armory and buy menu
 export const GUN_CLASS = { rifle: 'RIFLE', burst: 'RIFLE', brute: 'RIFLE', smg: 'SMG', lmg: 'LMG', shotgun: 'SHOTGUN', autosg: 'SHOTGUN', sniper: 'SNIPER', dmr: 'MARKSMAN', pistol: 'PISTOL', hcannon: 'PISTOL', mpistol: 'MACHINE PISTOL' };
-export const DEFAULT_LOADOUT = { primary: 'rifle', secondary: 'pistol' };
+export const DEFAULT_LOADOUT = { primary: 'rifle', secondary: 'pistol', melee: 'knife' };
 
 export const KNIFE = {
   id: 'knife', name: 'Arc Knife', slot: 4,
   range: 2.3, damage: 200, cooldown: 0.5, hitDelay: 0.07, cone: 0.55, speedMul: 1.08,
+};
+// What you can carry in the melee slot. They all kill in one hit; the difference is reach, speed and how fast you run.
+// In the rest of the code the slot is always called 'knife', whatever is in it.
+export const MELEE = {
+  knife: KNIFE,
+  sticks: { ...KNIFE, id: 'sticks', name: 'Kali Sticks', range: 2.05, cooldown: 0.34, speedMul: 1.1 },
+  katana: { ...KNIFE, id: 'katana', name: 'Moonedge Katana', range: 2.9, cooldown: 0.72, speedMul: 1.05 },
 };
 
 export const GRENADE = {

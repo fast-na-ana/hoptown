@@ -141,8 +141,12 @@ export const sfx = {
   pump() { play('pumpBack', null, { gain: 0.7, at: 0.05 }); play('pumpFwd', null, { gain: 0.75, at: 0.27 }); },
   shell() { play('shell', null, { gain: 0.7 }); },
   bolt() { play('rack', null, { gain: 0.6, rate: 0.9, at: 0.08 }); play('pumpFwd', null, { gain: 0.5, rate: 1.25, at: 0.24 }); },
-  inspect() { play('rustle', null, { gain: 0.6, at: 0.08 }); play('rack', null, { gain: 0.3, rate: 1.1, at: 1.35 }); },
-  draw(weapon) { play('draw', null, { gain: 0.6, rate: weapon === 'knife' ? 1.35 : HEAVY.has(weapon) || weapon === 'lmg' ? 0.85 : 1 }); },
+  inspect(melee) {
+    if (melee === 'sticks') { play('rustle', null, { gain: 0.4, at: 0.05 }); play('tok', null, { gain: 0.5, at: 0.44, vary: 0.03 }); play('tok', null, { gain: 0.55, at: 0.79, vary: 0.03 }); play('swing_sticks', null, { gain: 0.3, at: 1.25 }); return; }
+    if (melee === 'katana') { play('draw_katana', null, { gain: 0.3, at: 0.55, rate: 1.2 }); play('swing_katana', null, { gain: 0.4, at: 1.68 }); return; }
+    play('rustle', null, { gain: 0.6, at: 0.08 }); if (melee) play('swing', null, { gain: 0.25, at: 0.6 }); else play('rack', null, { gain: 0.3, rate: 1.1, at: 1.35 });
+  },
+  draw(weapon, melee) { if (weapon === 'knife' && SOUNDS['draw_' + melee]) { play('draw_' + melee, null, { gain: 0.55 }); return; } play('draw', null, { gain: 0.6, rate: weapon === 'knife' ? 1.35 : HEAVY.has(weapon) || weapon === 'lmg' ? 0.85 : 1 }); },
   aim() { play('aim', null, { gain: 0.6 }); },
   hit(head) { if (head) once('head', 30, { gain: 0.55, vary: 0.01 }); else once('hit', 24, { gain: 0.75, vary: 0.02 }); },
   kill() { play('kill', null, { gain: 0.75, vary: 0 }); },
@@ -166,8 +170,11 @@ export const sfx = {
   shatter(pos) { play('shatter', pos, { max: 50, gain: 0.75, wet: wetSoft }); },
   crumble(pos) { play('crumble', pos, { max: 70, gain: 0.85, wet: wetSoft }); },
   blink(pos) { play('blink', pos, { max: 40, gain: 0.6, wet: wetSoft }); },
-  swing(pos) { play('swing', pos, { max: 20, gain: 0.6, vary: 0.06 }); },
-  stab(pos) { play('stab', pos, { max: 25, gain: 0.8 }); },
+  // kind: knife, katana, sticks or claws
+  swing(pos, kind) { play(SOUNDS['swing_' + kind] ? 'swing_' + kind : 'swing', pos, { max: 20, gain: kind === 'katana' ? 0.72 : 0.6, vary: 0.06 }); },
+  stab(pos, kind) { play(SOUNDS['hit_' + kind] ? 'hit_' + kind : 'stab', pos, { max: 25, gain: 0.8, wet: wetSoft }); },
+  clang(pos, kind, s) { if (kind === 'sticks') play('tok', pos, { max: 25, gain: 0.55, vary: 0.05, wet: wetSoft }); else if (s === 'stone' || s === 'metal') play('clang', pos, { max: 25, gain: kind === 'katana' ? 0.45 : 0.35, rate: kind === 'katana' ? 0.88 : 1.12, wet: wetSoft }); else play('thunk', pos, { max: 20, gain: 0.5, vary: 0.06, wet: wetSoft }); },
+  tap(k = 1) { play('tok', null, { gain: 0.35 * k, vary: 0.05, wet: wetSoft }); },
   beep(pos, k = 1) { play('beep', pos, { max: 45, gain: 0.7, rate: 1 + (1 - k) * 0.32, vary: 0 }); },
   plantStart(pos) { play('arm', pos || null, { max: 30, gain: 0.7 }); },
   plantTick() { play('key', null, { gain: 0.7, vary: 0.04 }); },

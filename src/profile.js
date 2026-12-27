@@ -2,9 +2,9 @@
 // For now this is a local "guest" account saved in the browser (localStorage). Everything goes
 // through load()/save() so a cloud account can replace the storage later without touching the
 // rest of the game. Export / import codes let players back their progress up meanwhile.
-import { SKINS, FINISHES, ACHIEVEMENTS, GUN_UNLOCKS, levelFromXp, xpToNext } from './cosmetics.js';
-import { WEAPONS } from './config.js';
-import { ATT_BY_ID, attachmentsFor } from './attachments.js';
+import { SKINS, FINISHES, ACHIEVEMENTS, GUN_UNLOCKS, OLD_RULES, BOT_XP, levelFromXp, xpForLevel, xpToNext } from './cosmetics.js';
+import { WEAPONS, MELEE, GUNS } from './config.js';
+import { attOf, attachmentsFor, cleanAtt } from './attachments.js';
 
 const KEY = 'hoptown.profile';
 export const XP = { kill: 100, head: 25, knife: 50, streak: 25, objective: 150, capture: 250, infect: 100, survive: 300, match: 250, win: 500, podium: 150, roundWin: 200, extract: 400, part: 100, power: 200 };
@@ -14,10 +14,26 @@ const STAT_KEYS = ['kills', 'deaths', 'headshots', 'knifeKills', 'nadeKills', 'a
 
 function fresh() {
   return {
-    v: 1, id: 'guest-' + Math.random().toString(36).slice(2, 10), created: Date.now(), account: 'guest',
+    v: 2, id: 'guest-' + Math.random().toString(36).slice(2, 10), created: Date.now(), account: 'guest',
     xp: 0, stats: Object.fromEntries(STAT_KEYS.map(k => [k, 0])), gunKills: {}, ach: {},
     equip: { skin: 'default', finish: 'factory', att: {} }, seen: {},
+    kept: { skin: [], finish: [], gun: [], att: {} },   // unlocked under earlier, easier rules: stays unlocked
   };
+}
+
+// Version 1 saves: levels came about ten times faster and unlocks were cheaper. The level, everything unlocked and
+// every achievement stay; only what comes next follows the new rules.
+function upgrade(d) {
+  const lv = levelFromXp(+d.xp || 0, OLD_RULES.next), ok = (rules) => Object.keys(rules).filter(k => lv.level >= rules[k]), kills = d.gunKills || {}, eq = (d.equip && d.equip.att) || {};
+  d.kept = { skin: ok(OLD_RULES.skins), finish: ok(OLD_RULES.finishes), gun: ok(OLD_RULES.guns), att: {} };
+  d.xp = xpForLevel(lv.level) + (lv.max ? 0 : Math.floor(lv.into / lv.need * xpToNext(lv.level)));
+  for (const g of GUNS) {
+    const n = kills[g] || 0, got = Object.keys(OLD_RULES.att).filter(a => n >= OLD_RULES.att[a]).map(a => (attOf(g, a) ? a : a === 'vgrip' ? 'heavy' : null)).filter(a => a && attOf(g, a));   // two pistols lost their grip and get the steadier frame instead
+    if (got.length) d.kept.att[g] = got;
+    const a = {}; for (const id of Object.values(eq[g] || {})) { const k = attOf(g, id) || (id === 'vgrip' ? attOf(g, 'heavy') : null); if (k && !a[k.slot]) a[k.slot] = k.id; }   // the light stock moved to the stock slot
+    if (Object.keys(a).length) eq[g] = a; else delete eq[g];
+  }
+  d.v = 2; return d;
 }
 
 class Profile {
@@ -26,10 +42,12 @@ class Profile {
   load() {
     let d = null;
     try { d = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { d = null; }
+    const old = d && (d.v || 1) < 2; if (old) upgrade(d);
     this.d = Object.assign(fresh(), d || {});
+    this.d.kept = Object.assign(fresh().kept, this.d.kept || {});
     this.d.stats = Object.assign(fresh().stats, this.d.stats || {});
     this.d.equip = Object.assign({ skin: 'default', finish: 'factory', att: {} }, this.d.equip || {});
-    if (!d) this.save();
+    if (!d || old) this.save();
   }
   save() { try { localStorage.setItem(KEY, JSON.stringify(this.d)); } catch { } for (const f of this.listeners) f(this); }
   onChange(f) { this.listeners.add(f); return () => this.listeners.delete(f); }
@@ -40,9 +58,11 @@ class Profile {
 
   // ---------------------------------------------------------------- unlocks
   unlocked(u) { return !u || (u.level ? this.level >= u.level : !!this.d.ach[u.ach]); }
-  gunUnlocked(id) { const lv = GUN_UNLOCKS[id]; return !lv || this.level >= lv; }
-  skinUnlocked(id) { const s = SKINS.find(x => x.id === id); return !!s && this.unlocked(s.unlock); }
-  finishUnlocked(id) { const f = FINISHES.find(x => x.id === id); return !!f && this.unlocked(f.unlock); }
+  _kept(kind, id) { return this.d.kept[kind].includes(id); }
+  gunUnlocked(id) { const lv = GUN_UNLOCKS[id]; return !lv || this.level >= lv || this._kept('gun', id); }   // guns and melee weapons
+  skinUnlocked(id) { const s = SKINS.find(x => x.id === id); return !!s && (this.unlocked(s.unlock) || this._kept('skin', id)); }
+  finishUnlocked(id) { const f = FINISHES.find(x => x.id === id); return !!f && (this.unlocked(f.unlock) || this._kept('finish', id)); }
+  attUnlocked(gun, id) { const a = attOf(gun, id); return !!a && (this.gunKills(gun) >= a.kills || (this.d.kept.att[gun] || []).includes(id)); }
   get skin() { return this.skinUnlocked(this.d.equip.skin) ? this.d.equip.skin : 'default'; }
   get finish() { return this.finishUnlocked(this.d.equip.finish) ? this.d.equip.finish : 'factory'; }
   equip(kind, id) {
@@ -50,24 +70,24 @@ class Profile {
     if (kind === 'finish' && this.finishUnlocked(id)) this.d.equip.finish = id;
     this.save();
   }
-  attachments(gun) { return { ...(this.d.equip.att[gun] || {}) }; }
+  attachments(gun) { return cleanAtt(gun, this.d.equip.att[gun]); }
+  // false if it can't be fitted (locked, or the gun is full)
   setAttachment(gun, slot, id) {
-    if (id && (!ATT_BY_ID[id] || ATT_BY_ID[id].slot !== slot || this.gunKills(gun) < ATT_BY_ID[id].kills)) return;
-    const a = this.d.equip.att[gun] = this.d.equip.att[gun] || {};
-    if (id) a[slot] = id; else delete a[slot];
-    this.save();
+    const a = { ...(this.d.equip.att[gun] || {}) }; delete a[slot];
+    if (id) { const k = attOf(gun, id); if (!k || k.slot !== slot || !this.attUnlocked(gun, id)) return false; a[slot] = id; if (cleanAtt(gun, a)[slot] !== id || Object.keys(cleanAtt(gun, a)).length < Object.keys(a).length) return false; }
+    this.d.equip.att[gun] = a; this.save(); return true;
   }
   gunKills(id) { return this.d.gunKills[id] || 0; }
-  achProgress(a) { return Math.min(1, this.stat(a.stat) / a.goal); }
+  achProgress(a) { return this.d.ach[a.id] ? 1 : Math.min(1, this.stat(a.stat) / a.goal); }
   isNew(id) { return !this.d.seen[id]; }
   markSeen(ids) { for (const id of ids) this.d.seen[id] = 1; this.save(); }
 
   // everything that unlocks once a condition is met, for "NEW" badges and the match summary
   unlockList() {
     const out = [];
-    for (const s of SKINS) if (this.unlocked(s.unlock)) out.push({ id: 'skin:' + s.id, kind: 'skin', name: s.name });
-    for (const f of FINISHES) if (this.unlocked(f.unlock)) out.push({ id: 'finish:' + f.id, kind: 'finish', name: f.name });
-    for (const [g, lv] of Object.entries(GUN_UNLOCKS)) if (this.level >= lv && WEAPONS[g]) out.push({ id: 'gun:' + g, kind: 'gun', name: WEAPONS[g].name });
+    for (const s of SKINS) if (this.skinUnlocked(s.id)) out.push({ id: 'skin:' + s.id, kind: 'skin', name: s.name });
+    for (const f of FINISHES) if (this.finishUnlocked(f.id)) out.push({ id: 'finish:' + f.id, kind: 'finish', name: f.name });
+    for (const g in GUN_UNLOCKS) if (this.gunUnlocked(g)) out.push({ id: 'gun:' + g, kind: 'gun', name: (MELEE[g] || WEAPONS[g]).name });
     return out;
   }
 
@@ -88,7 +108,7 @@ class Profile {
     return got;
   }
 
-  // e: { weapon, head, air, slide, wallbang, dist, streak }
+  // e: { weapon, head, air, slide, wallbang, dist, streak, bot: difficulty of the bot you killed (none = a person) }
   onKill(e) {
     if (!this.session) return [];
     this._bump('kills'); this.session.kills++;
@@ -103,14 +123,14 @@ class Profile {
     const attGot = [];
     if (e.weapon) {
       const n = this.d.gunKills[e.weapon] = (this.d.gunKills[e.weapon] || 0) + 1;
-      for (const a of attachmentsFor(e.weapon)) if (a.kills === n) attGot.push({ name: a.name, desc: `New attachment for the ${WEAPONS[e.weapon].name} · equip it in the Armory`, label: 'ATTACHMENT UNLOCKED', icon: '⚙' });
+      for (const a of attachmentsFor(e.weapon)) if (a.kills === n && !(this.d.kept.att[e.weapon] || []).includes(a.id)) attGot.push({ name: a.name, desc: `New part for the ${WEAPONS[e.weapon].name}. Fit it in the Armory`, label: 'Attachment unlocked', icon: '⚙' });
     }
     if (e.streak > this.d.stats.bestStreak) this.d.stats.bestStreak = e.streak;
     // Infection: a survivor who got turned still earns XP for kills / infections, at half rate
-    const k = e.turned ? 0.5 : 1;
+    const k = (e.turned ? 0.5 : 1) * (e.bot ? BOT_XP[e.bot] || 0.6 : 1);
     this._xp(XP.kill * k, e.turned ? 'Kills (turned)' : 'Kills');
     if (e.head) this._xp(XP.head * k, 'Headshots');
-    if (e.weapon === 'knife') this._xp(XP.knife * k, e.turned ? 'Knife kills (turned)' : 'Knife kills');
+    if (e.weapon === 'knife') this._xp(XP.knife * k, e.turned ? 'Melee kills (turned)' : 'Melee kills');
     if (e.streak >= 3) this._xp(XP.streak * k, 'Streaks');
     if (e.infect) { this._bump('infections'); this._xp(XP.infect * k, e.turned ? 'Infections (turned)' : 'Infections'); }
     const got = this._checkAch(); this.save(); return [...got, ...attGot];
@@ -154,7 +174,7 @@ class Profile {
   importCode(code) {
     const d = JSON.parse(decodeURIComponent(escape(atob(String(code).trim()))));
     if (!d || typeof d.xp !== 'number' || !d.stats) throw new Error('not a Hoptown save');
-    localStorage.setItem(KEY, JSON.stringify(d)); this.load(); this.save();
+    localStorage.setItem(KEY, JSON.stringify(d)); this.load(); this.save();   // load() also brings old codes up to date
   }
   reset() { this.d = fresh(); this.save(); }
 }

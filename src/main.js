@@ -2,7 +2,10 @@ import * as THREE from 'three';
 import { Game } from './game.js';
 import { initAudio, setVolume, setUiVolume, setAmbVolume, uiSound, warmAudio } from './audio.js';
 import { LocalNet, RtcNet } from './net.js';
-import { COLORS, WEAPONS, PRIMARIES, SECONDARIES, DEFAULT_LOADOUT } from './config.js';
+import { COLORS, WEAPONS, MELEE, GUNS, PRIMARIES, SECONDARIES, DEFAULT_LOADOUT } from './config.js';
+import { SLOTS, attachmentsFor, effectiveWeapon } from './attachments.js';
+import { xpForLevel, BOT_XP } from './cosmetics.js';
+import { finishNow } from './guns.js';
 import { ICONS, niceName, pfTag } from './hud.js';
 import { ACTIONS, RISKY, loadBinds, buildMap, keyName } from './keybinds.js';
 import { setPanelKey } from './panels.js';
@@ -76,6 +79,7 @@ let diffIdx = DIFFICULTIES.indexOf(store.get('difficulty', 'medium'));
 if (diffIdx < 0) diffIdx = 1;
 function paintSeg() {
   for (const seg of [$('diff-seg'), $('pause-seg')]) seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.d === diffIdx));
+  const xp = BOT_XP[DIFFICULTIES[diffIdx]]; $('diff-xp').textContent = xp < 1 ? `Bot kills give ${Math.round(xp * 100)}% XP` : 'Bot kills give full XP';
 }
 for (const seg of [$('diff-seg'), $('pause-seg')]) seg.addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
@@ -303,10 +307,11 @@ function validLoadout(lo) {
   const out = { ...lo };
   if (!PRIMARIES.includes(out.primary) || !profile.gunUnlocked(out.primary)) out.primary = DEFAULT_LOADOUT.primary;
   if (!SECONDARIES.includes(out.secondary) || !profile.gunUnlocked(out.secondary)) out.secondary = DEFAULT_LOADOUT.secondary;
+  if (!Object.keys(MELEE).includes(out.melee) || !profile.gunUnlocked(out.melee)) out.melee = DEFAULT_LOADOUT.melee;
   return out;
 }
 loadout = validLoadout(loadout);
-function paintLoadout() { $('lo-sum').innerHTML = `<span class="lo-gun">${ICONS[loadout.primary]}<b>${escHtml(WEAPONS[loadout.primary].name)}</b></span><span class="lo-gun">${ICONS[loadout.secondary]}<b>${escHtml(WEAPONS[loadout.secondary].name)}</b></span>`; }
+function paintLoadout() { $('lo-sum').innerHTML = [loadout.primary, loadout.secondary, loadout.melee].map(w => `<span class="lo-gun">${ICONS[w]}<b>${escHtml((MELEE[w] || WEAPONS[w]).name)}</b></span>`).join(''); }
 function setMenuLoadout(lo) { loadout = validLoadout({ ...loadout, ...lo }); store.set('loadout', loadout); paintLoadout(); }
 paintLoadout();
 initScreens({ onNav: (n) => setNav(n || page), getColor: () => color, getName: () => ($('name').value || 'Player').trim().slice(0, 16) || 'Player', getLoadout: () => loadout, setLoadout: (lo) => setMenuLoadout(lo) });
@@ -320,8 +325,8 @@ function commonOpts() {
   store.set('name', name);
   store.set('bots', +$('bots').value);
   store.set('difficulty', DIFFICULTIES[diffIdx]);
-  return { name, color, settings, skin: profile.skin, finish: profile.finish, att: profile.d.equip.att, bots: +$('bots').value, difficulty: DIFFICULTIES[diffIdx], map: selMap, mode: selMode, platform: DEVICE.kind === 'pc' ? 'p' : 'm', rules: rulesFor(selMode), loadout: { ...loadout }, onLoadout: (lo) => setMenuLoadout(lo),
-    panelCursor: (open) => { if (!game || game.forceInput) return; game.cursorFree = open; if (open) { if (document.pointerLockElement) document.exitPointerLock(); } else lock(); if (TOUCH && open) touch.reset(); } };
+  return { name, color, settings, skin: profile.skin, finish: profile.finish, att: profile.d.equip.att, bots: +$('bots').value, difficulty: DIFFICULTIES[diffIdx], map: selMap, mode: selMode, platform: DEVICE.kind === 'pc' ? 'p' : 'm', mapVote: store.get('mapVote', true), rules: rulesFor(selMode), loadout: { ...loadout }, onLoadout: (lo) => setMenuLoadout(lo),
+    panelCursor: (open) => { if (!game || game.forceInput) return; game.cursorFree = open; if (open) { if (document.pointerLockElement) document.exitPointerLock(); } else if ($('pause').style.display !== 'flex') relock(); if (TOUCH && open) touch.reset(); } };
 }
 
 function randRoom() { return Math.random().toString(36).slice(2, 7).toUpperCase(); }
@@ -373,7 +378,7 @@ function leaveToMenu(msg = '') {
 
 $('play-bots').onclick = () => start('offline');
 $('play-online').onclick = () => start('online');
-$('resume').onclick = () => { if (TOUCH) goLandscape(); closePauseSettings(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); $('pause').style.display = 'none'; lock(); };
+$('resume').onclick = () => { if (TOUCH) goLandscape(); closePauseSettings(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); $('pause').style.display = 'none'; if (game && game.endUp && !TOUCH) { clearInterval(pauseTimer); return; } lock(); };
 $('copy-code').onclick = async () => {
   const code = game && game.roomCode; if (!code) return;
   const b = $('copy-code'); try { await navigator.clipboard.writeText(code); b.innerHTML = 'Copied'; } catch { b.innerHTML = `Code <b>${code}</b>`; }
@@ -403,8 +408,10 @@ function lock() {
   const fallback = () => { try { const r2 = canvas.requestPointerLock(); if (r2 && r2.catch) r2.catch(() => { }); } catch { } };
   try { const r = canvas.requestPointerLock({ unadjustedMovement: true }); if (r && r.catch) r.catch(fallback); } catch { fallback(); }
 }
+// taking the mouse back by ourselves (a panel closed, a new round began). Browsers may refuse without a click, so say what to do
+function relock() { lock(); if (!TOUCH) setTimeout(() => { if (game && !game.forceInput && !game.cursorFree && !document.pointerLockElement && $('pause').style.display !== 'flex') game.hud.feedText('Click the game to take control again', '#ffd60a'); }, 500); }
 canvas.addEventListener('click', () => {
-  if (!game || document.pointerLockElement === canvas || $('pause').style.display === 'flex') return;
+  if (!game || game.endUp || document.pointerLockElement === canvas || $('pause').style.display === 'flex') return;
   if (game.panelOpen) { game.setPanel(null); return; }   // click outside the buy/loadout panel closes it
   lock();
 });
@@ -415,6 +422,17 @@ $('panel').addEventListener('click', (e) => {
   const it = e.target.closest('.gp-item[data-i]');
   if (it && !it.classList.contains('gp-off')) game._panelPick(+it.dataset.i);
 });
+// round-end screen: vote, leave, start the next round
+$('scoreboard').addEventListener('click', (e) => {
+  if (!game || !game.endUp) return;
+  const v = e.target.closest('[data-vote]'), sw = e.target.closest('[data-votesw]');
+  if (v) game.vote.cast(v.dataset.vote);
+  else if (sw) setMapVote(sw.dataset.votesw === '1');
+  else if (e.target.closest('#sb-leave')) leaveToMenu();
+  else if (e.target.closest('#sb-now') && game.isHost) game.match.t = Math.min(game.match.t, 1.7);
+});
+function setMapVote(on) { store.set('mapVote', on); $('mapvote').checked = $('pause-mapvote').checked = on; if (game && game.isHost) game.vote.setOn(on); }
+for (const id of ['mapvote', 'pause-mapvote']) { $(id).checked = store.get('mapVote', true); $(id).onchange = () => setMapVote($(id).checked); }
 document.addEventListener('pointerlockchange', () => {
   if (!game) return;
   if (document.pointerLockElement === canvas) { closePauseSettings(); $('pause').style.display = 'none'; game.paused = false; }
@@ -449,6 +467,7 @@ function renderPause() {
   $('pause-online').style.display = online ? '' : 'none';
   $('pause-bots-row').style.display = host ? '' : 'none';
   $('pause-match').style.display = host ? '' : 'none';
+  if (host) $('pause-mapvote').checked = game.vote.on;
   $('pause-host-col').style.display = host ? '' : 'none';
   document.querySelector('.pause-card').classList.toggle('single', !host);
   if (online) {
@@ -541,7 +560,7 @@ function applyKeyLabels() {
   if (TOUCH) Object.assign(labels, { use: 'Use', buy: 'Bag', blink: 'Blink', reload: 'Reload', drop: 'Bomb', jump: 'Jump' });
   setPanelKey(TOUCH ? null : labels.buy);
   const kb = (...ids) => ids.map(id => `<kbd>${escHtml(labels[id])}</kbd>`).join('');
-  $('pause-keys').innerHTML = [['Jump, double jump, wall jump', kb('jump')], ['Slide / crouch', kb('crouch')], ['Reload', kb('reload')], ['Frag grenade', kb('grenade')], ['Blink disc, again to warp', kb('blink')], ['Quick knife', kb('quickknife')], ['Loadout / buy menu', kb('buy')], ['Scoreboard, map', kb('scores', 'map')]].map(([t, k]) => `<div><span>${t}</span>${k}</div>`).join('');
+  $('pause-keys').innerHTML = [['Jump, double jump, wall jump', kb('jump')], ['Slide / crouch', kb('crouch')], ['Reload', kb('reload')], ['Frag grenade', kb('grenade')], ['Blink disc, again to warp', kb('blink')], ['Quick melee', kb('quickknife')], ['Loadout / buy menu', kb('buy')], ['Scoreboard, map', kb('scores', 'map')]].map(([t, k]) => `<div><span>${t}</span>${k}</div>`).join('');
   if (game) game.hud.setKeys(labels);
 }
 
@@ -549,9 +568,10 @@ const gameKeys = new Set(['Space', 'Tab', ...DIGITS, 'Enter']);
 document.addEventListener('keydown', (e) => {
   if (!game || rebinding) return;
   if (e.code === 'Escape' && game.panelOpen) { e.preventDefault(); game.setPanel(null); return; }
+  if (e.code === 'Escape' && game.endUp && $('pause').style.display !== 'flex') { e.preventDefault(); openPause(); return; }
   if (e.code === 'Escape' && document.pointerLockElement) document.exitPointerLock();
   if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
-  const code = keyMap.get(e.code) || (game.panelOpen && DIGITS.includes(e.code) ? e.code : null);
+  const code = keyMap.get(e.code) || ((game.panelOpen || game.endUp) && DIGITS.includes(e.code) ? e.code : null);
   if (code || gameKeys.has(e.code) || e.ctrlKey || e.metaKey) e.preventDefault();
   if (!code) return;
   game.input.lastInput = performance.now();
@@ -658,4 +678,5 @@ if (params.has('test')) {
   window.__start = (mode) => start(mode);
   window.__preview = preview;
   window.__mods = { stepMovement, makeMoveState, emptyInput };
+  window.__t = { GUNS, WEAPONS, MELEE, SLOTS, attachmentsFor, effectiveWeapon, ICONS, profile, xpForLevel, finishNow: () => finishNow };
 }

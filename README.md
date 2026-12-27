@@ -8,37 +8,40 @@ A fast-movement multiplayer arena shooter that runs in the browser, built with T
 ![No server](https://img.shields.io/badge/backend-none-2ea043?style=flat-square)
 
 - **Movement:** bunny hopping, air strafing, double jump, slides, **wall-running and wall jumps** (a wall jump refreshes your double jump), jump pads, and a short grace period to jump after running off a ledge
-- **Weapons:** 12 guns plus the Arc Knife (one hit kills):
+- **Weapons:** 12 guns and three melee weapons:
   - Rifles: VX-9 (auto, spray pattern), Triad BR (3-round burst), Brute AR (slow, hard-hitting).
   - Hornet SMG, Mauler LMG (75 rounds), Breacher-8 pump shotgun, Hailstorm auto shotgun.
   - LR-7 Longbolt sniper (bolt action, scoped), Warden DMR (semi-auto marksman).
   - Sidearms: K-12, Hammer .50, Stinger machine pistol.
+  - Melee (all one hit): the Arc Knife, the fast but short Kali Sticks and the long-reaching Moonedge Katana.
   - Includes bullet holes, wallbangs through thin walls, headshots, and animated reloads, bolt cycling and slashes.
-- **Attachments:** each gun has muzzle, barrel, magazine and grip slots (suppressor, compensator, long barrel, extended mag, laser and more). Attachments unlock with kills on that gun.
-- **Progression:** you level up from XP for kills, objectives and wins. Levels unlock guns, character skins and weapon finishes, and 21 achievements unlock special skins. There is an end-of-match XP breakdown and award shout-outs (MVP, best streak and so on).
-- **Menus:** a Locker (skins and finishes, with a 3D preview), an Armory (every gun, live stats, attachments and a 3D preview) and a Profile (career stats and achievements). For now your account is a local guest profile, and you can back it up with a save code.
+- **Attachments:** every gun has its own themed set, 169 parts in all: the SMG gets a beehive drum, the shotgun a crowbar, the DMR a brick wall for a stock. The jobs are familiar (silencer, long barrel, laser, light stock, scope and so on) and each gun also has one signature part that changes how it plays, like slugs for the shotgun or four-round bursts for the Triad. There are seven slots, you can fit five parts, and they unlock with kills on that gun.
+- **Looks other players see:** your character skin, weapon finish, attachments and melee weapon. A laser is visible to everyone too.
+- **Progression:** you level up from XP for kills, objectives and wins. Levels unlock guns, melee weapons, character skins and weapon finishes, and 21 achievements unlock special skins. Level 5 takes about 40 minutes, level 25 about 20 hours. Bots give less XP than people: 40% on Easy up to 100% on Legendary. There is an end-of-match XP breakdown and award shout-outs (MVP, best streak and so on).
+- **Menus:** a Locker (try skins and finishes on your character or any of your weapons, even locked ones), an Armory (every weapon with live stats, attachments and a 3D preview) and a Profile (career stats and achievements). For now your account is a local guest profile, and you can back it up with a save code.
 - **Look:** blocky pixel art, all of it drawn in code. Every wall, tree, car, gun and character uses the same pixel grid, and sunlight and shadows follow that grid too (see [How it is drawn](#how-it-is-drawn)).
 - **Sound:** every effect is synthesised in the browser: gunshots with room echo, footsteps that change with the surface, reload stages, bullets cracking past, and a background for each map.
 - **Settings:** four tabs (General, Graphics, Audio, Controls) on the home page and in the pause menu. Every change applies straight away, and every key can be rebound.
-- **Killcam:** after you die, a replay from your killer's view with slow motion at the moment of the kill. A final killcam plays at the end of the match.
+- **Killcam:** after you die, a replay from your killer's view with slow motion at the moment of the kill. A grenade kill is replayed from behind the grenade, all the way to the blast. A final killcam plays at the end of the match.
 - **Utility:** frag grenades (with knockback) and a blink disc you throw and then teleport to
 - **Maps** (original layouts, built from classic arena-design principles):
   - **Maple Court:** two houses facing each other across a cul-de-sac, with staggered trucks, side yards and backyards for flanking, and trampolines up to the roofs.
   - **Sunstone:** a desert market town with three lanes (a long road, a mid street with an arch choke, and a covered bazaar) crossing at a central plaza, plus rooftops and walled team bases.
   - **Saltworks:** a 5v5 plant & defuse map in a coastal salt works, with two sites (a boiling-house yard and a sunken boat slip) linked by a terraced mid courtyard.
   - **Drill Hall:** a compact, mirrored indoor warehouse for 1v1 and 2v2. Plywood and drywall can be shot through; concrete and steel stop bullets.
-  - **Hollow Pines** (Infection only): a large (100 × 80 m) research station in the woods at dusk. A fenced station core (generator room, greenhouse, lab wing, garage, workshop with a radio room upstairs, lobby, courtyard) sits inside an outer ring with a watchtower, a chapel and graveyard, a fuel depot, the main gate and a helipad. Boarded windows can be broken (the knife works too) and the depot's red barrels explode.
+  - **Hollow Pines** (Infection only): a large (100 × 80 m) research station in the woods at dusk. A fenced station core (generator room, greenhouse, lab wing, garage, workshop with a radio room upstairs, lobby, courtyard) sits inside an outer ring with a watchtower, a chapel and graveyard, a fuel depot, the main gate and a helipad. Boarded windows can be broken (a melee weapon works too) and the depot's red barrels explode.
 - **Modes:**
   - **Free For All:** first to 20 kills.
   - **Team Deathmatch:** first team to 40 kills.
   - **Capture the Flag:** 3 captures wins. Dropped flags return after 15 seconds, and you can't blink while carrying the flag.
   - **Plant & Defuse:** attackers carry a charge to one of two sites and defenders stop or defuse it. One life per round, money and a buy menu between rounds, and sides swap at half time.
-  - **Gun Game:** each kill moves you up a 13-gun ladder. The last rung is the knife, and a knife kill wins. Getting knifed or killing yourself knocks you down a rung.
+  - **Gun Game:** each kill moves you up a 13-gun ladder. The last rung is your melee weapon, and a kill with it wins. Getting killed up close or killing yourself knocks you down a rung.
   - **Infection** (Call of Duty style, played on Hollow Pines): a 5-round match. Each round, 30% of the lobby (rounded, at least one) starts infected and spawns in the corners; everyone else is a survivor. Infected players are fast, fight with claws (two hits turn a survivor) and respawn every time they die, and each survivor they kill joins them. They get a little tougher every round, while survivors heal more slowly.
     - **Rounds 1–2, Survival (2 min):** survivors win if anyone is still human at the buzzer.
     - **Rounds 3–4, Generator (3 min):** carry 3 parts from the outer ring to the generator room (a carrier who gets turned drops the part), then hold the room while it powers up. Progress pauses while any infected player is inside.
     - **Round 5, Extraction (3 min, worth 2 points):** the landing zone is announced with 60 seconds left and the helicopter lands at 0:30. Only survivors inside the zone at 0:00 get out.
     - The infected win a round by turning everyone, or when the objective fails. Points go to the side you **started** the round on: a survivor who gets turned scores nothing that round, and earns half XP for kills and infections. Sides are reshuffled every round, and the most points after round 5 wins. An objective card on the left and on-screen markers show what to do.
+- **Between rounds:** the scoreboard shows awards and XP, a button to leave the game, and a **map vote**: real players pick the next map, bots don't. The host can turn voting off.
 - **HUD:** a big round clock at the top of the screen (it turns red in the last 30 seconds), respawns, score, kill streaks, kill feed and scoreboard, plus a **minimap**:
   - Teammates are always shown.
   - Enemies appear only while you can see them.
@@ -86,9 +89,10 @@ Medium and Hard sit in between. Other parameters cover turn speed, spray control
 | Space | Jump. Press again in the air to double jump. Hold it to bunny hop. Next to a wall, wall jump |
 | Shift / C | Crouch. Slides if you're running |
 | LMB / RMB | Fire / aim down sights |
-| 1, 2, 3, wheel | Primary / sidearm / knife |
+| 1, 2, 3, wheel | Primary / sidearm / melee |
 | B | Loadout (or the buy menu in Plant & Defuse) |
-| V | Quick knife |
+| V | Quick melee, with a gun still in your hand |
+| F | Inspect your weapon, plant, defuse, use switches |
 | H | Show or hide the in-game help |
 | R | Reload |
 | G | Grenade |
@@ -98,7 +102,7 @@ Medium and Hard sit in between. Other parameters cover turn speed, spray control
 ## On a phone
 Open the same link, press Play and hold the phone sideways. On an iPhone, use Share → Add to Home Screen for full screen.
 
-- **Layout:** follows Call of Duty: Mobile's default. Left thumb: a stick that appears where you touch (pull it far up to lock running), with a hip-fire button above it. Right thumb: drag to look, Fire (aims while you hold it), Aim, Jump, Slide, Reload and Frag. Blink sits under the map. Knife and Use pop up when there is something to stab or use. Tap the weapon bar to swap, the map for the big map and the score for the scoreboard.
+- **Layout:** follows Call of Duty: Mobile's default. Left thumb: a stick that appears where you touch (pull it far up to lock running), with a hip-fire button above it. Right thumb: drag to look, Fire (aims while you hold it), Aim, Jump, Slide, Reload and Frag. Blink sits under the map. Melee and Use pop up when there is something to hit or use. Tap the weapon bar to swap, the map for the big map and the score for the scoreboard.
 - **Settings → Controls:** look and aiming sensitivity, what the right Fire button does, button opacity, and an editor to move and resize every button.
 - **Aim assist and auto-fire** exist only on phones. Aim assist is light: it slows your aim near an enemy you can see and follows a small part of their movement, and does nothing while your thumb is still. Auto-fire is off by default. Both need a device that passes every phone check (`src/device.js`) and real fingers on the screen, and stop for the rest of the match if a mouse or keyboard is used. Tablets get the controls without the assists.
 - **Tags:** the scoreboard and player list show **Mobile** or **PC** next to each player.
@@ -115,7 +119,7 @@ Add `?local=1` to the URL to test multiplayer between tabs of the same browser w
 
 ### Tests
 
-`test/` has over 60 headless-browser scripts (Puppeteer). They open several game clients in one browser over the local transport and check real behaviour: joining, mode rules, rounds and the plant economy, host migration (close the host and check the match continues), map integrity, combat, movement and frame-time performance. Start the dev server, then run any script:
+`test/` has about 80 headless-browser scripts (Puppeteer). They open several game clients in one browser over the local transport and check real behaviour: joining, mode rules, rounds and the plant economy, host migration (close the host and check the match continues), map integrity, combat, movement and frame-time performance. Start the dev server, then run any script:
 
 ```
 npm run serve &
@@ -127,6 +131,8 @@ The scripts expect Chrome at `/usr/bin/google-chrome`.
 Font: Rubik (SIL Open Font License), self-hosted in `fonts/`.
 
 ## Rooms
+- **Countdown:** nobody, bots included, can move or shoot until it ends. Everyone starts on their own spot, away from the others.
+- **Map vote:** on by default. The host can switch it off in the match rules, in the pause menu or on the round-end screen, and then the map stays. The vote closes early once everyone has picked. A tie is decided by a coin toss.
 - **Host tools:** pause with Esc and the player list appears. The host can send a player to the **AFK box**, a sealed glass room above the map where nobody can shoot or be shot, or **kick** them.
 - **AFK:** in an online room, a player who sends no input for 60 seconds is moved to the AFK box automatically. Press **Enter** to rejoin.
 
@@ -136,7 +142,8 @@ Almost everything goes through one small shader (`src/gfx.js`).
 - **Tiles:** small pixel-art textures painted in code (`src/textures.js`), 16 pixels per metre on every surface, with sharp but anti-aliased pixel edges.
 - **Light:** worked out once per pixel of the art rather than per screen pixel. Corners, open sky and lamps are baked when a map loads. The sun never moves, so the whole map's shadows are drawn once, and only moving things are redrawn after that.
 - **Characters** (`src/avatar.js`): one mesh and 15 body parts, posed in code. Feet are placed on the ground with inverse kinematics so they don't slide, and both hands are solved onto whichever gun is held.
-- **Guns** (`src/guns.js`): one set of models is used in first person, in other players' hands, in the Armory and for the Locker pictures.
+- **Guns** (`src/guns.js`): one set of models is used in first person, in other players' hands, in the Armory and for the Locker pictures. A fitted attachment (`src/attparts.js`) replaces the piece it stands in for and is merged into the gun, so a gun with five parts costs no more to draw than a plain one.
+- **Melee moves** (`src/melee.js`): each swing is a short list of key poses joined by a smooth curve, with the arms solved to follow and a trail built from the same curve.
 
 ## Performance
 - **Settings → Graphics** has a quality preset, render resolution, dynamic resolution, shadows, anti-aliasing and an FPS counter. It also shows **which graphics card the browser is using**.

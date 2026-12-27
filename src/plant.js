@@ -2,7 +2,7 @@
 // One life per round, money between rounds, sides swap at half time. The host is authoritative
 // for the round state, the charge and everyone's money / inventory; clients mirror it.
 import * as THREE from 'three';
-import { PLANT, WEAPONS, MATCH, PRIMARIES } from './config.js';
+import { PLANT, WEAPONS, PRIMARIES } from './config.js';
 import { TEAMS, other } from './modes.js';
 import { sfx } from './audio.js';
 import { ICONS } from './hud.js';
@@ -162,7 +162,7 @@ export class PlantMode {
       const lim = g.rules.limit;
       const w = this.score.A >= lim ? 'A' : this.score.B >= lim ? 'B' : null;
       if (w) {
-        m.phase = 'end'; m.t = MATCH.intermission; m.winnerTeam = w; m.winner = null;
+        m.phase = 'end'; m.t = g.vote.breakTime; m.winnerTeam = w; m.winner = null;
         for (const p of g.players.values()) if (p.team === w) p.wins++;
         g._onPhase('end'); g._sendMatch();
       } else this._startRound();

@@ -1,7 +1,7 @@
 // DOM heads-up display. Everything here is cached or pooled: elements are only touched when a value
 // changes, and one-shot effects use the Web Animations API so they never force a page layout.
 import { TEAMS } from './modes.js';
-import { SECONDARIES } from './config.js';
+import { SECONDARIES, MELEE } from './config.js';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -19,6 +19,9 @@ export const ICONS = {
   brute: '<svg viewBox="0 0 64 26"><path d="M1 9h11l2-3h24V3h8v3h4v3h12v5H50l-2 2H36l-1 9h-8l2-9h-6l-3 6h-7l2-6H3l-2 2z"/></svg>',
   mpistol: '<svg viewBox="0 0 44 32"><path d="M2 4h36v4h4v4h-4v1H21l-1 4h3v12h-7V17h-4l-2 9H3l3-13H2z"/></svg>',
   knife: '<svg viewBox="0 0 48 20"><path d="M2 8h14v5H2zM16 6h3v9h-3zM19 8h18c5 0 9 2 9 2s-5 3-12 3H19z"/></svg>',
+  katana: '<svg viewBox="0 0 72 22"><path d="M1 15l3-3 16 3-1 4zM20 11h4v10h-4zM24 14l22-2 18-5 7-5-3 6-10 6-18 4-16 2z"/></svg>',
+  sticks: '<svg viewBox="0 0 48 28"><path d="M2 24l3 3L44 6l-3-4zM1 21l4-2 4 6-4 3zM46 24l-3 3L4 6l3-4zM47 21l-4-2-4 6 4 3z"/></svg>',
+  claws: '<svg viewBox="0 0 40 30"><path d="M4 2l5 1 3 12-1 13-5-12zM15 1l5 1 2 13-1 14-5-13zM26 2l5 1 2 12-2 13-4-12z"/></svg>',
   grenade: '<svg viewBox="0 0 32 32"><circle cx="15" cy="19" r="10"/><path d="M12 6h8v5h-8zM20 7l6-3 1 2-6 3z"/></svg>',
   blink: '<svg viewBox="0 0 32 32"><ellipse cx="16" cy="16" rx="13" ry="5" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="16" cy="16" r="3.5"/><path d="M16 1l4 6h-8zM16 31l-4-6h8z"/></svg>',
   charge: '<svg viewBox="0 0 32 24"><path d="M3 6h26v14H3zM8 2h6v4H8zM20 9h6v4h-6z"/></svg>',
@@ -48,9 +51,11 @@ const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 // small tag that says what a player is on
 export const pfTag = (pf) => pf === 'm' ? ' <i class="tagbot pf m">Mobile</i>' : pf === 'p' ? ' <i class="tagbot pf">PC</i>' : '';
 
+// one word for what is in the melee slot: Knife, Sticks, Katana, Claws
+export const meleeWord = (id) => MELEE[id] ? MELEE[id].name.split(' ').pop() : 'Claws';
 export class Hud {
   constructor() {
-    this.el = $('hud');
+    this.el = $('hud'); this.meleeIc = 'knife';
     this.feed = $('killfeed');
     this.cross = $('crosshair');
     this.hitm = $('hitmarker');
@@ -105,19 +110,24 @@ export class Hud {
       <li>Jump along a tall wall holding ${kb('forward')} to <b>wall run</b>, then ${kb('jump')} to <b>wall jump</b></li>
       <li>${kb('grenade')} <b>frag grenade</b>, the blast also knocks you back</li>
       <li>${kb('blink')} throw the <b>blink</b> disc, ${kb('blink')} again to teleport to it</li>
-      <li>${kb('quickknife')} <b>quick knife</b>, one hit kills at close range</li>
-      <li>${kb('primary')} primary, ${kb('sidearm')} sidearm, ${kb('knife')} knife, <kbd>RMB</kbd> aim, ${kb('reload')} reload</li>
+      <li>${kb('quickknife')} <b>quick melee</b>, one hit kills at close range</li>
+      <li>${kb('primary')} primary, ${kb('sidearm')} sidearm, ${kb('knife')} melee, <kbd>RMB</kbd> aim, ${kb('reload')} reload</li>
       <li>${kb('buy')} loadout or buy menu, ${kb('use')} inspect, plant, defuse, ${kb('drop')} drop the charge</li>
       <li>${kb('scores')} scores, ${kb('map')} big map. Change keys in Settings</li>
     </ul>`;
   }
-  // owned weapons in key order (1 primary, 2 sidearm, 3 knife)
+  // what is in the melee slot: knife, katana, sticks or claws
+  setMelee(id) {
+    if (this.meleeIc === id) return; this.meleeIc = id; const l = this.slotList, ch = this._slots && this._slots.endsWith('+c'); this._slots = null; if (l) this.setSlots(l, ch);
+    const ab = $('ab-melee'); ab.querySelector('.ab-icon').innerHTML = ICONS[id]; ab.querySelector('.ab-text b').textContent = meleeWord(id).toUpperCase();
+  }
+  // owned weapons in key order (1 primary, 2 sidearm, 3 melee)
   setSlots(list, charge = false) {
     const key = list.join(',') + (charge ? '+c' : '');
     if (this._slots === key) return;
     this._slots = key; this.slotList = list;
     const slotKey = (w) => w === 'knife' ? 3 : SECONDARIES.includes(w) ? 2 : 1;
-    $('slots').innerHTML = list.map((w) => `<div class="slot" id="slot-${w}"><i>${slotKey(w)}</i>${ICONS[w]}</div>`).join('')
+    $('slots').innerHTML = list.map((w) => `<div class="slot" id="slot-${w}"><i>${slotKey(w)}</i>${ICONS[w === 'knife' ? this.meleeIc : w]}</div>`).join('')
       + (charge ? `<div class="slot charge" title="You carry the charge"><i>${this.dropKey || 'X'} drop</i>${ICONS.charge}</div>` : '');
     for (const k in this._cache) if (k.startsWith('slot-')) delete this._cache[k];
     for (const k in this._els) if (k.startsWith('slot-')) delete this._els[k];
@@ -284,7 +294,7 @@ export class Hud {
     el.style.display = 'block';
     el.innerHTML = `<div class="kc-bar top"></div><div class="kc-bar bot"></div>
       <div class="kc-tag"><b>${info.final ? 'Final killcam' : 'Killcam'}</b><span class="kc-who" style="color:${info.color}">${esc(info.killer)}<span class="kc-w">${ICONS[info.weapon] || ''}${info.head ? ICONS.hs : ''}</span></span></div>
-      <div class="kc-skip">${info.final ? '' : this.touch ? 'Tap to skip' : `<kbd>${esc(this.key('jump'))}</kbd> or click to skip`}</div><div class="kc-slow">Slow motion</div>`;
+      <div class="kc-skip">${this.touch ? 'Tap to skip' : `<kbd>${esc(this.key('jump'))}</kbd> or click to skip`}</div><div class="kc-slow">Slow motion</div>`;
   }
   killcamSlow(on) { const el = document.querySelector('#killcam .kc-slow'); if (el) el.classList.toggle('on', on); }
 
@@ -319,7 +329,7 @@ export class Hud {
     if (!info) return;
     const pips = info.per > 1 ? `<span class="gg-pips">${Array.from({ length: info.per }, (_, i) => `<i class="${i < info.prog ? 'on' : ''}"></i>`).join('')}</span>` : '';
     const lad = Array.from({ length: info.total }, (_, i) => `<i class="${i < info.level ? 'done' : i === info.level ? 'cur' : ''}"></i>`).join('');
-    this._set('ggbar', 'html', `<div class="gg-top"><b>Gun ${info.level + 1}<small> of ${info.total}</small></b>${pips}<span class="gg-next">${info.next ? `Next ${ICONS[info.next] || ''}` : 'A knife kill wins'}</span></div><div class="gg-lad">${lad}</div>`);
+    this._set('ggbar', 'html', `<div class="gg-top"><b>Gun ${info.level + 1}<small> of ${info.total}</small></b>${pips}<span class="gg-next">${info.next ? `Next ${ICONS[info.next] || ''}` : 'A melee kill wins'}</span></div><div class="gg-lad">${lad}</div>`);
   }
 
   setFlags(f) {
@@ -429,9 +439,23 @@ export class Hud {
     this._set('panel', 'html', html);
   }
   setAfk(on) { this._cls(this._e('afk-banner'), 'on', on); this._cls(this._e('abilities'), 'off', on); this._cls(this._e('weapon'), 'off', on); }
-  scoreboard(show, rows, heading = 'Scoreboard', footer = '') {
-    this._show('scoreboard', show ? 'flex' : 'none');
+  // the next map: a vote among real players, or just what is coming up when voting is off
+  endVote(v, leave) {
+    const side = this._e('sb-side'), on = !!v; if (side.hidden === on) side.hidden = !on;
+    if (!v) return;
+    this._set('sb-leave', 'text', leave); this._show('sb-now', v.host ? '' : 'none');
+    const nm = (id) => niceName((v.maps.find(m => m.id === id) || { name: id }).name), vote = v.on && v.many;
+    const sw = v.host && v.many ? `<button type="button" class="vlink" data-votesw="${v.on ? 0 : 1}">${v.on ? 'Turn voting off' : 'Let players vote'}</button>` : '';
+    const card = (m, i) => `<button type="button" class="vcard${v.mine === m.id ? ' mine' : ''}${v.next === m.id ? ' won' : ''}${v.next && v.next !== m.id ? ' lost' : ''}" data-vote="${m.id}"${v.open ? '' : ' disabled'}><span class="thumb" style="background-image:url(assets/maps/${m.id}.webp)"></span><b>${this.touch ? '' : `<kbd>${i + 1}</kbd>`}${esc(niceName(m.name))}</b>${m.id === v.cur ? '<small>Just played</small>' : ''}<span class="vdots">${m.dots.map(c => `<i style="background:${c}"></i>`).join('')}</span></button>`;
+    this._set('sb-vote', 'html', vote
+      ? `<div class="vote-h"><b>${v.next ? `Next: ${esc(nm(v.next))}` : this.touch ? 'Vote for next map' : 'Vote for the next map'}</b><small>${v.next ? '' : v.of > 1 ? `${v.voted} of ${v.of} voted` : v.mine ? `${this.touch ? 'Tap' : 'Click'} another to change` : 'No vote keeps the map'}</small></div><div class="vote-grid n${v.maps.length}">${v.maps.map(card).join('')}</div>${sw}`
+      : `<div class="vote-h"><b>Next: ${esc(nm(v.cur))}</b><small>Same map</small></div>${sw}`);
+  }
+  scoreboard(show, rows, heading = 'Scoreboard', footer = '', end = false) {
+    this._show('scoreboard', show ? 'flex' : 'none'); this._cls(this.el, 'ended', !!(show && end));
     if (!show) return;
+    this._cls(this._e('scoreboard'), 'end', !!end);
+    if (!end) this.endVote(null);
     this._set('sb-title', 'text', heading);
     this._set('sb-footer', 'text', footer);
     let rank = 0;

@@ -6,6 +6,7 @@ import { pixMat, rgb, WORLD } from './gfx.js';
 
 export const CLOTH = 0, PLATE = 1, GLOW = 2, VISOR = 3, METAL = 4, WOOD = 5, PLAIN = 6, CAMO = 7;
 export const TINTED = 8;   // add to a kind: the part takes the owner's colour (uTint) instead of its own
+export const POLYMER = 16, STEEL = 32;   // on guns: the part takes the owner's weapon finish
 let seed = 1;
 // very dark colours are lifted so they read as dark cloth, not as holes
 export function lift(hex, min) { const c = new THREE.Color(hex), s = c.convertLinearToSRGB(), m = Math.max(s.r, s.g, s.b); if (m >= min) return hex; const k = min / Math.max(0.02, m), a = 0.12 * min; return '#' + [s.r, s.g, s.b].map(v => Math.round(Math.min(1, v * k * 0.88 + a) * 255).toString(16).padStart(2, '0')).join(''); }
@@ -44,14 +45,17 @@ export function tubeGeo(r, len, hex, kind = METAL, tpm = 32, seg = 8, r2 = r) {
 }
 
 // ---------------------------------------------------------------- the shared materials
-let _prop = null;
+let _prop = null, _gun = null;
 // for things standing in the world (players, pickups, doors): lit by the map, casts and receives shadows
 export function propMat() { return _prop || (_prop = pixMat({ detail: true, vcol: true, live: true })); }
-// Per-object state on a shared material: set before each draw. L = { probe, flash, gone, tint, bones }
+// guns in players' hands: the same, plus the owner's weapon finish
+export function gunMat() { return _gun || (_gun = pixMat({ detail: true, vcol: true, live: true, gunFin: true })); }
+// Per-object state on a shared material: set before each draw. L = { probe, flash, gone, tint, bones, fin }
 export function litBy(mesh, L) {
   mesh.onBeforeRender = (r, sc, c, g, mat) => {
     const u = mat.uniforms; if (!u || !u.uProbe) return;
     u.uProbe.value = L.probe; u.uFlash.value = L.flash; u.uGone.value = L.gone; u.uTint.value = L.tint; if (L.bones) u.uBones.value = L.bones;
+    if (L.fin) { const f = L.fin; u.uPolyC.value = f.poly; u.uMetalC.value = f.metal; u.uFinE.value = f.glow; u.uFinK.value = f.tex ? 1 : 0; if (f.tex) u.uFin.value = f.tex; }
     mat.uniformsNeedUpdate = true;
   };
   return mesh;

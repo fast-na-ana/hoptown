@@ -2,8 +2,9 @@
 // The models themselves are built in guns.js; this file only moves them.
 import * as THREE from 'three';
 import { WEAPONS } from './config.js';
-import { firstPersonSet, shellGeo, shellMat, VML } from './guns.js';
+import { firstPersonSet, firstPersonGun, fitKey, GUN_IDS, shellGeo, shellMat, VML } from './guns.js';
 import { flashSprites } from './pixart.js';
+import { KATANA, STICKS, TIMES, curve, mirror, poseQuat } from './melee.js';
 
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const easeOut = (t) => 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3);
@@ -25,26 +26,26 @@ class Spring {
   }
 }
 
+// the arc a blade leaves in the air: a ribbon between two points of the weapon over the last moments of the swing
+const TRAIL = 14;
+function trailMesh() {
+  const g = new THREE.BufferGeometry(), idx = []; for (let i = 0; i < TRAIL - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAIL * 6), 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(TRAIL * 8), 4).setUsage(THREE.DynamicDrawUsage)); g.setIndex(idx);
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })); m.frustumCulled = false; m.visible = false; m.renderOrder = 4; return m;
+}
+const _Z = new THREE.Vector3(0, 0, 1), L_HITS = STICKS.hits.map(mirror), L_EQUIP = mirror(STICKS.equip), L_INSPECT = mirror(STICKS.inspect), L_GUARD = mirror([[0, ...STICKS.guard]])[0].slice(1);
+const _p = [], _q = new THREE.Quaternion(), _a = new THREE.Vector3(), _b = new THREE.Vector3();
+
 export class ViewModel {
-  constructor(accent = '#3ec1ff') {
+  constructor(accent = '#3ec1ff', att = null) {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(58, 1, 0.01, 10);
     this.holder = new THREE.Group(); this.scene.add(this.holder);
-    const set = firstPersonSet(accent);
-    this.models = set.models; this.rig = set.rig;
-    for (const k in this.models) {
-      const m = this.models[k];
-      if (m.mag) m.magScale = m.mag.scale.clone();
-      m.g.visible = false; m.g.scale.setScalar(m.scale); this.holder.add(m.g);
-      if (m.mag) m.magHome = m.mag.position.clone();
-      if (m.left) m.leftHome = m.left.position.clone();
-      if (m.slide) m.slideHome = m.slide.position.clone();
-      if (m.charge) m.chargeHome = m.charge.position.clone();
-      if (m.bolt) m.boltHome = m.bolt.position.clone();
-      if (m.pump) m.pumpHome = m.pump.position.clone();
-      if (m.knife) m.knifeRot = m.knife.rotation.clone();
-    }
-    this.current = 'rifle'; this.models.rifle.g.visible = true;
+    const set = firstPersonSet(accent, att);
+    this.models = {}; this.rig = set.rig; this.P = set.P;
+    for (const k in set.models) this._adopt(k, set.models[k], false);
+    this.current = 'rifle'; this.models.rifle.g.visible = true; this.melee = 'knife'; this.combo = -1; this.comboT = 0;
+    this.trail = trailMesh(); this.holder.add(this.trail);
     this.rig.g.scale.setScalar(0.72); this.scene.add(this.rig.g);
     this.throwT = -1; this.throwDur = 0.36; this.throwRelease = 0.28;
     this.posSpring = new Spring(170, 0.6); this.rotSpring = new Spring(140, 0.55);
@@ -62,17 +63,31 @@ export class ViewModel {
     this.shellIdx = 0;
   }
 
-  get busy() { return this.action === 'slash' || this.action === 'quick'; }
+  // take in a model: where its moving parts rest
+  _adopt(k, m, visible) {
+    this.models[k] = m; m.g.visible = visible; m.g.scale.setScalar(m.scale); this.holder.add(m.g);
+    if (m.mag) m.magHome = m.mag.position.clone();
+    if (m.left) m.leftHome = m.left.position.clone();
+    if (m.slide) m.slideHome = m.slide.position.clone();
+    if (m.charge) m.chargeHome = m.charge.position.clone();
+    if (m.bolt) m.boltHome = m.bolt.position.clone();
+    if (m.pump) m.pumpHome = m.pump.position.clone();
+    if (m.knife) m.knifeRot = m.knife.rotation.clone();
+  }
+  get busy() { return this.action === 'slash' || this.action === 'quick' || this.action === 'stab'; }
 
   // the infected use their claws instead of a knife
   setClaws(on) { if (this.claws === on) return; this.claws = on; if (this.current === 'knife') this._show('knife'); }
-  _show(id) { if (id === 'knife' && this.claws) id = 'claws'; for (const k in this.models) this.models[k].g.visible = k === id; }
+  // what is in the melee slot right now
+  get blade() { return this.claws ? 'claws' : this.melee; }
+  setMelee(id, quiet) { this.melee = id; this.combo = -1; if (this.current !== 'knife' || this.claws) return; this._show('knife'); if (!quiet) this._start('equip', TIMES[id].equip); else this.action = null; }
+  _show(id) { if (id === 'knife') id = this.blade; for (const k in this.models) this.models[k].g.visible = k === id; this.trail.visible = false; }
 
   setWeapon(id, instant = false) {
     if (id === this.current && !instant) return;
     this.current = id; this._show(id);
     this._resetParts();
-    if (!instant) this._start('equip', id === 'knife' ? 0.22 : 0.32); else this.action = null;
+    if (!instant) this._start('equip', id === 'knife' ? TIMES[this.blade].equip : 0.32); else this.action = null;
   }
 
   _resetParts() {
@@ -89,7 +104,7 @@ export class ViewModel {
     }
   }
 
-  _start(action, dur) { this.action = action; this.actionT = 0; this.actionDur = dur; }
+  _start(action, dur) { this.action = action; this.actionT = 0; this.actionDur = dur; const m = this.models[this.blade]; if (m.pose) for (const w of m.parts) { const u = w.userData; if (action === 'equip') u.now = u.hit = null; u.from = u.now ? [...u.now] : null; } }
 
   fire(weapon, W = null) {
     if (this.action === 'inspect') { this.action = null; this._resetParts(); }
@@ -107,19 +122,17 @@ export class ViewModel {
     if (weapon === 'autosg') this._ejectShell(true);
     else if (weapon !== 'sniper' && weapon !== 'shotgun') this._ejectShell();
   }
-  // show the equipped attachments on a gun model
+  // fit a gun with these attachments (rebuilds it, and only when something changed)
   setAttachments(id, att) {
-    const m = this.models[id]; if (!m || !m.attParts) return;
-    const a = att || {};
-    for (const k in m.attParts) m.attParts[k].visible = a.muzzle === k || a.grip === k;
-    const dev = m.attParts[a.muzzle];
-    m.muzzle.position.copy(m.muzzleHome); if (dev && dev.visible) m.muzzle.position.z -= dev.userData.len;
-    if (m.mag) { m.mag.scale.copy(m.magScale); if (a.mag === 'ext') m.mag.scale.y *= 1.32; }
+    const m = this.models[id]; if (!m || !GUN_IDS.includes(id) || m.key === fitKey(id, att)) return;
+    if (id === this.current && this.action && this.action !== 'equip') { this.action = null; this._resetParts(); }
+    const n = firstPersonGun(id, att, this.P); this.holder.remove(m.g); m.g.traverse(o => { if (o.isMesh) o.geometry.dispose(); });
+    this._adopt(id, n, m.g.visible);
   }
   pump(dur) { if (this.current === 'shotgun') this._start('pump', dur); }
   inspect() {
     if (this.action || this.ads > 0.2) return;
-    this._start('inspect', this.current === 'knife' ? 1.6 : 2.3);
+    this._start('inspect', this.current === 'knife' ? TIMES[this.blade].inspect : 2.3); return true;
   }
 
   _ejectShell(red = false) {
@@ -137,20 +150,32 @@ export class ViewModel {
   startReload(dur, shells = 0, W = null) { if (this.current !== 'knife') { this.reloadShells = shells; this.reloadW = W; this._start('reload', dur); } }
   bolt(dur) { if (this.current === 'sniper') this._start('bolt', dur); }
   cancelReload() { if (this.action === 'reload' || this.action === 'inspect') { this.action = null; this._resetParts(); } }
-  slash() { this.clawSide = 1 - (this.clawSide || 0); this._start('slash', 0.42); }
+  slash() { this._swing('slash'); }
+  // a new swing: the next cut of the combo, and whether it lands (decided the moment you click)
+  _swing(action) {
+    this.clawSide = 1 - (this.clawSide || 0); this.combo = this.time - this.comboT < 1.3 ? this.combo + 1 : 0; this.comboT = this.time; this.landed = this._hit; this._hit = null; this.jolt = 0;
+    this._start(action, TIMES[this.blade][action]);
+    if (this.blade === 'sticks') { const h = this.combo % 2, w = this.models.sticks.parts[h]; w.userData.hit = { t: 0, v: (this.combo >> 1) % 2 }; }
+  }
+  // true: hit somebody, false: hit a wall
+  meleeHit(flesh) { this._hit = flesh ? 'hit' : 'wall'; }
   // Off-hand flick; purely visual and runs alongside whatever the gun is doing.
   throwItem(kind = 'nade') {
     const blink = kind === 'blink';
     this.throwT = 0; this.throwDur = blink ? 0.3 : 0.36; this.throwRelease = blink ? 0.27 : 0.28;
     this.rig.nade.visible = !blink; this.rig.disc.visible = blink; this.rig.g.visible = true;
   }
-  quickKnife() { this._show('knife'); this._start('quick', 0.5); }
+  quickKnife() {
+    const f = this.models[this.current] && this.models[this.current].fit;
+    if (f && f.muzzle && f.muzzle.id === 'spike') { this.landed = this._hit; this._hit = null; this._resetParts(); this._start('stab', 0.46); return; }   // a blade under the barrel: stab with the gun itself
+    this._show('knife'); this._swing('quick');
+  }
 
   update(dt, { ads, speed, onGround, mouseDX, mouseDY, sliding, vy = 0 }) {
     dt = Math.max(0, dt);
     this.time += dt;
     const id = this.action === 'quick' ? 'knife' : this.current;
-    const m = this.models[id === 'knife' && this.claws ? 'claws' : id];
+    const m = this.models[id === 'knife' ? this.blade : id];
     const canAds = id !== 'knife' && this.action !== 'reload';
     if (ads && this.action === 'inspect') { this.action = null; this._resetParts(); }
     this.ads += (((ads && canAds) ? 1 : 0) - this.ads) * damp(16, dt);
@@ -185,7 +210,8 @@ export class ViewModel {
     if (this.action) {
       this.actionT += dt;
       const t = this.actionT, D = this.actionDur, k = t / D;
-      if (this.action === 'equip') {
+      if (m.pose && this.action !== 'quick') { /* katana and sticks have their own movements, below */
+      } else if (this.action === 'equip') {
         const e = easeOut(k);
         pos.y -= (1 - e) * 0.22; rx -= (1 - e) * 0.9; rz += (1 - e) * 0.3;
       } else if (this.action === 'reload') {
@@ -206,7 +232,11 @@ export class ViewModel {
         if (k < 0.4) this._shellOut = false;
       } else if (this.action === 'inspect') {
         this._inspectAnim(id, m, k, pos, (a, b, c) => { rx += a; ry += b; rz += c; });
-      } else if (m.claws) { /* posed below */
+      } else if (this.action === 'stab') {
+        const pull = smooth(0, 0.14, k), out = smooth(0.13, 0.27, k), back = smooth(0.42, 1, k), S = out * (1 - back), W = pull * (1 - out);
+        pos.x -= S * 0.085 * (1 - A); pos.y -= S * 0.056 + W * 0.012; pos.z += W * 0.085 - S * 0.12; rx += W * 0.09 + S * 0.085; ry += S * 0.11 - W * 0.05; rz += W * 0.12 - S * 0.14;
+        if (this.landed && k > 0.24) { this.posSpring.kick(0, 0.2, this.landed === 'wall' ? 1.6 : 0.7); this.landed = null; }
+      } else if (m.claws || m.pose) { /* posed below */
       } else if (this.action === 'slash' || this.action === 'quick') {
         const wind = smooth(0, 0.18, k), swing = smooth(0.18, 0.42, k), back = smooth(0.6, 1, k);
         const s = swing - back * swing;
@@ -217,6 +247,7 @@ export class ViewModel {
         rz += -wind * 0.5 + s * 1.1;
         rx += wind * 0.2 - s * 0.3;
         if (this.action === 'quick') { const appear = smooth(0, 0.1, k) * (1 - smooth(0.85, 1, k)); pos.y -= (1 - appear) * 0.25; }
+        if (this.landed && k > 0.3) { this.posSpring.kick(0, 0.2, this.landed === 'wall' ? 1.1 : 0.5); this.rotSpring.kick(this.landed === 'wall' ? 3 : -1.5, 0, 0); this.landed = null; }
       }
       if (this.actionT >= D) {
         const was = this.action; this.action = null; this._resetParts();
@@ -224,6 +255,7 @@ export class ViewModel {
       }
     }
     if (m.claws) this._clawPose(m, pos);
+    if (m.pose) this._meleePose(m, dt, pos); else this.trail.visible = false;
     if (this.throwT >= 0) {
       this.throwT += dt;
       const k = this.throwT / this.throwDur, R = this.rig;
@@ -279,6 +311,43 @@ export class ViewModel {
       h.position.set((i ? 0 : -0.53) + s * W * 0.1 - s * S * 0.36, Math.sin(this.time * 1.9 + i * 2) * 0.012 + W * 0.2 - S * 0.12, W * 0.08 - S * 0.2);
       h.rotation.set(0.1 + W * 0.7 - S * 0.75 + Math.sin(this.time * 1.4 + i) * 0.03, s * (0.12 + S * 0.55), s * (-0.12 - W * 0.5 + S * 0.7));
     });
+  }
+
+  // Katana and sticks. The key poses are in melee.js; this picks the right ones, bends them together and aims the arms.
+  _meleePose(m, dt, pos) {
+    const kat = m.pose === 'katana', act = this.action, k = act ? this.actionT / this.actionDur : 1, cutting = act === 'slash' || act === 'quick';
+    // the blow sticks for a moment when it lands
+    if (cutting && this.landed && k > 0.19) { this.actionT -= dt * 0.72; this.jolt = (this.jolt || 0) + dt; if (this.jolt > 0.075 || k > 0.26) { this.posSpring.kick(0, this.landed === 'wall' ? 0.3 : -0.15, this.landed === 'wall' ? 0.9 : -0.35); this.rotSpring.kick(this.landed === 'wall' ? 4 : -2, 0, 0); this.landed = null; } }
+    if (act === 'quick') { const appear = smooth(0, 0.07, k) * (1 - smooth(0.82, 1, k)); pos.y -= (1 - appear) * 0.3; }
+    let trail = null;
+    m.parts.forEach((w, i) => {
+      const u = w.userData; let K = null, t = k;
+      if (kat) K = cutting ? KATANA.cuts[act === 'quick' ? 0 : this.combo % 3] : act === 'equip' ? KATANA.equip : act === 'inspect' ? KATANA.inspect : null;
+      else {
+        const L = i === 1, h = u.hit;
+        if (h) { h.t += dt / (act === 'quick' ? TIMES.sticks.quick : TIMES.sticks.slash); if (h.t >= 1) u.hit = null; else { K = (L ? L_HITS : STICKS.hits)[h.v]; t = h.t; } }   // each hand finishes its own swing
+        if (!K && act === 'equip') { K = L ? L_EQUIP : STICKS.equip; t = Math.max(0, Math.min(1, k * 1.12 - i * 0.12)); }
+        if (!K && act === 'inspect') { K = L ? L_INSPECT : STICKS.inspect; t = L && k > 0.5 ? Math.max(0.5, k - 0.05) : k; }
+      }
+      const now = K ? curve(K, t, u.p || (u.p = [])) : kat || i === 0 ? (kat ? KATANA : STICKS).guard : L_GUARD;
+      const bl = u.from && act ? smooth(0, 0.06, this.actionT) : 1, n = u.now || (u.now = [...now]);   // ease out of whatever it was doing before
+      if (bl >= 1) { u.from = null; if (act || K) for (let j = 0; j < 9; j++) n[j] = now[j]; else { const q = damp(20, dt); for (let j = 0; j < 9; j++) n[j] += (now[j] - n[j]) * q; } } else for (let j = 0; j < 9; j++) n[j] = u.from[j] + (now[j] - u.from[j]) * bl;
+      w.position.set(n[0], n[1] + Math.sin(this.time * 1.9 + i * 2.2) * 0.0035, n[2]); poseQuat(n, w.quaternion);
+      if (K && (cutting || u.hit) && t > 0.1 && t < 0.56) trail = { K, t, i };
+    });
+    if (m.glint) { const g = act === 'inspect' ? (k - 0.24) / 0.2 : act === 'equip' ? (k - 0.5) / 0.4 : -1; m.glint.visible = g > 0 && g < 1; if (m.glint.visible) m.glint.position.set(0, 0.002 + g * g * 0.05, -0.04 - g * 0.6); }
+    for (const r of m.arms) { _a.copy(r.at).applyQuaternion(r.part.quaternion).multiplyScalar(0.64).add(r.part.position); r.a.position.copy(_a); _b.copy(r.elbow).sub(_a).normalize(); r.a.quaternion.setFromUnitVectors(_Z, _b); }
+    this._trail(m, trail);
+  }
+  _trail(m, T) {
+    this.trail.visible = !!T; if (!T) return;
+    const P = this.trail.geometry.attributes.position.array, C = this.trail.geometry.attributes.color.array, kat = m.pose === 'katana', span = kat ? 0.13 : 0.16, t0 = Math.max(0.085, T.t - span), fade = 1 - smooth(0.36, 0.56, T.t), [near, tip] = m.blade;
+    for (let i = 0; i < TRAIL; i++) {
+      const u = i / (TRAIL - 1), t = t0 + (T.t - t0) * u; curve(T.K, t, _p); poseQuat(_p, _q);
+      for (const [o, z] of [[0, near + (tip - near) * (0.62 - u * 0.5)], [1, tip]]) { _a.set(0, kat ? 0.09 * (z / tip) ** 2 : 0, z).applyQuaternion(_q).multiplyScalar(0.64); const j = i * 6 + o * 3; P[j] = _a.x + _p[0]; P[j + 1] = _a.y + _p[1]; P[j + 2] = _a.z + _p[2]; }
+      const a = Math.floor(u * u * 5 + 0.6) / 5 * fade * (kat ? 0.85 : 0.6); for (const o of [0, 1]) { const j = i * 8 + o * 4; C[j] = kat ? 0.86 : 1; C[j + 1] = kat ? 0.95 : 0.95; C[j + 2] = kat ? 1 : 0.85; C[j + 3] = a * (o ? 1 : 0.25); }
+    }
+    this.trail.geometry.attributes.position.needsUpdate = this.trail.geometry.attributes.color.needsUpdate = true;
   }
 
   // Reloads. The gun comes up and rolls so the work happens where you can see it: the off hand strips the old

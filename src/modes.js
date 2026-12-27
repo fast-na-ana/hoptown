@@ -4,7 +4,7 @@ export const MODES = {
   tdm: { id: 'tdm', name: 'TEAM DEATHMATCH', short: 'TDM', teams: true, limit: 40, limitLabel: 'team kills', time: 300, blurb: 'Two teams. Team kills win the round.' },
   ctf: { id: 'ctf', name: 'CAPTURE THE FLAG', short: 'CTF', teams: true, limit: 3, limitLabel: 'captures', time: 420, blurb: 'Grab their flag, bring it home.' },
   plant: { id: 'plant', name: 'PLANT & DEFUSE', short: 'PLANT', teams: true, plant: true, limit: 4, limitLabel: 'rounds', time: 100, blurb: 'Attackers plant the charge at a site, defenders stop them. One life a round; earn money and buy between rounds.' },
-  gun: { id: 'gun', name: 'GUN GAME', short: 'GUN', teams: false, gun: true, limit: 1, limitLabel: 'kills per gun', time: 420, blurb: 'Every kill swaps you to the next gun on the ladder. Land a knife kill on the final rung to win. Get knifed and you drop a rung.' },
+  gun: { id: 'gun', name: 'GUN GAME', short: 'GUN', teams: false, gun: true, limit: 1, limitLabel: 'kills per gun', time: 420, blurb: 'Every kill swaps you to the next gun on the ladder. Land a melee kill on the final rung to win. Lose a melee fight and you drop a rung.' },
   infect: { id: 'infect', name: 'INFECTION', short: 'INFECT', teams: true, infect: true, limit: 1, limitLabel: 'points', time: 180, blurb: 'Five rounds on Hollow Pines. Each round 30% start infected; everyone they kill joins the horde and the infected respawn. Survive two rounds, power the generator in two more, then make the helicopter. Round wins score points; most points wins.',
     teamNames: { A: 'SURVIVORS', B: 'INFECTED' }, teamColors: { A: '#4fd3ff', B: '#86ff3c' } },
 };

@@ -5,10 +5,12 @@
 // travels over it. Both hands are solved onto the gun, so any gun in any pose is actually being held.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { skinById } from './cosmetics.js';
+import { skinById, finishById } from './cosmetics.js';
 import { pixMat, boneDepthMat, rgb } from './gfx.js';
-import { boxGeo, propMat, litBy, newLight, probeAt, CLOTH, PLATE, GLOW, VISOR, METAL, PLAIN, CAMO, TINTED, lift, gloveOf } from './pixbox.js';
-import { gunProp } from './guns.js';
+import { boxGeo, gunMat, litBy, newLight, probeAt, CLOTH, PLATE, GLOW, VISOR, METAL, PLAIN, CAMO, TINTED, lift, gloveOf } from './pixbox.js';
+import { gunProp, finishLook, farBeam } from './guns.js';
+import { PLAIN_KIT } from './kit.js';
+import { BODY, SG_L, curve, poseQuat } from './melee.js';
 
 // ------------------------------------------------------------------ the body
 const HIPS = 0, THIGH = [1, 4], SHIN = [2, 5], FOOT = [3, 6], TORSO = 7, HEAD = 8, UPARM = [9, 11], FOREARM = [10, 12], TOP = 13, EYES = 14, BONES = 15;   // pairs are [left, right]
@@ -153,10 +155,12 @@ function limb(a, i1, i2, hx, hy, hz, tx, ty, tz, px, py, pz, l1, l2) {
 const LONG = { at: [0.135, 0.03, -0.29], blade: -0.5 }, HAND = { at: [0.035, 0.05, -0.47], blade: -0.1 };
 const HOLD = { pistol: HAND, hcannon: HAND, mpistol: HAND, smg: { at: [0.12, 0.02, -0.33], blade: -0.42 } };
 const GUN_SCALE = 0.92;
+const _np = [], KNIFE_TIME = 0.34;
 
 export class Avatar {
-  constructor(color, name, skinId = 'default') {
-    this.color = color;
+  // kit = what the weapons look like: { f: finish, m: melee weapon, a: { gun: attachments } } (kit.js)
+  constructor(color, name, skinId = 'default', kit = null) {
+    this.color = color; this.kit = kit || PLAIN_KIT;
     const sk = this.skin = skinId === 'infected' ? INFECTED : skinById(skinId);
     if (!bodyMat) { bodyMat = pixMat({ detail: true, vcol: true, live: true, bones: BONES }); depthMat = boneDepthMat(BONES); }
     const L = this.L = newLight(); L.tint.copy(rgb(color)); L.bones = this.bones = new Float32Array(BONES * 16);
@@ -165,10 +169,10 @@ export class Avatar {
     const m = this.mesh = litBy(new THREE.Mesh(bodyGeo(sk), bodyMat), L);
     m.castShadow = true; m.customDepthMaterial = depthMat; m.onBeforeShadow = (r, o, c, sc, g, dm) => { dm.uniforms.uBones.value = L.bones; dm.uniformsNeedUpdate = true; };
     this.root.add(m);
-    this.gl = { ...L, bones: null };   // the gun shares the body's light, tint and flash
-    this.gun = litBy(new THREE.Mesh(gunProp('rifle').geo, propMat()), this.gl);
-    this.gun.castShadow = true; this.gun.matrixAutoUpdate = false; this.root.add(this.gun);
-    this.prop = gunProp('rifle'); this.gunId = 'rifle';
+    this.gl = { ...L, bones: null, fin: finishLook(finishById(this.kit.f)) };   // the gun shares the body's light, tint and flash, and has its own finish
+    this.gunId = 'rifle'; this.prop = this._propOf('rifle');
+    this.gun = litBy(new THREE.Mesh(this.prop.geo, gunMat()), this.gl);
+    this.gun.castShadow = true; this.gun.matrixAutoUpdate = false; this.root.add(this.gun); this.gun2 = null; this.beam = null; this.showing = 'rifle'; this._setProp('rifle');
     this.tag = makeNameTag(name, color); this.tag.position.y = 2.12; this.root.add(this.tag);
 
     this.H = new THREE.Matrix4(); this.TM = new THREE.Matrix4(); this.HM = new THREE.Matrix4(); this.G = new THREE.Matrix4(); this.A = new THREE.Matrix4(); this.M = new THREE.Matrix4();
@@ -185,7 +189,16 @@ export class Avatar {
   }
 
   shoot() { this.kickV += 5.5; }
-  melee() { this.meleeT = 0.34; this.side = -this.side; }
+  get blade() { return this.skin.infected ? 'claws' : this.kit.m; }
+  melee() {
+    const a = this.kit.a[this.gunId]; this.stab = this.gunId !== 'knife' && !!a && a.muzzle === 'spike';   // a bayonet: stab with the gun
+    this.meleeD = !this.stab && BODY[this.blade] ? BODY[this.blade].time : KNIFE_TIME; this.meleeT = this.meleeD; this.side = -this.side;
+  }
+  // somebody changed their finish, melee weapon or attachments
+  setKit(kit) { this.kit = kit || PLAIN_KIT; this.gl.fin = finishLook(finishById(this.kit.f)); this._setProp(this.showing); }
+  // build these ahead of time, so nobody's first weapon switch costs a frame
+  prewarm(ids) { for (const id of ids) if (id) this._propOf(id); this._propOf('knife'); }
+  _propOf(id) { return id === 'knife' ? gunProp(this.kit.m) : gunProp(id, this.kit.a[id]); }
   // hit reaction; from = where the shot came from (world), used for the direction the body falls
   hurt(from = null) {
     this.hurtT = 0.11; this.flinch = 1;
@@ -194,7 +207,14 @@ export class Avatar {
 
   _weapon(id) {
     if (id === this.gunId) return;
-    this.gunId = id; this.prop = gunProp(id); this.gun.geometry = this.prop.geo;
+    this.gunId = id; this._setProp(id);
+  }
+  // the mesh in the hand (a melee weapon for a moment during a quick melee), a second stick, a laser beam
+  _setProp(id) {
+    this.showing = id; const p = this.prop = this._propOf(id), two = id === 'knife' && this.kit.m === 'sticks'; this.gun.geometry = p.geo;
+    if (two && !this.gun2) { this.gun2 = litBy(new THREE.Mesh(p.geo, gunMat()), this.gl); this.gun2.castShadow = true; this.gun2.matrixAutoUpdate = false; this.root.add(this.gun2); }
+    if (this.gun2) { this.gun2.visible = two; this.gun2.geometry = p.geo; }
+    if (p.beam) { const b = farBeam(p.beam.c); if (!this.beam) { this.beam = new THREE.Mesh(b.geo, b.mat); this.gun.add(this.beam); } this.beam.material = b.mat; this.beam.position.copy(p.beam.at); this.beam.visible = true; } else if (this.beam) this.beam.visible = false;
   }
 
   // st: { pos, yaw, pitch, vel, crouched, airborne, sliding, alive, weapon } + optional { reload 0..1, protect, zombie, hp, ground(x, y, z) }
@@ -232,6 +252,7 @@ export class Avatar {
     if (st.weapon !== this.wantGun) { if (this.wantGun !== undefined && !dead) this.swap = 1; this.wantGun = st.weapon; if (this.swap === 0) this._weapon(st.weapon); }
     if (this.swap > 0) { const was = this.swap; this.swap = Math.max(0, this.swap - dt / 0.3); if (was > 0.55 && this.swap <= 0.55) this._weapon(this.wantGun); }
     if (this.meleeT > 0) this.meleeT = Math.max(0, this.meleeT - dt);
+    const hand = this.meleeT > 0 && !st.zombie && !this.stab ? 'knife' : this.gunId; if (hand !== this.showing) this._setProp(hand);
     this.reload += (((st.reload || 0) > 0 && !dead ? 1 : 0) - this.reload) * k10;
 
     // ---- hips turn towards where the feet are going; standing still, the feet stay put until the body has turned a lot
@@ -259,8 +280,8 @@ export class Avatar {
     compose(this.H, hx, hy, hz, hpitch, hyaw, hroll);
 
     // ---- torso: leans with speed and acceleration, turns side-on behind a long gun, follows the aim a little
-    const h = zom ? null : HOLD[this.gunId] || LONG, knife = this.gunId === 'knife' || this.meleeT > 0 || zom;
-    const pt = this.pitch, m1 = this.meleeT > 0 ? 1 - this.meleeT / 0.34 : 0, arc = this.meleeT > 0 ? Math.sin(Math.min(1, m1 * 1.15) * Math.PI) : 0;
+    const h = zom ? null : HOLD[this.gunId] || LONG, knife = this.gunId === 'knife' || (this.meleeT > 0 && !this.stab) || zom, MB = knife && !zom ? BODY[this.kit.m] : null;
+    const pt = this.pitch, m1 = this.meleeT > 0 ? 1 - this.meleeT / this.meleeD : 0, arc = this.meleeT > 0 ? Math.sin(Math.min(1, m1 * 1.15) * Math.PI) : 0;
     let lean = -0.05 - f * 0.016 - (f - this.vf) * 0.035 + pt * 0.22; lean = mix(lean, -0.62 + pt * 0.3, C); lean = mix(lean, 0.42 + pt * 0.2, Sl); lean = mix(lean, -0.13 * this.rise + 0.03 + pt * 0.2, Ar) - this.squash * -0.9;
     lean += this.kick * 0.35 + this.flinch * 0.16 - (zom ? 0.22 + 0.05 * lurch : 0) - arc * (zom ? 0.35 : 0.12);
     const blade = knife ? (zom ? 0 : 0.2) : h.blade; this.bl = this.bl === undefined ? blade : this.bl + (blade - this.bl) * k10;
@@ -298,11 +319,15 @@ export class Avatar {
     }
 
     // ---- the gun, in a frame that swings around the shoulders with the aim
-    _w.set(0, 0.36, 0).applyMatrix4(this.TM); const armed = !knife || (this.gunId === 'knife' && !zom);
+    _w.set(0, 0.36, 0).applyMatrix4(this.TM); const armed = !zom;
     const sw = this.swap > 0 ? Math.sin(this.swap * Math.PI) : 0, rl = this.reload, bx = Math.sin(w1) * 0.012 * mv, by = Math.abs(Math.cos(w1)) * -0.014 * mv + breathe * 0.004;
     compose(this.A, _w.x, _w.y, _w.z, pt * (1 - dk), 0, 0);
     if (!knife) {
-      const o = h.at; compose(this.G, o[0] + bx, o[1] + by - sw * 0.2 - rl * 0.05, o[2] + this.kick * 0.55 + sw * 0.08, this.kick * 0.9 - sw * 0.9 + rl * 0.22, rl * 0.25, rl * 0.45 + sw * 0.3 + swing * 0.02);
+      const o = h.at; compose(this.G, o[0] + bx, o[1] + by - sw * 0.2 - rl * 0.05, o[2] + this.kick * 0.55 + sw * 0.08 - (this.stab ? arc * 0.4 : 0), this.kick * 0.9 - sw * 0.9 + rl * 0.22, rl * 0.25, rl * 0.45 + sw * 0.3 + swing * 0.02);
+    } else if (MB) {   // katana in both hands, or a stick in each: poses from melee.js, the cut comes from alternating sides
+      const cut = m1 > 0, sticks = this.kit.m === 'sticks', R = !sticks || this.side > 0 || !cut, p = cut && R ? curve(this.side > 0 ? MB.cut : MB.cutL, m1, _np) : MB.guard, sway = breathe * 0.006 - swing * 0.018;
+      this.G.compose(_v.set(p[0] + bx, p[1] + by - sw * 0.25 + sway, p[2] + sw * 0.1), poseQuat(p, _q), _one);
+      if (sticks) { const l = cut && !R ? curve(MB.cutL, m1, _np) : SG_L; this.G2 = this.G2 || new THREE.Matrix4(); this.G2.compose(_v.set(l[0] + bx, l[1] + by - sw * 0.25 - sway, l[2] + sw * 0.1), poseQuat(l, _q), _one).premultiply(this.A).scale(_v.setScalar(GUN_SCALE)); }
     } else if (armed) {   // knife: low guard, or a wide cut across the body
       const sgn = this.side, ang = arc ? (m1 - 0.42) * 2.3 * sgn : 0;
       compose(this.G, 0.24 - arc * 0.3 * (sgn > 0 ? m1 * 1.5 : 1 - m1) + bx, -0.12 + arc * 0.16 + by - sw * 0.2, -0.36 - arc * 0.2, 0.35 * (1 - arc), 0.25 + ang, arc * 1.1 * sgn);
@@ -313,11 +338,11 @@ export class Avatar {
       const sd = i ? 1 : -1; let tx, ty, tz; _v.set(sd * 0.3, 0.385, 0).applyMatrix4(this.TM); const ax = _v.x, ay = _v.y, az = _v.z;
       if (zom) {   // reaching out in front, swaying; a swipe pulls both claws down through the target
         const w = Math.sin(this.t * 2.1 + i * 2) * 0.05, sel = i === (this.side > 0 ? 1 : 0) ? 1 : 0.45; _v.set(sd * (0.2 - arc * 0.14 * sel), 0.02 + w - 0.09 * i + arc * (0.3 - m1 * 0.95) * sel, -0.5 + w * 0.4 - arc * 0.08).applyMatrix4(this.A); tx = _v.x; ty = _v.y; tz = _v.z;
-      } else if (knife && !i) {   // free hand: guard up, pumping while running
+      } else if (knife && !i && !MB) {   // free hand: guard up, pumping while running
         _v.set(-0.24 + 0.05 * arc, -0.17 + 0.05 * swing, -0.26 - swing * 0.2).applyMatrix4(this.TM.clone().setPosition(_w)); tx = _v.x; ty = _v.y; tz = _v.z;
       } else {
-        const g = i ? this.prop.right : this.prop.left; _v.copy(g).applyMatrix4(this.G); tx = _v.x; ty = _v.y; tz = _v.z;
-        const e = this.G.elements, zx = e[8] / GUN_SCALE, zy = e[9] / GUN_SCALE, zz = e[10] / GUN_SCALE, R = (L_UP + L_FORE) * 0.985;
+        const g = i ? this.prop.right : this.prop.left, GM = MB && !i && this.kit.m === 'sticks' ? this.G2 : this.G; _v.copy(g).applyMatrix4(GM); tx = _v.x; ty = _v.y; tz = _v.z;
+        const e = GM.elements, zx = e[8] / GUN_SCALE, zy = e[9] / GUN_SCALE, zz = e[10] / GUN_SCALE, R = (L_UP + L_FORE) * 0.985;
         let ox = tx - ax, oy = ty - ay, oz = tz - az; const b = ox * zx + oy * zy + oz * zz, c = ox * ox + oy * oy + oz * oz - R * R;
         if (c > 0) { const t = Math.max(0, Math.min(0.5, -b - Math.sqrt(Math.max(0, b * b - c)))); tx += zx * t; ty += zy * t; tz += zz * t; }
         if (!i && rl > 0.02) { const u = Math.sin(Math.min(1, st.reload || 0) * Math.PI); tx = mix(tx, -0.16, u * rl * 0.9); ty = mix(ty, hy + 0.1, u * rl * 0.9); tz = mix(tz, -0.22, u * rl * 0.9); }   // off-hand to the belt for a magazine
@@ -331,6 +356,8 @@ export class Avatar {
     if (dead) this._fallOver(dt, a, P, st); else { R.position.set(P[0], P[1], P[2]); R.rotation.y = st.yaw; L.gone = this.age < 0.35 ? 1 - this.age / 0.35 : 0; this.gun.matrix.copy(this.G); }
     this.gun.visible = armed && !(dead && this.deadT > 1.5); this.gun.matrixWorldNeedsUpdate = true;
     const cast = L.gone < 0.45; this.mesh.castShadow = cast; this.gun.castShadow = cast;
+    if (this.gun2) { this.gun2.visible = armed && !dead && this.showing === 'knife' && this.kit.m === 'sticks'; this.gun2.castShadow = cast; if (this.gun2.visible && this.G2) { this.gun2.matrix.copy(this.G2); this.gun2.matrixWorldNeedsUpdate = true; } }
+    if (this.beam) this.beam.visible = !!this.prop.beam && !this.noBeam && !dead && L.gone < 0.1 && rl < 0.5 && !sw;
     this.tag.position.y = 2.14 - (0.805 - hy) - 0.2 * C;
     // ---- light at the chest (a few times a second), white hit flash, spawn-protection shimmer
     this.lit -= dt; if (this.lit <= 0) { this.lit = 0.1; probeAt(this.want || (this.want = newLight()), P[0], P[1] + 1, P[2]); if (!this.litOnce) { this.litOnce = true; L.probe.copy(this.want.probe); } }

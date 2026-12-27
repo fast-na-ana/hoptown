@@ -1,10 +1,13 @@
-// Menu pages that open under the top nav: LOCKER (character skins + weapon finishes, with a live
-// 3D preview), ARMORY (guns, stats and attachments, see armory.js) and PROFILE (level, career
+// Menu pages that open under the top nav: LOCKER (character skins + weapon finishes, tried on live on
+// your character or any of your weapons), ARMORY (guns, stats and attachments, see armory.js) and PROFILE (level, career
 // stats, achievements and the account box). Plus the level chip in the nav.
 import * as THREE from 'three';
 import { studioLight } from './gfx.js';
 import { profile } from './profile.js';
 import { SKINS, FINISHES, ACHIEVEMENTS, RARITY, unlockText, skinById, finishById } from './cosmetics.js';
+import { WEAPONS, MELEE } from './config.js';
+import { gunModel, applyFinish, VML } from './guns.js';
+import { packKit, readKit } from './kit.js';
 import { Avatar } from './avatar.js';
 import { make } from './props.js';
 import { PLATE, GLOW } from './pixbox.js';
@@ -58,7 +61,7 @@ export function close() {
   if (!current) return;
   const was = current; current = null; leave(was);
   $('screen').hidden = true;
-  stopPreview(); stopArmory(); peek = null; studioLight(false);
+  stopPreview(); stopArmory(); peek = peekF = null; view3d = 'char'; studioLight(false);
   ctx.onNav(null); paintChip();
 }
 
@@ -69,11 +72,12 @@ function render() {
   if (current !== 'locker') stopPreview();
   if (current === 'locker') warmThumbs();
   studioLight(current === 'locker' || current === 'armory');
+  const list = el.querySelector('.ar-list'), at = list ? list.scrollTop : 0;
   if (current === 'locker') el.innerHTML = lockerHtml();
   else if (current === 'profile') el.innerHTML = profileHtml();
   else if (current === 'armory') el.innerHTML = head('Armory', 'Pick your guns and fit attachments') + renderArmory(ctx);
   if (current === 'locker') startPreview();
-  if (current === 'armory') mountArmory(); else stopArmory();
+  if (current === 'armory') { mountArmory(); const l = el.querySelector('.ar-list'); if (l) l.scrollTop = at; } else stopArmory();
 }
 
 // ---------------------------------------------------------------- LOCKER
@@ -85,18 +89,22 @@ function lockerHtml() {
   const card = (kind, it, eq, sw) => {
     const ok = kind === 'skin' ? profile.skinUnlocked(it.id) : profile.finishUnlocked(it.id);
     const isNew = ok && profile.isNew(kind + ':' + it.id) && !(it.id === 'default' || it.id === 'factory');
-    return `<button type="button" class="lk-card${it.id === eq ? ' on' : ''}${ok ? '' : ' locked'}" data-eq="${kind}" data-id="${it.id}" style="--rar:${RARITY[it.rarity]}">
+    return `<button type="button" class="lk-card${it.id === eq ? ' on' : ''}${ok ? '' : ' locked'}${it.id === (kind === 'skin' ? peek : peekF) ? ' peek' : ''}" data-eq="${kind}" data-id="${it.id}" style="--rar:${RARITY[it.rarity]}">
       ${sw(it)}<b>${esc(it.name)}</b><small class="rar">${cap(it.rarity)}</small>${ok ? (it.id === eq ? '<span class="eqtag">Equipped</span>' : '') : lock(it.unlock)}${isNew ? '<span class="newtag">New</span>' : ''}</button>`;
   };
   return head('Locker', 'Character skins and weapon finishes') + `<div class="lk-wrap">
-    <div class="lk-prev"><canvas id="lk-canvas"></canvas><div class="lk-cap">${capHtml()}</div></div>
+    <div class="lk-prev"><canvas id="lk-canvas"></canvas><div class="seg lk-view" id="lk-view">${VIEWS.map(([v, n]) => `<button type="button" data-view="${v}"${v === view3d ? ' class="on"' : ''}>${n}</button>`).join('')}</div><div class="lk-cap">${capHtml()}</div></div>
     <div class="lk-lists">${listsHtml(card, eqS, eqF)}</div></div>`;
 }
-let peek = null;   // a locked skin being previewed
+let peek = null, peekF = null;   // a locked skin / finish being tried on
+const VIEWS = [['char', 'Character'], ['primary', 'Primary'], ['secondary', 'Sidearm'], ['melee', 'Melee']];
+let view3d = 'char';             // what the preview shows
+const lockedNote = (u) => `<span class="lockline">${ICONS.lock}Preview only. ${u.level ? 'Unlocks at level ' + u.level : 'Unlocks with the ' + esc(unlockText(u))}</span>`;
 function capHtml() {
-  const s = skinById(peek || profile.skin);
-  return `<b>${esc(s.name)}</b><small style="color:${RARITY[s.rarity]}">${cap(s.rarity)}</small>${peek ? `<span class="lockline">${ICONS.lock}Preview only. Unlocks with ${esc(unlockText(s.unlock))}</span>` : ''}<span class="mono">Drag to spin. Click any skin to try it on, even a locked one. The armour plates use your colour.</span>`;
+  const s = skinById(peek || profile.skin), f = finishById(peekF || profile.finish), lo = ctx.getLoadout(), gun = view3d !== 'char' && lo[view3d], it = gun ? f : s, locked = gun ? peekF : peek;
+  return `<b>${esc(it.name)}</b><small style="color:${RARITY[it.rarity]}">${cap(it.rarity)}${gun ? ` finish on your ${esc((MELEE[gun] || WEAPONS[gun]).name)}` : ''}</small>${locked ? lockedNote(it.unlock) : ''}<span class="mono">Drag to spin. Pick any skin or finish to try it on, even a locked one. Everyone in the match sees both.</span>`;
 }
+function setView(v) { view3d = v; document.querySelectorAll('#lk-view button').forEach(b => b.classList.toggle('on', b.dataset.view === v)); if (preview) preview.dress(); const c = document.querySelector('#screen .lk-cap'); if (c) c.innerHTML = capHtml(); }
 function refreshLocker() {
   const el = document.querySelector('#screen .lk-lists'); if (!el) return render();
   const tmp = document.createElement('div'); tmp.innerHTML = lockerHtml();
@@ -109,15 +117,15 @@ function listsHtml(card, eqS, eqF) {
       <div class="lk-grid">${SKINS.map(x => card('skin', x, eqS, skinSwatch)).join('')}</div>
       <h3>Weapon finish <small>${FINISHES.filter(x => profile.finishUnlocked(x.id)).length}/${FINISHES.length}</small></h3>
       <div class="lk-grid">${FINISHES.map(x => card('finish', x, eqF, finishSwatch)).join('')}</div>
-      <p class="mono hint">Finishes recolour your own first-person guns. Skins show on your character for everyone in the match.</p>`;
+      <p class="mono hint">A finish goes on all your guns and your melee weapon. Other players see it, along with the attachments you fitted.</p>`;
 }
 
 function startPreview() {
   const canvas = $('lk-canvas'); if (!canvas) return;
-  if (preview) { preview.canvas = canvas; preview.attach(); preview.setSkin(profile.skin); return; }
-  preview = new SkinPreview(canvas); preview.setSkin(profile.skin);
+  if (preview) { preview.canvas = canvas; preview.attach(); preview.dress(); return; }
+  preview = new SkinPreview(canvas); preview.dress();
 }
-function stopPreview() { if (preview) { preview.dispose(); preview = null; } }
+function stopPreview() { if (preview) { preview.dispose(); preview = null; applyFinish(finishById(profile.finish)); } }
 
 class SkinPreview {
   constructor(canvas) {
@@ -142,10 +150,19 @@ class SkinPreview {
     const up = () => { this.drag = null; };
     this.canvas.addEventListener('pointerdown', down); this.canvas.addEventListener('pointermove', move); this.canvas.addEventListener('pointerup', up);
   }
-  setSkin(id) {
-    if (this.av) this.av.dispose(this.scene);
-    this.av = new Avatar(ctx.getColor(), '', id); this.av.tag.visible = false; this.scene.add(this.av.root); this.stand.tint(ctx.getColor());
-    this.av.update(0.016, { pos: [0, 0, 0], yaw: this.yaw, pitch: -0.05, vel: [0, 0, 0], crouched: false, airborne: false, sliding: false, alive: true, weapon: 'rifle' });
+  // put on what is equipped or being tried on: the character holding your primary, or one weapon up close
+  dress() {
+    const lo = ctx.getLoadout(), color = ctx.getColor(), fin = peekF || profile.finish, gun = view3d !== 'char' ? lo[view3d] : null;
+    if (this.av) { this.av.dispose(this.scene); this.av = null; } if (this.gun) { this.scene.remove(this.gun); this.gun.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); this.gun = null; }
+    applyFinish(finishById(fin)); this.stand.tint(color); this.stand.visible = !gun; this.held = lo.primary;
+    if (gun) {
+      const m = gunModel(gun, MELEE[gun] ? null : profile.attachments(gun), color), bx = new THREE.Box3(), t = new THREE.Box3(); m.g.updateMatrixWorld(true);
+      m.g.traverse(o => { if (o.isMesh && !o.userData.beam) { o.geometry.computeBoundingBox(); bx.union(t.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld)); } });
+      const c = bx.getCenter(new THREE.Vector3()), z = bx.getSize(new THREE.Vector3()), k = 1.72 / Math.max(z.z, z.y * 1.6, 0.3); this.gun = new THREE.Group(); m.g.position.copy(c).multiplyScalar(-1); const w = new THREE.Group(); w.scale.setScalar(k); w.add(m.g); this.gun.add(w); this.gun.position.set(0, 1.05, 0); this.scene.add(this.gun);
+    } else {
+      this.av = new Avatar(color, '', peek || profile.skin, readKit(packKit(fin, lo.melee, profile.d.equip.att))); this.av.tag.visible = false; this.av.noBeam = true; this.scene.add(this.av.root);
+      this.av.update(0.016, { pos: [0, 0, 0], yaw: this.yaw, pitch: -0.05, vel: [0, 0, 0], crouched: false, airborne: false, sliding: false, alive: true, weapon: this.held });
+    }
   }
   frame() {
     const now = performance.now(), dt = Math.min(0.05, (now - this.t) / 1000); this.t = now;
@@ -153,7 +170,8 @@ class SkinPreview {
     if (w && h && (this.canvas.width !== Math.floor(w * this.renderer.getPixelRatio()) || this.canvas.height !== Math.floor(h * this.renderer.getPixelRatio()))) { this.renderer.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); }
     if (this.drag === null) this.yaw += dt * 0.5;
     this.stand.rotation.y = this.yaw;
-    if (this.av) { this.av.tag.visible = false; this.av.update(dt, { pos: [0, 0, 0], yaw: this.yaw, pitch: -0.05, vel: [0, 0, 0], crouched: false, airborne: false, sliding: false, alive: true, weapon: 'rifle' }); }
+    if (this.av) { this.av.tag.visible = false; this.av.update(dt, { pos: [0, 0, 0], yaw: this.yaw, pitch: -0.05, vel: [0, 0, 0], crouched: false, airborne: false, sliding: false, alive: true, weapon: this.held }); }
+    if (this.gun) { this.gun.rotation.set(Math.sin(now / 1500) * 0.05, this.yaw + Math.PI / 2, 0); this.gun.position.y = 1.05 + Math.sin(now / 900) * 0.02; VML.uProbe.value.set(1, 1, 0, 1); VML.uNRot.value.identity(); VML.uFlash.value.set(0, 0, 0); }
     this.renderer.render(this.scene, this.cam);
   }
   dispose() {
@@ -169,7 +187,7 @@ function profileHtml() {
   const kd = st.deaths ? (st.kills / st.deaths).toFixed(2) : String(st.kills);
   const hrs = Math.floor(st.playTime / 3600), mins = Math.floor(st.playTime % 3600 / 60);
   const stats = [['Kills', st.kills], ['Deaths', st.deaths], ['K/D', kd], ['Headshots', st.headshots], ['Matches', st.matches], ['Wins', st.wins],
-    ['Best streak', st.bestStreak], ['Knife kills', st.knifeKills], ['Air kills', st.airKills], ['Wallbangs', st.wallbangKills], ['Objectives', st.plants + st.defuses + st.captures], ['Play time', hrs ? `${hrs}h ${mins}m` : `${mins}m`]];
+    ['Best streak', st.bestStreak], ['Melee kills', st.knifeKills], ['Air kills', st.airKills], ['Wallbangs', st.wallbangKills], ['Objectives', st.plants + st.defuses + st.captures], ['Play time', hrs ? `${hrs}h ${mins}m` : `${mins}m`]];
   const done = ACHIEVEMENTS.filter(a => profile.d.ach[a.id]).length;
   const ach = ACHIEVEMENTS.map(a => {
     const got = !!profile.d.ach[a.id], pr = profile.achProgress(a);
@@ -205,16 +223,13 @@ function profileHtml() {
 function onClick(e) {
   const t = e.target;
   const eq = t.closest('[data-eq]');
-  if (eq && eq.classList.contains('locked')) {   // locked skins can still be previewed
-    if (eq.dataset.eq === 'skin' && preview) { peek = eq.dataset.id; preview.setSkin(peek); const c = document.querySelector('#screen .lk-cap'); if (c) c.innerHTML = capHtml(); }
-    return;
-  }
-  if (eq) {
-    peek = null;
-    profile.equip(eq.dataset.eq, eq.dataset.id);
-    profile.markSeen([eq.dataset.eq + ':' + eq.dataset.id]);
-    if (eq.dataset.eq === 'skin' && preview) preview.setSkin(profile.skin);
-    return;
+  const vw = t.closest('[data-view]');
+  if (vw) { setView(vw.dataset.view); return; }
+  if (eq) {   // show what was clicked on the thing it belongs to; locked ones can be tried on too
+    const skin = eq.dataset.eq === 'skin', id = eq.dataset.id, locked = eq.classList.contains('locked'), v = skin ? 'char' : view3d === 'char' ? 'primary' : view3d;
+    if (skin) peek = locked ? id : null; else peekF = locked ? id : null;
+    if (!locked) { profile.equip(eq.dataset.eq, id); profile.markSeen([eq.dataset.eq + ':' + id]); } else refreshLocker();
+    setView(v); return;
   }
   const act = t.closest('[data-act]');
   if (act) {

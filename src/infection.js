@@ -58,6 +58,7 @@ export class Infection {
   regenDelayMul(p) { return this.isZombie(p) ? 1 : SURV.regenDelay[this.st.r] || 1; }
   respawnTime(p) { return this.isZombie(p) ? ZOMBIE.respawn[this.st.r] || 2.5 : 0; }   // 0 = the normal delay (a survivor who just turned)
   frozen(p) { return this.g.match.phase === 'play' && this.st.ph === 'pre' && this.isZombie(p); }   // infected wait at their spawn during the countdown
+  holdFire() { return this.g.match.phase === 'play' && this.st.ph === 'pre'; }                                  // survivors run to their positions, but nobody shoots yet
   noDamage() { return this.g.match.phase === 'play' && this.st.ph !== 'live'; }
   counts() {
     const c = { A: 0, B: 0 };

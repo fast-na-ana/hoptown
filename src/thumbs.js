@@ -26,8 +26,8 @@ export function buildThumbs(color, equipped) {
     a.gun.visible = false; shot('skin:' + s.id, scene, face); a.dispose(scene);
   }
   if (!thumb('finish', 'factory') || forColor === null || forColor !== color) {
-    const side = new THREE.OrthographicCamera(-0.62, 0.62, 0.3, -0.3, 0.1, 20), g = gunModel('rifle', color), gs = new THREE.Scene(); r.setSize(124, 60, false);
-    g.setAtt({}); g.g.rotation.set(0.1, Math.PI / 2 - 0.12, 0, 'YXZ'); g.g.position.set(0.19, 0.03, 0); gs.add(g.g); side.position.set(0, 0, 5);
+    const side = new THREE.OrthographicCamera(-0.62, 0.62, 0.3, -0.3, 0.1, 20), g = gunModel('rifle', null, color), gs = new THREE.Scene(); r.setSize(124, 60, false);
+    g.g.rotation.set(0.1, Math.PI / 2 - 0.12, 0, 'YXZ'); g.g.position.set(0.19, 0.03, 0); gs.add(g.g); side.position.set(0, 0, 5);
     VML.uProbe.value.set(1, 1, 0, 1); VML.uNRot.value.identity(); VML.uFlash.value.set(0, 0, 0);
     for (const f of FINISHES) { applyFinish(f); shot('finish:' + f.id, gs, side); }
     applyFinish(equipped);

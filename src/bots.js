@@ -284,7 +284,7 @@ export class Bot {
     }
     // plant / defuse: stop and hold when it's available and nobody is shooting at us
     if (g.plant && g.isHost && g.plant.botHold(this, dt, !!T)) { fwd = 0; right = 0; this.crouchHold = 0.05; }
-    if (frozen) { fwd = 0; right = 0; }
+    if (frozen) { fwd = 0; right = 0; this.wantJump = false; this.jumpHold = this.crouchHold = 0; this.unstickT = 0; this.stuckT = 0; }
 
     // turn toward desired angles at limited rate
     const turn = this.d.turn * dt * (T ? 1 : 0.7);

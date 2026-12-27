@@ -101,8 +101,11 @@ uniform vec3 uColor; uniform float uEmis; uniform float uOpac; uniform vec3 uFla
 uniform float uGone;   // 0 solid .. 1 dissolved, pixel by pixel
 uniform vec3 uTint;    // the player / team colour, used by every part marked for it (kind + 8)
 #endif
-#ifdef FINISH
+#if defined(FINISH) || defined(GUNFIN)
 uniform sampler2D uFin; uniform float uFinK;
+#endif
+#ifdef GUNFIN
+uniform vec3 uPolyC; uniform vec3 uMetalC; uniform vec2 uFinE;   // somebody's weapon finish: polymer (kind + 16), steel (kind + 32), how much each glows
 #endif
 uniform vec3 uSunC; uniform vec3 uSkyC; uniform vec3 uInC; uniform vec3 uLampC; uniform vec3 uFogC; uniform vec2 uFogR; uniform float uTime; uniform vec4 uBlast; uniform vec3 uBlastC;
 #ifndef NOSHADOW
@@ -134,6 +137,10 @@ void main() {
   #ifdef DETAIL
   { // painted-on pixels for characters, guns and props: bevelled edges, grain, trims
     vec2 cell = floor(p), sz = floor(vS + 0.5); float kind = floor(vMk.x + 0.5), id = floor(vMk.y + 0.5);   // rounded: interpolation must not make the noise flicker
+    #ifdef GUNFIN
+    if (kind > 31.5) { kind -= 32.0; c *= uMetalC; em = uFinE.y; }
+    else if (kind > 15.5) { kind -= 16.0; em = uFinE.x; if (uFinK > 0.5) c = textureLod(uFin, (cell + 0.5) / 16.0, 0.0).rgb; else c *= uPolyC; }
+    #endif
     #ifdef LIVE
     if (kind > 7.5) { kind -= 8.0; c *= uTint; }
     #endif
@@ -203,13 +210,14 @@ const PROBE = () => new THREE.Vector4(1, 1, 0, 1);
 export function pixMat(o = {}) {
   const d = {};
   if (o.tex) d.MAP = ''; if (o.cut) d.CUT = ''; if (o.detail) d.DETAIL = ''; if (o.bake) d.BAKE = ''; if (o.grid) d.GRID = '';
-  if (o.wind) d.WIND = ''; if (o.water) d.WATER = ''; if (o.noFog) d.NOFOG = ''; if (o.noShadow) d.NOSHADOW = ''; if (o.flatLit) d.FLATLIT = ''; if (o.live) d.LIVE = ''; if (o.bones) d.BONES = o.bones; if (o.finish) d.FINISH = '';
+  if (o.wind) d.WIND = ''; if (o.water) d.WATER = ''; if (o.noFog) d.NOFOG = ''; if (o.noShadow) d.NOSHADOW = ''; if (o.flatLit) d.FLATLIT = ''; if (o.live) d.LIVE = ''; if (o.bones) d.BONES = o.bones; if (o.finish) d.FINISH = ''; if (o.gunFin) d.GUNFIN = '';
   const m = new THREE.ShaderMaterial({
     vertexShader: VERT, fragmentShader: FRAG, defines: d, vertexColors: !!o.vcol, fog: false, lights: false, toneMapped: false,
     side: o.double ? THREE.DoubleSide : THREE.FrontSide,
     uniforms: { ...U, uNRot: { value: ID3 }, uColor: { value: rgb(o.color || '#ffffff') }, uEmis: { value: o.emis || 0 }, uOpac: { value: o.opacity ?? 1 }, uFlash: { value: new THREE.Vector3() },
       uProbe: { value: PROBE() }, uWindA: { value: new THREE.Vector2(...(o.wind || [0, 0])) }, uGone: { value: 0 }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uBones: { value: null }, uFin: { value: WHITE }, uFinK: { value: 0 }, map: { value: o.tex || null }, uTex: { value: o.tex ? o.tex.userData.size : new THREE.Vector2(1, 1) } },
   });
+  if (o.gunFin) Object.assign(m.uniforms, { uPolyC: { value: new THREE.Vector3(1, 1, 1) }, uMetalC: { value: new THREE.Vector3(1, 1, 1) }, uFinE: { value: new THREE.Vector2() } });
   if (o.fog) m.uniforms.uFogR = { value: new THREE.Vector2(...o.fog) };   // its own fog range (far scenery)
   if (o.opacity != null && o.opacity < 1) { m.transparent = true; m.depthWrite = !o.noDepth; }
   m.userData.pix = true;
