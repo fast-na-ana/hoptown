@@ -84,33 +84,36 @@ class PSys {
 
 const SPEED = 340, TRAIL = 0.09;   // tracer dash speed (m/s) and how long the thin trail lingers
 class Tracers {
-  constructor(scene, max = 96) {
-    this.max = max; this.next = 0; this.now = 0; this.until = 0;
+  constructor(scene, max = 96, solid = false) {   // solid: the kill cam's bullets, drawn as a bright bolt that also shows on bright walls
+    this.max = max; this.next = 0; this.now = 0; this.until = 0; this.rate = 1;   // rate: slow motion in the kill cam
     const g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
     const at = (n) => new THREE.InstancedBufferAttribute(new Float32Array(max * n), n).setUsage(THREE.DynamicDrawUsage);
     this.A = at(3); this.B = at(3); this.T = at(3); this.C = at(3); this.T.array.fill(-99);
     g.setAttribute('a', this.A); g.setAttribute('b', this.B); g.setAttribute('t', this.T); g.setAttribute('col', this.C); g.instanceCount = max;
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { now: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false,
+      uniforms: { now: { value: 0 } }, transparent: true, depthWrite: false, blending: solid ? THREE.NormalBlending : THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false,
       vertexShader: `attribute vec3 a; attribute vec3 b; attribute vec3 t; attribute vec3 col; uniform float now; varying float vD; varying float vK; varying float vY; varying vec3 vC;
-        void main() { float age = now - t.x, L = max(0.01, distance(a, b)), life = L / ${SPEED}.0 + ${TRAIL};
+        void main() { float age = now - t.x, L = max(0.01, distance(a, b)), life = L / t.z + ${TRAIL};
           if (age < 0.0 || age > life) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-          float head = min(L, age * ${SPEED}.0 + 1.5); vec3 dir = (b - a) / L, p = a + dir * head * position.x;
+          float head = min(L, age * t.z + 1.5); vec3 dir = (b - a) / L, p = a + dir * head * position.x;
           vD = head * (1.0 - position.x); vK = (1.0 - age / life) * smoothstep(0.0, 2.5, head * position.x + 0.6); vC = col; vY = position.y;
-          vec3 s = normalize(cross(dir, cameraPosition - p)); float q = distance(cameraPosition, p), w = clamp(t.y, 0.0014 * q, 0.0034 * q);   // never fatter than a few pixels up close, never thinner than one far away
+          vec3 s = normalize(cross(dir, cameraPosition - p)); float q = distance(cameraPosition, p), w = ${solid ? 'clamp(t.y, 0.0075 * q, 0.013 * q)' : 'clamp(t.y, 0.0014 * q, 0.0034 * q)'};   // never fatter than a few pixels up close, never thinner than one far away
           gl_Position = projectionMatrix * viewMatrix * vec4(p + s * position.y * w, 1.0); }`,
-      fragmentShader: `varying float vD; varying float vK; varying float vY; varying vec3 vC;
+      fragmentShader: solid ? `varying float vD; varying float vK; varying float vY; varying vec3 vC;
+        void main() { float e = abs(vY); if (vD < 2.4) gl_FragColor = vec4(e > 0.62 ? vec3(0.93, 0.36, 0.05) : vD < 1.3 ? vec3(1.0, 0.97, 0.78) : vec3(1.0, 0.8, 0.2), 1.0); else { if (e > 0.5) discard; gl_FragColor = vec4(1.0, 0.76, 0.3, 0.85 * vK); } }`
+        : `varying float vD; varying float vK; varying float vY; varying vec3 vC;
         void main() { float h = exp(-vD * 0.42), e = 1.0 - abs(vY) * 0.55; gl_FragColor = vec4((vC * (h * 1.3 + 0.22 * vK) + vec3(h * h * 0.6)) * e, 1.0); }`,
     });
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 4; this.mesh.visible = false; scene.add(this.mesh);
   }
-  add(a, b, amp, hex = '#ffd98a') {
+  add(a, b, amp, hex = '#ffd98a', speed = SPEED) {
     const i = this.next; this.next = (i + 1) % this.max; const c = rgbOf(hex);
-    this.A.array.set(a, i * 3); this.B.array.set(b, i * 3); this.T.array.set([this.now, 0.016 * amp + 0.006, amp], i * 3); this.C.array.set([c[0] * amp, c[1] * amp, c[2] * amp], i * 3);
-    this.A.needsUpdate = this.B.needsUpdate = this.T.needsUpdate = this.C.needsUpdate = true; this.until = this.now + 1;
+    this.A.array.set(a, i * 3); this.B.array.set(b, i * 3); this.T.array.set([this.now, 0.016 * amp + 0.006, speed], i * 3); this.C.array.set([c[0] * amp, c[1] * amp, c[2] * amp], i * 3);
+    this.A.needsUpdate = this.B.needsUpdate = this.T.needsUpdate = this.C.needsUpdate = true; this.until = Math.max(this.until, this.now + 1);
   }
-  update(dt) { this.now += dt; this.mat.uniforms.now.value = this.now; this.mesh.visible = this.now < this.until; }
+  clear() { this.T.array.fill(-99); this.T.needsUpdate = true; this.until = 0; }
+  update(dt) { this.now += dt * this.rate; this.mat.uniforms.now.value = this.now; this.mesh.visible = this.now < this.until; }
 }
 
 export class Effects {
@@ -119,7 +122,7 @@ export class Effects {
     this.solid = new PSys(scene, 1400, 'solid');
     this.smokeSys = new PSys(scene, 420, 'smoke');
     this.glow = new PSys(scene, 700, 'glow');
-    this.trace = new Tracers(scene);
+    this.trace = new Tracers(scene); this.bullets = new Tracers(scene, 24, true);
 
     // ---- muzzle flashes and explosions: small sprite pools
     const spr = (map, o = {}) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, toneMapped: false, ...o })); s.visible = false; scene.add(s); return s; };
@@ -161,7 +164,7 @@ export class Effects {
     for (const r of this.rings) r.obj.visible = on;
     for (const s of this.scorch) s.visible = on;
     for (const s of [this.solid, this.smokeSys, this.glow]) s.points.visible = on;
-    this.trace.mesh.visible = on; if (on) this.holes.count = 1; else if (!this.holeNext) this.holes.count = 0;
+    this.trace.mesh.visible = this.bullets.mesh.visible = on; if (on) this.holes.count = 1; else if (!this.holeNext) this.holes.count = 0;
   }
 
   setAmbient(kind) {
@@ -194,11 +197,12 @@ export class Effects {
   }
 
   tracer(a, b, amp = 1) { this.trace.add(a, b, amp); }
+  bullet(a, b, speed, amp = 1) { this.bullets.add(a, b, amp * 2.5, '#ffffff', speed); }   // kill cam only: slow enough to follow
 
-  muzzleFlash(p, size = 0.6) {
+  muzzleFlash(p, size = 0.6, life = 0.05) {
     const f = this.flashes[this.flashNext]; this.flashNext = (this.flashNext + 1) % this.flashes.length;
     const F = flashSprites(), m = f.obj.material; m.map = F[Math.floor(Math.random() * F.length)]; m.rotation = Math.floor(Math.random() * 4) * Math.PI / 2;
-    f.obj.position.set(p[0], p[1], p[2]); f.obj.scale.setScalar(size * 1.5); f.obj.visible = true; f.life = 0.05;
+    f.obj.position.set(p[0], p[1], p[2]); f.obj.scale.setScalar(size * 1.5); f.obj.visible = true; f.life = life;
     if (Math.random() < 0.5) this.smoke(p, [0, 0.4, 0], '#d9d6d2', 0.5, 0.22 * size, 1.8, 0.3);
   }
   // first-person muzzle smoke, spawned at the world-space muzzle
@@ -316,7 +320,7 @@ export class Effects {
   }
 
   update(dt, cam = null) {
-    this.trace.update(dt);
+    this.trace.update(dt); this.bullets.update(dt);
     for (const f of this.flashes) if (f.life > 0) { f.life -= dt; if (f.life <= 0) f.obj.visible = false; }
     for (const b of this.booms) if (b.life > 0) {
       b.life -= dt; const u = 1 - Math.max(0, b.life / b.max), fr = Math.min(BOOM_FRAMES - 1, Math.floor(u * BOOM_FRAMES));

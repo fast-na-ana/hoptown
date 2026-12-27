@@ -13,6 +13,7 @@ import { sfx } from './audio.js';
 const REC_HZ = 30, KEEP = 7;          // seconds of history kept
 const HOLD = 15;                      // the last kill stays on tape this long, for the final killcam
 const BEFORE = 3.2, AFTER = 0.7;      // replay window around the kill
+const BULLET = 110, FLIGHT = 0.3;      // replayed bullets fly slowly enough to follow (m/s), but never longer than this (s)
 const SLOW_FROM = 0.55, SLOW = 0.4;   // last moments before the kill play in slow motion
 const NADE = { lead: 0.75, after: 1.35, slow: 0.4, turn: 0.1, dist: 2.7, up: 0.85, wide: 5.4, wideUp: 2.1 };   // seconds before the throw / after the blast, camera distances
 const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -86,7 +87,7 @@ export class Killcam {
   }
   stop() {
     if (!this.active) return;
-    this.active = null;
+    this.active = null; this.g.effects.bullets.clear();
     if (this.nadeMesh) this.nadeMesh.visible = false;
     this.g.hud.killcam(null);
     if (this.localAv) this.localAv.root.visible = false;
@@ -130,7 +131,7 @@ export class Killcam {
     const N = A.nade, hitT = N ? N.boom.t : A.kill.t, slow = A.pt > hitT - (N ? NADE.slow : SLOW_FROM) && A.pt < hitT + (N ? 0.3 : 0.15);
     const prev = A.pt;
     A.pt += dt * (slow ? SLOW : 1);
-    g.hud.killcamSlow(slow);
+    g.hud.killcamSlow(slow); g.effects.bullets.rate = slow ? SLOW : 1;
     if (A.pt >= A.t1) { this.stop(); return false; }
     const [a, b, k] = this._frameAt(A.pt);
     for (const p of g.players.values()) {
@@ -144,10 +145,13 @@ export class Killcam {
     }
     // replay the shots fired in this slice of time
     for (const s of this.shots) {
-      if (s.t <= prev || s.t > A.pt) continue;
+      // a bullet leaves early by its flight time, so it lands at the moment the shot really hit
+      const far = s.swing ? 0 : Math.hypot(s.ends[0][0] - s.from[0], s.ends[0][1] - s.from[1], s.ends[0][2] - s.from[2]), fly = Math.min(FLIGHT, far / BULLET), t = s.t - fly;
+      if (t <= prev || t > A.pt) continue;
       const sp = g.players.get(s.id), av = sp && this._avatarFor(sp); if (s.swing) { if (av) av.melee(); continue; }
       const from = av && av.root.visible ? av.muzzleWorld().toArray() : s.from;
-      if (!s.quiet) { s.ends.forEach((e, i) => { if (s.ends.length === 1 || i % 2 === 0) g.effects.tracer(from, e, s.ends.length > 1 ? 0.6 : 1); }); g.effects.muzzleFlash(from, 0.6); }
+      s.ends.forEach((e, i) => { if (s.ends.length === 1 || i % 2 === 0) g.effects.bullet(from, e, Math.max(BULLET, far / FLIGHT), s.ends.length > 1 ? 0.7 : 1); });
+      if (!s.quiet) g.effects.muzzleFlash(from, 0.7, slow ? 0.1 : 0.06);
       if (av) av.shoot();
     }
     if (N && prev < N.boom.t && A.pt >= N.boom.t) { g.effects.explosion(N.boom.pos); sfx.boom(N.boom.pos); A.shake = 0.5; }
