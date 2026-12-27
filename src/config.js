@@ -153,7 +153,7 @@ export const KNIFE = {
 export const MELEE = {
   knife: KNIFE,
   sticks: { ...KNIFE, id: 'sticks', name: 'Kali Sticks', range: 2.05, cooldown: 0.34, speedMul: 1.1 },
-  katana: { ...KNIFE, id: 'katana', name: 'Moonedge Katana', range: 2.175, cooldown: 0.72, speedMul: 1.05 },
+  katana: { ...KNIFE, id: 'katana', name: 'Moonedge Katana', range: 2.5, cooldown: 0.72, speedMul: 1.05 },
 };
 
 export const GRENADE = {

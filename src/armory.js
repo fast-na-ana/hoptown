@@ -25,7 +25,7 @@ export const GUN_DESC = {
   mpistol: 'Full-auto sidearm with a stick mag. Panic button.',
   knife: 'Quick, light and reliable. Good at everything a blade has to do.',
   sticks: 'A rattan stick in each hand. The fastest swing and the lightest on your feet, but you have to get close.',
-  katana: 'Heavy, sweeping cuts. Slower between swings, so make the first one count.',
+  katana: 'Reaches a little past a knife. Slower between cuts, so make the first one count.',
 };
 const CLASS_ORDER = ['RIFLE', 'SMG', 'LMG', 'SHOTGUN', 'SNIPER', 'MARKSMAN', 'PISTOL', 'MACHINE PISTOL'];
 const CLASS_NAME = { RIFLE: 'Rifles', SMG: 'Submachine guns', LMG: 'Machine guns', SHOTGUN: 'Shotguns', SNIPER: 'Sniper rifles', MARKSMAN: 'Marksman rifles', PISTOL: 'Pistols', 'MACHINE PISTOL': 'Machine pistols' };

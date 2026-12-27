@@ -8,7 +8,7 @@ const KIT = '<svg viewBox="0 0 32 32"><path d="M4 9h24v17H4zM11 5h10v4h-3V7h-4v2
 export const ITEM_ICONS = { armour: ARMOUR, kit: KIT, nade: ICONS.grenade };
 
 export const LOADOUT_KEYS = [...PRIMARIES, ...SECONDARIES, ...Object.keys(MELEE)];
-export const MELEE_NOTE = { knife: 'All-round', sticks: 'Fast, short reach', katana: 'Heavy, slow' };
+export const MELEE_NOTE = { knife: 'All-round', sticks: 'Fast, short reach', katana: 'Long reach, slow' };
 
 let closeKey = 'B';
 export function setPanelKey(k) { closeKey = k; }   // null on touch screens

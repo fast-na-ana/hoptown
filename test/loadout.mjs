@@ -55,7 +55,7 @@ const save = (p, o) => p.evaluate((o) => { const d = JSON.parse(localStorage.get
     out.speed = Object.fromEntries(Object.keys(T.MELEE).map(k => { g.setMelee(k, true); L.weapon = 'knife'; return [k, g.speedMulOf(L)]; }));
     g.setMelee('sticks'); const art = (s) => s.match(/ d="([^"]+)/)[1]; out.icon = document.querySelector('#slot-knife path').getAttribute('d') === art(T.ICONS.sticks) && document.querySelector('#ab-melee .ab-icon path').getAttribute('d') === art(T.ICONS.sticks); g.setMelee('katana'); __step(0.1); out.name = document.getElementById('wname') ? document.getElementById('wname').textContent : document.getElementById('weapon').textContent; g.bots = keep; return out;
   });
-  ok('reach: sticks 2.05, katana 2.18, knife 2.3', Math.abs(me.sticks - 2.05) < 0.08 && Math.abs(me.knife - 2.3) < 0.08 && Math.abs(me.katana - 2.175) < 0.08, me); ok('a bayonet adds 0.7 m', Math.abs(me.bayonet - 0.7) < 0.08, me.bayonet);
+  ok('reach: sticks 2.05, knife 2.3, katana 2.5', Math.abs(me.sticks - 2.05) < 0.08 && Math.abs(me.knife - 2.3) < 0.08 && Math.abs(me.katana - 2.5) < 0.08, me); ok('a bayonet adds 0.7 m', Math.abs(me.bayonet - 0.7) < 0.08, me.bayonet);
   ok('swings in 5 s: katana 7, knife 10, sticks 15', Math.abs(me.rate.katana - 7) <= 1 && Math.abs(me.rate.knife - 10) <= 1 && Math.abs(me.rate.sticks - 15) <= 1, me.rate); ok('icons and name follow', me.icon && /Katana/.test(me.name), me.name); ok('no page errors', p.errs.length === 0, p.errs); await p.close();
 }
 
