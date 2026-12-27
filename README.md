@@ -13,7 +13,7 @@ A fast-movement multiplayer arena shooter that runs in the browser, built with T
   - Hornet SMG, Mauler LMG (75 rounds), Breacher-8 pump shotgun, Hailstorm auto shotgun.
   - LR-7 Longbolt sniper (bolt action, scoped), Warden DMR (semi-auto marksman).
   - Sidearms: K-12, Hammer .50, Stinger machine pistol.
-  - Melee (all one hit): the Arc Knife, the fast but short Kali Sticks and the long-reaching Moonedge Katana.
+  - Melee (all one hit): the Arc Knife, the fast but short Kali Sticks and the slower, heavier Moonedge Katana.
   - Includes bullet holes, wallbangs through thin walls, headshots, and animated reloads, bolt cycling and slashes.
 - **Attachments:** every gun has its own themed set, 169 parts in all: the SMG gets a beehive drum, the shotgun a crowbar, the DMR a brick wall for a stock. The jobs are familiar (silencer, long barrel, laser, light stock, scope and so on) and each gun also has one signature part that changes how it plays, like slugs for the shotgun or four-round bursts for the Triad. There are seven slots, you can fit five parts, and they unlock with kills on that gun.
 - **Looks other players see:** your character skin, weapon finish, attachments and melee weapon. A laser is visible to everyone too.

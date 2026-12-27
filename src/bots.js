@@ -8,12 +8,12 @@ export const BOT_NAMES = ['Sprocket', 'Rivet', 'Nova', 'Bolt', 'Pixel', 'Ziggy',
 
 export const DIFFICULTIES = ['easy', 'medium', 'hard', 'legendary'];
 const DIFF = {
-  // react: seconds before first shot · err: initial aim error · turn: rad/s · cone: fire when within
+  // melee: seconds you have to be in reach before it swings · react: seconds before first shot · err: initial aim error · turn: rad/s · cone: fire when within
   // head: chance to aim for the head · spread: multiplier on weapon spread · pause: gaps between bursts
-  easy:      { snipe: 0.03, react: 0.85, err: 0.16, turn: 2.4, cone: 0.06, head: 0.05, view: 38, strafe: 0.45, nade: 0.03, spread: 3.2, burst: 0.35, pause: 0.7, decay: 1.2 },
-  medium:    { snipe: 0.018, react: 0.55, err: 0.1, turn: 3.6, cone: 0.05, head: 0.12, view: 52, strafe: 0.7, nade: 0.07, spread: 2.2, burst: 0.5, pause: 0.45, decay: 1.6 },
-  hard:      { snipe: 0.01, react: 0.34, err: 0.06, turn: 5.5, cone: 0.04, head: 0.28, view: 68, strafe: 0.9, nade: 0.12, spread: 1.5, burst: 0.8, pause: 0.25, decay: 2.2 },
-  legendary: { snipe: 0.005, react: 0.2, err: 0.035, turn: 9, cone: 0.035, head: 0.5, view: 85, strafe: 1, nade: 0.2, spread: 1.0, burst: 1.5, pause: 0.12, decay: 3 },
+  easy:      { snipe: 0.03, melee: 1.1, react: 0.85, err: 0.16, turn: 2.4, cone: 0.06, head: 0.05, view: 38, strafe: 0.45, nade: 0.03, spread: 3.2, burst: 0.35, pause: 0.7, decay: 1.2 },
+  medium:    { snipe: 0.018, melee: 0.8, react: 0.55, err: 0.1, turn: 3.6, cone: 0.05, head: 0.12, view: 52, strafe: 0.7, nade: 0.07, spread: 2.2, burst: 0.5, pause: 0.45, decay: 1.6 },
+  hard:      { snipe: 0.01, melee: 0.55, react: 0.34, err: 0.06, turn: 5.5, cone: 0.04, head: 0.28, view: 68, strafe: 0.9, nade: 0.12, spread: 1.5, burst: 0.8, pause: 0.25, decay: 2.2 },
+  legendary: { snipe: 0.005, melee: 0.38, react: 0.2, err: 0.035, turn: 9, cone: 0.035, head: 0.5, view: 85, strafe: 1, nade: 0.2, spread: 1.0, burst: 1.5, pause: 0.12, decay: 3 },
 };
 DIFF.normal = DIFF.medium;
 
@@ -26,7 +26,7 @@ export class Bot {
     this.ctfRole = Math.random() < 0.65 ? 'attack' : 'defend';
     this.objT = 0;
     this.path = []; this.pi = 0; this.target = null; this.lastSeen = null; this.lastSeenT = -99;
-    this.reactUntil = 0; this.strafe = 1; this.strafeT = 0; this.err = [0, 0];
+    this.reactUntil = 0; this.meleeAt = 0; this.strafe = 1; this.strafeT = 0; this.err = [0, 0];
     this.nextThink = 0; this.stuckT = 0; this.checkPos = [0, 0, 0]; this.checkT = 0;
     this.jumpHold = 0; this.crouchHold = 0; this.wantJump = false;
     this.headAim = Math.random() < this.d.head;
@@ -177,7 +177,7 @@ export class Bot {
       if (score < bestD) { bestD = score; best = o; }
     }
     if (best && best !== this.target) {
-      this.reactUntil = t + this.d.react * (0.7 + Math.random() * 0.6);
+      this.reactUntil = t + this.d.react * (0.7 + Math.random() * 0.6); this.meleeAt = 0;
       this.err = [(Math.random() - 0.5) * this.d.err * 6, (Math.random() - 0.5) * this.d.err * 4];
       this.headAim = Math.random() < this.d.head;
     }
@@ -265,8 +265,12 @@ export class Bot {
       // burst / pause rhythm so lower difficulties don't laser you
       if (this.pauseT > 0) this.pauseT -= dt;
       else { this.burstT += dt; if (this.burstT > this.d.burst * (0.6 + Math.random() * 0.8)) { this.burstT = 0; this.pauseT = this.d.pause * (0.6 + Math.random() * 0.8); } }
-      if (dist < 2.1 && g.match.phase === 'play' && g.time > this.reactUntil) {
-        g.melee(p, Math.atan2(-dx, -dz), Math.atan2(dy, dh));
+      // melee needs a moment to get the blade out, every time, and the bot has to be facing you. Not in Infection: that
+      // mode is balanced around survivors who can defend themselves in close quarters
+      if (dist > 3) this.meleeAt = 0; else if (!this.meleeAt && dist < 2.1) this.meleeAt = g.time + this.d.melee * (0.7 + Math.random() * 0.6);
+      const ready = g.mode === 'infect' || (this.meleeAt && g.time > this.meleeAt && yawErr < 0.6);
+      if (dist < 2.1 && g.match.phase === 'play' && g.time > this.reactUntil && ready) {
+        if (g.melee(p, Math.atan2(-dx, -dz), Math.atan2(dy, dh))) this.meleeAt = 0;
       } else if (g.time > this.reactUntil && this.pauseT <= 0 && yawErr < cone && pitchErr < cone && g.match.phase === 'play' && g.canShoot(p)) {
         const W = g.W(p);
         const settled = !W.scope || (g.time > this.reactUntil + 0.35 && yawErr < cone * 0.5);
