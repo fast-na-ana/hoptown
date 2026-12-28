@@ -79,7 +79,18 @@ export class Bot {
     this.pi = 0;
   }
 
+  // Maps with a sniper's nest (`perches`): a bot holding a scoped rifle climbs up there, watches the field for a while and
+  // then moves on. Teams use their own side, in free for all it is whichever is closer.
+  _findPerch() {
+    const P = this.g.map.perches, w = this.g.loadoutOf(this.p).primary, z = this.p.ms.pos[2]; if (!P || !w || !(WEAPONS[w].scope || WEAPONS[w].marksman)) return null;
+    const taken = new Set(this.g.bots.filter(b => b !== this && b.perch).map(b => b.perch)), free = P[this.p.team || (Math.abs(z - P.A[0][2]) < Math.abs(z - P.B[0][2]) ? 'A' : 'B')].filter(s => !taken.has(s));
+    return free.length ? free[Math.floor(Math.random() * free.length)] : null;
+  }
+  _onPerch() { const s = this.perch, q = this.p.ms.pos; return !!s && Math.hypot(s[0] - q[0], s[2] - q[2]) < 2.2 && Math.abs(s[1] - q[1]) < 1.3; }
+
   wander() {
+    this.perch = Math.random() < 0.65 ? this._findPerch() : null; this.holdT = 0;
+    if (this.perch) { this.goTo(this.perch); return; }
     const enemies = [...this.g.players.values()].filter(o => o !== this.p && o.alive && !o.afk && this.g.isEnemy(this.p, o));
     if (enemies.length && Math.random() < 0.55) {
       const e = enemies[Math.floor(Math.random() * enemies.length)];
@@ -157,9 +168,10 @@ export class Bot {
   // ---- perception (~8 Hz)
   think(t) {
     const p = this.p;
-    if (!p.alive) { this.path = []; this.target = null; return; }
+    if (!p.alive) { this.path = []; this.target = this.perch = null; return; }
     if (t < this.nextThink) return;
     this.nextThink = t + 0.12 + Math.random() * 0.05;
+    if (this._onPerch()) { if (!this.holdT) this.holdT = t + 6 + Math.random() * 8; else if (t > this.holdT && !this.target) this.perch = null; }
     const eye = this.g.eyeOf(p);
     let best = null, bestD = Infinity;
     for (const o of this.g.players.values()) {
@@ -186,7 +198,7 @@ export class Bot {
       const bp = this.g.posOf(best);
       this.lastSeen = [...bp]; this.lastSeenT = t;
       const dist = bestD;
-      if (!this.urgent && dist > 22 && (!this.path.length || this.pi >= this.path.length || Math.random() < 0.1)) this.goTo(bp);
+      if (!this.urgent && !this.perch && dist > 22 && (!this.path.length || this.pi >= this.path.length || Math.random() < 0.1)) this.goTo(bp);
       // grenade
       if (this.p.nades > 0 && t > this.nextNade && dist > 9 && dist < 26 && Math.random() < this.d.nade) {
         this.nextNade = t + 6;
@@ -201,7 +213,9 @@ export class Bot {
       const moved = !end || Math.hypot(end[0] - obj.pos[0], end[2] - obj.pos[2]) > 4;
       const done = !this.path.length || this.pi >= this.path.length;
       if ((moved && !obj.idle) || (done && (!obj.idle || t > this.objT))) { this.goTo(obj.pos); this.objT = t + 3 + Math.random() * 4; }
-    } else if (!best && this.lastSeen && t - this.lastSeenT < 5) {
+    } else if (!best && this.perch && this._onPerch()) {   // nobody about: sweep the field from side to side
+      if (this.alertYaw === undefined && Math.random() < 0.12) this.alertYaw = Math.atan2(p.ms.pos[0], p.ms.pos[2]) + (Math.random() - 0.5) * 1.1;
+    } else if (!best && !this.perch && this.lastSeen && t - this.lastSeenT < 5) {
       if (!this.path.length || this.pi >= this.path.length) this.goTo(this.lastSeen);
     } else if (!best && (!this.path.length || this.pi >= this.path.length)) {
       this.wander();
@@ -251,6 +265,11 @@ export class Bot {
         if (p.weapon === 'knife' && dist > 7 && ms.onGround && Math.random() < 0.02) this.wantJump = true;
         if (Math.random() < 0.003 * this.d.strafe && ms.onGround) this.crouchHold = 0.5; // slide
       }
+      if (!this.urgent && this._onPerch()) {   // stay up there: step from side to side, duck behind the rail to reload
+        const s = this.perch, off = Math.hypot(s[0] - ms.pos[0], s[2] - ms.pos[2]); fwd = 0; this.wantJump = false;
+        if (off > 0.9) { moveYaw = Math.atan2(-(s[0] - ms.pos[0]), -(s[2] - ms.pos[2])); fwd = 0.7; right = 0; } else right = this.strafe * this.d.strafe * 0.6;
+        if (g.time < p.reloadUntil) this.crouchHold = Math.max(this.crouchHold, 0.15);
+      }
       // weapon logic
       const lo = g.loadoutOf(p), prim = lo.primary, sec = lo.secondary;
       const PW = prim && WEAPONS[prim];
@@ -298,7 +317,7 @@ export class Bot {
     p.pitch = Math.max(-1.4, Math.min(1.4, p.pitch));
 
     // stuck detection -> jump, then repath
-    this.checkT += dt;
+    this.checkT += dt; if (this._onPerch()) { this.stuckT = this.stuckTotal = 0; this.checkT = 0; this.checkPos = [...ms.pos]; }
     if (this.checkT > 0.7) {
       const moved = Math.hypot(ms.pos[0] - this.checkPos[0], ms.pos[2] - this.checkPos[2]);
       if ((fwd !== 0 || right !== 0) && moved < 0.6) {

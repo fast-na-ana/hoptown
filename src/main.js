@@ -12,6 +12,8 @@ import { setPanelKey } from './panels.js';
 import { DIFFICULTIES } from './bots.js';
 import { MenuPreview } from './preview.js';
 import { MAP_LIST, MAPS, mapAllowed, defaultMapFor } from './maps/index.js';
+import { SNIPER } from './snipers.js';
+import { ModePicker } from './modepick.js';
 import { MODES, RULE_OPTIONS, defaultRules, resolveRules, fmtTime, fmtLimit, timeOptions } from './modes.js';
 import { stepMovement, makeMoveState, emptyInput } from './movement.js';
 import { profile } from './profile.js';
@@ -110,15 +112,6 @@ $('pause-settings').onclick = openPauseSettings;
 $('pause-back').onclick = closePauseSettings;
 document.addEventListener('keydown', (e) => { if (e.code === 'Escape' && !e.defaultPrevented && !rebinding && !$('pause-sub').hidden && $('pause').style.display === 'flex') { e.preventDefault(); closePauseSettings(); } });
 // ---- navigation: PLAY / SETTINGS pages; armory, locker and profile open on top (screens.js)
-const MODE_UI = {
-  ffa: ['<path d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r="5"/>', 'Every player for themselves'],
-  tdm: ['<circle cx="8" cy="8" r="3"/><path d="M2.5 20c0-3.6 2.4-6 5.5-6s5.5 2.4 5.5 6"/><circle cx="17" cy="9" r="2.4"/><path d="M15.5 14.2c3.3-.6 6 1.6 6 5.3"/>', 'Two teams, most kills wins'],
-  ctf: ['<path d="M5 22V3M5 4h12l-3 4 3 4H5"/>', 'Steal their flag, bring it home'],
-  plant: ['<circle cx="11" cy="14" r="7"/><path d="M15.5 9l3-3M18 3.5l.8 1.6 1.7.4-1.4 1.1.3 1.7"/>', 'Plant the charge or stop it'],
-  gun: ['<path d="M3 9h16v4h-7l-1 3H8l1-3H6l-1 5H3z"/><path d="M15 9V7M19 17v4M17 19h4"/>', 'Every kill gives a new gun'],
-  infect: ['<circle cx="12" cy="13" r="2.2"/><path d="M12 10.8c-2.8-1.4-3.6-5 0-8 3.6 3 2.8 6.6 0 8zM10.1 14.1c.2 3.1-2.6 5.5-7 3.8.8-4.6 4-5.9 7-3.8zM13.9 14.1c-.2 3.1 2.6 5.5 7 3.8-.8-4.6-4-5.9-7-3.8z"/>', 'Survive the horde, 5 rounds'],
-};
-const modeIcon = (m) => `<svg viewBox="0 0 24 24" aria-hidden="true">${MODE_UI[m][0]}</svg>`;
 let page = 'play', preview = null;
 function setNav(name) {
   $('menu').classList.toggle('in-screen', name !== page);
@@ -146,10 +139,10 @@ const modeForMap = (map) => (MAPS[map].info.modes || ['ffa'])[0];
 const naReason = (map, mode) => MAPS[map].info.modes ? `${MAPS[map].info.name} is built for ${MAPS[map].info.modes.map(m => MODES[m].name).join(' / ')}` : mode === 'infect' ? 'Infection plays on Hollow Pines' : 'Plant & defuse runs on Saltworks and Sunstone';
 if (!mapOk(selMap, selMode)) selMap = defaultMapFor(selMode, selMap);
 $('map-sel').innerHTML = MAP_LIST.map((m) => `<button type="button" class="mapbtn" data-map="${m.id}"><span class="thumb" style="background-image:url(assets/maps/${m.id}.webp)"></span><b>${niceName(m.name)}</b><small>${m.size.toLowerCase()}</small></button>`).join('');
-$('mode-seg').innerHTML = Object.keys(MODE_UI).map(m => `<button type="button" class="modebtn" data-m="${m}">${modeIcon(m)}<b>${niceName(MODES[m].name)}</b><small>${MODE_UI[m][1]}</small></button>`).join('');
-$('pause-mode-seg').innerHTML = Object.keys(MODE_UI).map(m => `<button type="button" data-m="${m}">${niceName(MODES[m].name)}</button>`).join('');
 $('pause-map-seg').innerHTML = MAP_LIST.map(m => `<button type="button" data-map="${m.id}">${niceName(m.name)}</button>`).join('');
 let pMap = selMap, pMode = selMode;
+const modePick = new ModePicker($('mode-seg'), (m) => { selMode = m; store.set('mode', m); if (!mapOk(selMap, m)) { selMap = defaultMapFor(m, selMap); store.set('map', selMap); preview.setMap(selMap); } paintSel(); });
+const pausePick = new ModePicker($('pause-mode-seg'), (m) => { if (pMode !== m) { pMode = m; pRules = rulesFor(m); } if (!mapOk(pMap, m)) pMap = defaultMapFor(m, pMap); paintSel(); });
 // ---- match rules (time / score / respawn), remembered per mode
 const savedRules = store.get('rules', {});
 const rulesFor = (mode) => resolveRules(mode, savedRules[mode]);
@@ -181,16 +174,18 @@ $('pause-rules').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   stepRule(pRules, pMode, b.dataset.k, +b.dataset.d); paintSel();
 });
+let blurbNow = '', loReady = false;
 function paintSel() {
   document.querySelectorAll('#map-sel .mapbtn').forEach(b => { b.classList.toggle('on', b.dataset.map === selMap); b.classList.toggle('na', !mapOk(b.dataset.map, selMode)); b.title = mapOk(b.dataset.map, selMode) ? '' : naReason(b.dataset.map, selMode); });
   document.querySelectorAll('#pause-map-seg button').forEach(b => { b.classList.toggle('na', !mapOk(b.dataset.map, pMode)); });
-  document.querySelectorAll('#mode-seg button').forEach(b => b.classList.toggle('on', b.dataset.m === selMode));
+  modePick.set(selMode); pausePick.set(pMode);
+  if (loReady) paintLoadout();   // a snipers mode picks the gun for you
   const mi = MAP_LIST.findIndex(m => m.id === selMap);
   $('win-title').textContent = niceName(MAP_LIST[mi].name);
-  $('mode-blurb').innerHTML = `<b>${escHtml(niceName(MODES[selMode].name))}.</b> ${escHtml(MODES[selMode].blurb)}<br><b>${escHtml(niceName(MAP_LIST[mi].name))}.</b> ${escHtml(MAP_LIST[mi].blurb)}`;
+  const say = `<b>${escHtml(niceName(MODES[selMode].name))}.</b> ${escHtml(MODES[selMode].blurb)}<br><b>${escHtml(niceName(MAP_LIST[mi].name))}.</b> ${escHtml(MAP_LIST[mi].blurb)}`;
+  if (say !== blurbNow) { const el = $('mode-blurb'), first = !blurbNow; blurbNow = say; el.innerHTML = say; if (!first && !matchMedia('(prefers-reduced-motion: reduce)').matches) el.animate([{ opacity: 0, translate: '0 .35rem' }, { opacity: 1, translate: '0 0' }], { duration: 240, easing: 'ease-out' }); }
   $('rules-sum').textContent = rulesSummary(selMode, rulesFor(selMode));
   document.querySelectorAll('#pause-map-seg button').forEach(b => b.classList.toggle('on', b.dataset.map === pMap));
-  document.querySelectorAll('#pause-mode-seg button').forEach(b => b.classList.toggle('on', b.dataset.m === pMode));
   paintRules($('rules'), selMode, rulesFor(selMode));
   paintRules($('pause-rules'), pMode, pRules);
   $('pause-rules-sum').textContent = rulesSummary(pMode, pRules);
@@ -214,9 +209,7 @@ function wirePop(btnId, popId) {
 wirePop('rules-btn', 'rules-pop');
 wirePop('pause-rules-btn', 'pause-rules-pop');
 $('map-sel').addEventListener('click', (e) => { const b = e.target.closest('.mapbtn'); if (!b) return; if (!mapOk(b.dataset.map, selMode)) { selMode = modeForMap(b.dataset.map); store.set('mode', selMode); } selMap = b.dataset.map; store.set('map', selMap); paintSel(); preview.setMap(selMap); });
-$('mode-seg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; selMode = b.dataset.m; store.set('mode', selMode); if (!mapOk(selMap, selMode)) { selMap = defaultMapFor(selMode, selMap); store.set('map', selMap); preview.setMap(selMap); } paintSel(); });
 $('pause-map-seg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; pMap = b.dataset.map; if (!mapOk(pMap, pMode)) { pMode = modeForMap(pMap); pRules = rulesFor(pMode); } paintSel(); });
-$('pause-mode-seg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if (pMode !== b.dataset.m) { pMode = b.dataset.m; pRules = rulesFor(pMode); } if (!mapOk(pMap, pMode)) pMap = defaultMapFor(pMode, pMap); paintSel(); });
 $('apply-match').onclick = () => {
   if (!game || !game.isHost) return;
   game.applyMatchSettings(pMap, pMode, true, { ...pRules });
@@ -313,8 +306,8 @@ function validLoadout(lo) {
   if (!Object.keys(MELEE).includes(out.melee) || !profile.gunUnlocked(out.melee)) out.melee = DEFAULT_LOADOUT.melee;
   return out;
 }
-loadout = validLoadout(loadout);
-function paintLoadout() { $('lo-sum').innerHTML = [loadout.primary, loadout.secondary, loadout.melee].map(w => `<span class="lo-gun">${ICONS[w]}<b>${escHtml((MELEE[w] || WEAPONS[w]).name)}</b></span>`).join(''); }
+loadout = validLoadout(loadout); loReady = true;
+function paintLoadout() { $('lo-sum').innerHTML = (MODES[selMode].snipers ? [SNIPER, loadout.melee] : [loadout.primary, loadout.secondary, loadout.melee]).map(w => `<span class="lo-gun">${ICONS[w]}<b>${escHtml((MELEE[w] || WEAPONS[w]).name)}</b></span>`).join(''); }
 function setMenuLoadout(lo) { loadout = validLoadout({ ...loadout, ...lo }); store.set('loadout', loadout); paintLoadout(); }
 paintLoadout();
 initScreens({ onNav: (n) => setNav(n || page), getColor: () => color, getName: () => ($('name').value || 'Player').trim().slice(0, 16) || 'Player', getLoadout: () => loadout, setLoadout: (lo) => setMenuLoadout(lo) });
@@ -680,7 +673,7 @@ setInterval(() => {
 // auto-start hooks for automated testing
 if (params.has('test')) {
   window.__THREE = THREE;
-  window.__start = (mode) => start(mode);
+  window.__start = (mode) => start(mode); window.__pause = openPause;
   window.__preview = preview;
   window.__mods = { stepMovement, makeMoveState, emptyInput };
   window.__t = { GUNS, WEAPONS, MELEE, SLOTS, attachmentsFor, effectiveWeapon, ICONS, profile, xpForLevel, finishNow: () => finishNow };

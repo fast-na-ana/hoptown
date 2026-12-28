@@ -100,6 +100,7 @@ const BEDS = {
   town: { bed: { lo: 160, hi: 620, g: 0.5, hiss: 0.012 }, shots: ['amb_bird'], every: [2.5, 8], gain: 0.16 },
   desert: { bed: { lo: 130, hi: 800, g: 0.8, hiss: 0.02 }, shots: ['amb_creak'], every: [12, 26], gain: 0.08 },
   hall: { bed: { lo: 90, hi: 220, g: 0.5, hum: 0.05 }, shots: ['amb_clank'], every: [10, 24], gain: 0.1 },
+  snow: { bed: { lo: 150, hi: 900, g: 0.85, hiss: 0.014 }, shots: ['amb_creak'], every: [14, 30], gain: 0.08 },
   coast: { bed: { lo: 180, hi: 560, g: 0.32, hiss: 0.008, sea: 0.5 }, shots: ['amb_gull'], every: [7, 18], gain: 0.11 },
   pines: { bed: { lo: 120, hi: 460, g: 0.6, hiss: 0.01 }, shots: ['amb_cricket', 'amb_cricket', 'amb_cricket', 'amb_owl'], every: [1.4, 5], gain: 0.13 },
 };

@@ -31,7 +31,7 @@ export const ICONS = {
 };
 
 const title = (s) => { s = String(s).toLowerCase(); return s.charAt(0).toUpperCase() + s.slice(1); };
-export const niceName = (s) => String(s).toLowerCase().replace(/(^|[\s&]+)(\w)/g, (m, a, b) => a + b.toUpperCase()).replace(/\b(For|The)\b/g, (m) => m.toLowerCase());
+export const niceName = (s) => String(s).toLowerCase().replace(/(^|[\s&]+)(\w)/g, (m, a, b) => a + b.toUpperCase()).replace(/\b(Ffa|Tdm)\b/g, (m) => m.toUpperCase()).replace(/\b(For|The)\b/g, (m) => m.toLowerCase());
 const ord = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 // restartable one-shot animation (transform / opacity only)
 function play(el, frames, ms, easing = 'ease-out') {

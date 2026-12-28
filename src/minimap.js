@@ -8,7 +8,7 @@ const SCALE = 3;          // map image pixels per metre (drawn unsmoothed, so th
 const MINI_RANGE = 34;    // metres from centre to minimap edge
 
 // ground colour per map; walls and roofs are drawn lighter the taller they are
-const GROUND_COL = { maple: '#33452f', sunstone: '#5a4a34', drill: '#2f3542', saltworks: '#35434a', hollowpines: '#2c3a2c' };
+const GROUND_COL = { maple: '#33452f', sunstone: '#5a4a34', drill: '#2f3542', frostline: '#44546b', saltworks: '#35434a', hollowpines: '#2c3a2c' };
 
 export class Minimap {
   constructor(game) {

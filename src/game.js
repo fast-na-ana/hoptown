@@ -8,6 +8,7 @@ import { buildMap, defaultMapFor, MAPS } from './maps/index.js';
 import { Breakables } from './breakables.js';
 import { MODES, TEAMS, FLAG, other, resolveRules, applyTeamTheme } from './modes.js';
 import { GunGame } from './gungame.js';
+import { SnipersOnly } from './snipers.js';
 import { Infection } from './infection.js';
 import { Killcam } from './killcam.js';
 import { profile } from './profile.js';
@@ -44,7 +45,7 @@ const now = () => performance.now() / 1000;
 const r2 = (v) => Math.round(v * 100) / 100;
 
 // background sound bed and how reverberant each map is
-const AMBIENCE = { maple: ['town', 1], sunstone: ['desert', 1.15], drill: ['hall', 2.3], saltworks: ['coast', 1.2], hollowpines: ['pines', 1.1] };
+const AMBIENCE = { maple: ['town', 1], sunstone: ['desert', 1.15], drill: ['hall', 2.3], frostline: ['snow', 1.1], saltworks: ['coast', 1.2], hollowpines: ['pines', 1.1] };
 
 export class Game {
   constructor(renderer, opts) {
@@ -135,7 +136,7 @@ export class Game {
     } catch (e) { console.warn('prewarm', e); }
   }
 
-  _makeModeCtl() { const M = MODES[this.mode]; return M.gun ? new GunGame(this) : M.infect ? new Infection(this) : null; }
+  _makeModeCtl() { const M = MODES[this.mode]; return M.gun ? new GunGame(this) : M.infect ? new Infection(this) : M.snipers ? new SnipersOnly(this) : null; }
   ctl(name, ...a) { const c = this.modeCtl; return c && c[name] ? c[name](...a) : undefined; }
   refreshAttachments() {
     for (const w of GUNS) this.vm.setAttachments(w, this.local.att && this.local.att[w]);
@@ -169,6 +170,7 @@ export class Game {
   speedMulOf(p) { return (p.weapon === 'knife' ? this.meleeOf(p).speedMul : (this.W(p).speedMul || 1)) * (this.ctl('speedMul', p) || 1); }
   get isHost() { return this.hostId === this.selfId; }
   get teams() { return MODES[this.mode].teams; }
+  get baseMode() { return MODES[this.mode].base || this.mode; }   // Snipers FFA / TDM score exactly like the modes they are built on
   skinOf(p) { return this.ctl('isZombie', p) ? 'infected' : p.skin; }   // the infected all look the part, whatever skin they own
   displayColor(p) { return this.teams && p.team ? TEAMS[p.team].color : p.color; }
   isEnemy(a, b) { return a !== b && !(this.teams && a.team && a.team === b.team); }
@@ -204,7 +206,7 @@ export class Game {
     const L = this.local;
     if (this.panelOpen === 'buy' && this.plant) { this.plant.buy(L, i); return; }
     if (this.panelOpen !== 'loadout') return;
-    const w = LOADOUT_KEYS[i]; if (!w || !profile.gunUnlocked(w)) return;
+    const w = LOADOUT_KEYS[i], only = this.ctl('allowed'); if (!w || !profile.gunUnlocked(w) || (only && !MELEE[w])) return;   // a mode that hands out its own guns leaves your loadout alone
     if (MELEE[w]) { this.setMelee(w); if (this.opts.onLoadout) this.opts.onLoadout({ melee: w }); return; }
     const cur = L.pendingLoadout || L.loadout;
     const next = { ...cur, [PRIMARIES.includes(w) ? 'primary' : 'secondary']: w };
@@ -565,7 +567,7 @@ export class Game {
       const color = COLORS[(n + 1) % COLORS.length];
       const p = this.addPlayer(id, { name, color, isBot: true, owner: this.selfId, team: this.teams ? this._pickTeam() : null, skin: SKINS[Math.floor(Math.random() * SKINS.length)].id });
       const bot = new Bot(this, p, this.difficulty);
-      if (n % 4 === 3) bot.role = 'sniper';
+      if (this.map.perches ? n % 2 === 0 : n % 4 === 3) bot.role = 'sniper';
       p.loadout = this._botLoadout(bot);
       this.bots.push(bot); mine.push(bot);
       this.spawn(p);
@@ -904,10 +906,10 @@ export class Game {
       if (v.isLocal) profile.onDeath();
     }
     this.ctl('onDeath', v, k, msg);
-    if (this.mode === 'tdm' && k && this.isEnemy(k, v) && this.match.phase === 'play') this.teamScore[k.team]++;
+    if (this.baseMode === 'tdm' && k && this.isEnemy(k, v) && this.match.phase === 'play') this.teamScore[k.team]++;
     if (this.isHost && this.match.phase === 'play') {
-      if (this.mode === 'ffa' && k && this.match.killLimit && k.kills >= this.match.killLimit) this._endRound();
-      if (this.mode === 'tdm' && k && this.match.killLimit && this.teamScore[k.team] >= this.match.killLimit) this._endRound();
+      if (this.baseMode === 'ffa' && k && this.match.killLimit && k.kills >= this.match.killLimit) this._endRound();
+      if (this.baseMode === 'tdm' && k && this.match.killLimit && this.teamScore[k.team] >= this.match.killLimit) this._endRound();
     }
   }
 
@@ -1962,7 +1964,7 @@ export class Game {
       const hold = P.hold;
       h.setAction(hold ? (hold.kind === 'plant' ? 'Planting the charge' : (L.inv && L.inv.kit ? 'Defusing with kit' : 'Defusing')) : null, hold ? hold.t / hold.need : 0, hold && hold.kind);
     } else { h.setPlant(null); h.setMoney(null); h.setAction(null); }
-    if (this.panelOpen === 'loadout') h.panel(loadoutHtml({ ...L.loadout, melee: this.melee_ }, L.pendingLoadout && { ...L.pendingLoadout, melee: this.melee_ }, false, (w) => profile.gunUnlocked(w) ? 0 : GUN_UNLOCKS[w]));
+    if (this.panelOpen === 'loadout') h.panel(loadoutHtml({ ...L.loadout, melee: this.melee_ }, L.pendingLoadout && { ...L.pendingLoadout, melee: this.melee_ }, false, (w) => profile.gunUnlocked(w) ? 0 : GUN_UNLOCKS[w], this.ctl('allowed')));
     else if (this.panelOpen === 'buy' && this.plant) h.panel(this.plant.buyHtml(L));
     else h.panel(null);
     h.setFlags(this.flags ? { A: this.flags.A, B: this.flags.B, names: (id) => { const c = this.players.get(id); return c ? c.name : ''; }, mine: L.team } : null);

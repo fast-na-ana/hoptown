@@ -12,6 +12,7 @@ const RANK = {
   truckRed: 3, carBlue: 3, carYellow: 3, crate: 3, sidingA: 4, sidingB: 4, brick: 4, sandstone: 4, sandstoneDark: 4,
   plaster: 4, ochre: 4, terracotta: 4, picket: 5, dark: 5, white: 5, blueTrim: 5, canvasRed: 6, canvasBlue: 6,
   trim: 6, orange: 6, lamp: 6, pad: 6, flowers: 6, glass: 7, afkglass: 7, water: 2,
+  snow: 0, farSnow: 0, hillSnow: 0, snowpath: 1, snowcap: 6,
   slab: 0, shellconc: 2, corrugated: 3, roofsheet: 2, truss: 4, skylight: 5, plywood: 3, drywall: 3, sandbag: 3, pallet: 3,
   contA: 3, contB: 3, hazard: 6, saltcrust: 1, mudflat: 1, whitewash: 4, tarwood: 4, rust: 4, bdoor: 5, bpanel: 5, bglass: 7, buoy: 6, net: 6, paintA: 6, paintB: 6, targetRed: 6, barrel: 3,
   shutterA: 6, shutterB: 6, sandbox: 2, soil: 2, veg: 4, cream: 4, steel: 5, farGrass: 0, farHouse: 4, farRoof: 5, cloth: 6, rope: 6, stripeA: 6, stripeB: 6,
@@ -19,7 +20,7 @@ const RANK = {
   leaf: 3, pine: 3, palm: 3, nut: 3, hill: 0, hillSand: 0, hillDusk: 0, dome: 4,
 };
 
-const GROUND = new Set(['grass', 'duskGrass', 'sand', 'asphalt', 'tile', 'slab', 'farGrass', 'gravel', 'dirt', 'mudflat', 'saltcrust', 'sandbox', 'soil', 'concrete']);
+const GROUND = new Set(['grass', 'duskGrass', 'sand', 'asphalt', 'tile', 'slab', 'farGrass', 'gravel', 'dirt', 'mudflat', 'saltcrust', 'sandbox', 'soil', 'concrete', 'snow', 'snowpath', 'farSnow']);
 // name -> pixel tile + tint. k = texel scale (1 = 16 per metre), fit = metres per whole tile (crates),
 // macro = large-scale brightness patches on ground, emis = how much it glows, cut = see-through mesh
 const M = (tex, color = '#ffffff', o = {}) => ({ tex, color, ...o });
@@ -52,6 +53,8 @@ const MAT_DEFS = {
   gravel: M('gravel', '#ffffff', { macro: 0.12 }), dirt: M('dirt', '#ffffff', { macro: 0.14 }), chain: M('chain', '#ffffff', { cut: true, k: 2 }),
   duskGrass: M('duskGrass', '#ffffff', { macro: 0.2 }), moss: M('grass', '#a9c29a', { macro: 0.1 }), rustred: M('rust', '#ff9d86'), tankWhite: M('panelN', '#eef1ee'),
   lampWarm: M('flatN', '#ffd38e', { emis: 1 }), paintWhite: M('flatN', '#f6f4ec'),
+  // frostline
+  snow: M('snow', '#ffffff', { macro: 0.07 }), snowpath: M('snow', '#cfd9e6', { macro: 0.1 }), snowcap: M('snow', '#ffffff'), farSnow: M('snow', '#f4f8fd', { k: 0.25 }), hillSnow: M('snow', '#e6eef8', { k: 0.125, far: true }),
   // desert
   sand: M('sand', '#ffffff', { macro: 0.12 }), sandstone: M('sandstone'), sandstoneDark: M('sandstoneDark'),
   plaster: M('plasterN', '#fdebcb'), ochre: M('plasterN', '#f2b25a'), terracotta: M('plasterN', '#dd7a50'),
@@ -63,17 +66,18 @@ const MAT_DEFS = {
 
 // representative colour of each surface, for impact debris
 const TILE_COL = {
+  snow: '#eef4fb',
   grass: '#69ba4c', duskGrass: '#69824f', dirt: '#8b6645', asphalt: '#6d7380', concrete: '#c9c6bd', slab: '#bfc1c4', gravel: '#9c948a', sand: '#ebd096', salt: '#ffffff', mud: '#958a77', tile: '#d6b988',
   sidingA: '#5cbdb2', sidingB: '#f3b95c', brick: '#c25f45', interior: '#eee2cb', sandstone: '#e2bf83', sandstoneDark: '#bd9560', stone: '#a7a5a8', wood: '#c08a52', fence: '#cf9d63', plywood: '#e0bb84', crate: '#d09a5a',
   roof: '#6b7694', rust: '#c56f3a', hedge: '#57aa4b', leaf: '#63b94f', pine: '#3e7a52', palm: '#57a843', flowers: '#ff7fa8', canvasRed: '#df5145', canvasBlue: '#3f86d9', hazard: '#ffd02e', chain: '#c3ccd6', net: '#4f7a68', tomb: '#a8a7ad',
 };
 export function debrisColor(mat) { const d = MAT_DEFS[mat]; return d ? TILE_COL[d.tex] || d.color : '#a9a9a9'; }
-const SOFT = new Set(['grass', 'sand', 'hedge', 'soil', 'veg', 'farGrass', 'sandbox', 'flowers', 'cloth', 'canvasRed', 'canvasBlue', 'leaf', 'pine', 'palm', 'duskGrass', 'dirt', 'moss', 'mudflat']);
+const SOFT = new Set(['grass', 'sand', 'hedge', 'soil', 'veg', 'farGrass', 'sandbox', 'flowers', 'cloth', 'canvasRed', 'canvasBlue', 'leaf', 'pine', 'palm', 'duskGrass', 'dirt', 'moss', 'mudflat', 'snow', 'snowpath', 'snowcap']);
 export function isSoft(mat) { return SOFT.has(mat); }
 // what each surface sounds like underfoot (anything not listed is stone)
 const SURF = {};
 for (const [k, list] of Object.entries({
-  grass: 'grass duskGrass farGrass moss hedge soil veg flowers leaf pine palm', sand: 'sand dirt gravel sandbox mudflat saltcrust sandbag',
+  grass: 'grass duskGrass farGrass moss hedge soil veg flowers leaf pine palm', sand: 'sand dirt gravel sandbox mudflat saltcrust sandbag snow snowpath snowcap',
   wood: 'wood crate plywood pallet tarwood darkwood fence trunk picket shutterA shutterB',
   metal: 'metal steel corrugated roofsheet truss contA contB barrel rust rustred tankWhite bdoor bpanel truckRed carBlue carYellow dark blueTrim hazard buoy pad',
 })) for (const m of list.split(' ')) SURF[m] = k;

@@ -2,12 +2,13 @@
 import * as maple from './maple.js';
 import * as sunstone from './sunstone.js';
 import * as drill from './drill.js';
+import * as frostline from './frostline.js';
 import * as saltworks from './saltworks.js';
 import * as hollowpines from './hollowpines.js';
 import { STAIR_LOG } from '../mapkit.js';
 
-export const MAPS = { maple, sunstone, drill, saltworks, hollowpines };
-export const MAP_LIST = [maple.info, sunstone.info, drill.info, saltworks.info, hollowpines.info];
+export const MAPS = { maple, sunstone, drill, frostline, saltworks, hollowpines };
+export const MAP_LIST = [maple.info, sunstone.info, drill.info, frostline.info, saltworks.info, hollowpines.info];
 
 // Which maps a mode may use. A map can list the modes it was built for (Hollow Pines: Infection only)
 // and a mode can be tied to its own maps (Infection: Hollow Pines only).

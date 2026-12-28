@@ -29,10 +29,12 @@ A fast-movement multiplayer arena shooter that runs in the browser, built with T
   - **Sunstone:** a desert market town with three lanes (a long road, a mid street with an arch choke, and a covered bazaar) crossing at a central plaza, plus rooftops and walled team bases.
   - **Saltworks:** a 5v5 plant & defuse map in a coastal salt works, with two sites (a boiling-house yard and a sunken boat slip) linked by a terraced mid courtyard.
   - **Drill Hall:** a compact, mirrored indoor warehouse for 1v1 and 2v2. Plywood and drywall can be shot through; concrete and steel stop bullets.
+  - **Frostline:** a snowed-in shoot house for long-range duels, the same size as Drill Hall. Two open platforms face each other over 39 m: crouch behind the rail to hide, stand to shoot. Training rooms on one side and containers on the other are the ways to sneak across. Bots with scoped rifles use the platforms too.
   - **Hollow Pines** (Infection only): a large (100 × 80 m) research station in the woods at dusk. A fenced station core (generator room, greenhouse, lab wing, garage, workshop with a radio room upstairs, lobby, courtyard) sits inside an outer ring with a watchtower, a chapel and graveyard, a fuel depot, the main gate and a helipad. Boarded windows can be broken (a melee weapon works too) and the depot's red barrels explode.
 - **Modes:**
   - **Free For All:** first to 20 kills.
   - **Team Deathmatch:** first team to 40 kills.
+  - **Snipers FFA** and **Snipers TDM:** the same two modes with the Longbolt and a melee weapon only: no other guns, no grenades. First to 15 kills, or 30 for a team, on any map except Hollow Pines.
   - **Capture the Flag:** 3 captures wins. Dropped flags return after 15 seconds, and you can't blink while carrying the flag.
   - **Plant & Defuse:** attackers carry a charge to one of two sites and defenders stop or defuse it. One life per round, money and a buy menu between rounds, and sides swap at half time.
   - **Gun Game:** each kill moves you up a 13-gun ladder. The last rung is your melee weapon, and a kill with it wins. Getting killed up close or killing yourself knocks you down a rung.

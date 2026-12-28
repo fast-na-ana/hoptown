@@ -312,6 +312,8 @@ export class Effects {
         else this.solid.add([x, cam.y + 3 + Math.random() * 5, z], [0.3 + Math.random() * 0.3, -0.8 - Math.random() * 0.3, (Math.random() - 0.5) * 0.4], '#6f8a5a', 7, 0.07, { grav: 0, drag: 0 });
       } else if (this.ambientKind === 'motes') {
         this.glow.add([cam.x + Math.cos(a) * d * 0.6, 0.5 + Math.random() * 7, cam.z + Math.sin(a) * d * 0.6], [(Math.random() - 0.5) * 0.12, 0.04, (Math.random() - 0.5) * 0.12], '#fff1cf', 6, 0.03, { grav: 0, drag: 0, alpha: 0.35 });
+      } else if (this.ambientKind === 'snow') {   // slow and sparse, so it never hides somebody across the map
+        this.solid.add([cam.x + Math.cos(a) * d * 0.8, cam.y + 2 + Math.random() * 5, cam.z + Math.sin(a) * d * 0.8], [0.5 + Math.random() * 0.4, -1 - Math.random() * 0.5, (Math.random() - 0.5) * 0.5], '#f6faff', 6, 0.05, { grav: 0, drag: 0 });
       } else if (this.ambientKind === 'sand') {
         this.solid.add([x, 0.1 + Math.random() * 1.3, z], [2.4 + Math.random() * 1.4, 0.08, 0.4 + Math.random() * 0.3], Math.random() < 0.5 ? '#f0d8a1' : '#dfc083', 2.6, 0.045, { grav: 0.15, drag: 0 });
         if (Math.random() < 0.35) this.smokeSys.add([x, 0.2 + Math.random() * 0.5, z], [1.7 + Math.random() * 1.2, 0.05, 0.35], '#f0d8a1', 2.2, 0.45 + Math.random() * 0.4, { grav: 0, drag: 0.2, grow: 1.1, alpha: 0.22 });

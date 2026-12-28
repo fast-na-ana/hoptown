@@ -13,16 +13,18 @@ export const MELEE_NOTE = { knife: 'All-round', sticks: 'Fast, short reach', kat
 let closeKey = 'B';
 export function setPanelKey(k) { closeKey = k; }   // null on touch screens
 const click = () => (closeKey === null ? 'Tap' : 'Click');
-export function loadoutHtml(lo, pending, immediate, lockedAt = () => 0) {
-  const cur = pending || lo;
+// only: a mode that hands out its own guns lists what is left to choose (Snipers: the Longbolt and a melee weapon)
+export function loadoutHtml(lo, pending, immediate, lockedAt = () => 0, only = null) {
+  const can = (w) => !only || only.includes(w), cur = { ...(pending || lo) }; if (only) cur.primary = PRIMARIES.find(can);
+  const grid = (list, from, cls) => `<div class="gp-grid ${cls}">${list.map((w, i) => (can(w) ? item(w, i + from) : '')).join('')}</div>`;
   const item = (w, i) => {
     const m = MELEE[w], slot = m ? 'melee' : PRIMARIES.includes(w) ? 'primary' : 'secondary', lk = lockedAt(w);
     return `<div class="gp-item${cur[slot] === w ? ' gp-on' : ''}${lk ? ' gp-off' : ''}" ${lk ? '' : `data-i="${i}"`}>${ICONS[w]}<b>${esc((m || WEAPONS[w]).name)}</b><span>${lk ? `${ICONS.lock} Level ${lk}` : m ? MELEE_NOTE[w] : GUN_CLASS[w].length < 4 ? GUN_CLASS[w] : niceName(GUN_CLASS[w])}</span></div>`;
   };
   return `<div class="gp-head"><h3>Loadout</h3><span class="mono">${pending && !immediate ? 'Applies on your next spawn' : click() + ' to equip'}</span></div>
-    <div class="gp-sec">Primary</div><div class="gp-grid five">${PRIMARIES.map((w, i) => item(w, i)).join('')}</div>
-    <div class="gp-two"><div><div class="gp-sec">Sidearm</div><div class="gp-grid three">${SECONDARIES.map((w, i) => item(w, i + PRIMARIES.length)).join('')}</div></div>
-      <div><div class="gp-sec">Melee</div><div class="gp-grid three">${Object.keys(MELEE).map((w, i) => item(w, i + PRIMARIES.length + SECONDARIES.length)).join('')}</div></div></div>
+    <div class="gp-sec">Primary</div>${grid(PRIMARIES, 0, only ? 'three' : 'five')}
+    <div class="gp-two">${SECONDARIES.some(can) ? `<div><div class="gp-sec">Sidearm</div>${grid(SECONDARIES, PRIMARIES.length, 'three')}</div>` : ''}
+      <div><div class="gp-sec">Melee</div>${grid(Object.keys(MELEE), PRIMARIES.length + SECONDARIES.length, 'three')}</div></div>
     <div class="gp-foot"><span>${closeKey === null ? 'Tap outside to close' : `Click outside or press <kbd>${esc(closeKey)}</kbd> to close`}</span><button type="button" class="gp-close">Done</button></div>`;
 }
 
