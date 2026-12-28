@@ -823,8 +823,9 @@ export class Game {
   ownsDamage(target) { return target.isLocal || (target.isBot && target.owner === this.selfId); }
 
   applyHit(shooter, target, dmg, head, weapon) {
-    if (shooter.isLocal) {
-      const kill = target.hp - dmg <= 0 && this.match.phase === 'play';
+    if (shooter.isLocal && this.time >= target.protectUntil) {   // a protected target takes nothing, so no marker either
+      const arm = this.plant ? (target.ms ? target.armour : target.rArmour) || 0 : 0;
+      const kill = target.hp - (dmg - Math.min(arm, dmg * PLANT.armourAbsorb)) <= 0 && this.match.phase === 'play';
       this.hud.hitmarker(head, kill); sfx.hit(head);
       if (this.settings.dmgNums !== false) this.hud.damage(target.id, Math.min(dmg, Math.max(1, target.hp)), head, kill);
     }
@@ -1292,11 +1293,16 @@ export class Game {
     net.on('death', (d) => this.onDeath(d));
     net.on('spawn', (d) => {
       const p = this.players.get(d.id);
-      if (p && !p.ms) { p.alive = true; p.snaps.length = 0; p.rpos = [...d.p]; }
+      if (!p || p.ms) return;
+      p.alive = true; p.snaps.length = 0; p.rpos = [...d.p];
+      // their spawn protection, as seen from here: a hit sent now still has to travel back, so it ends one ping sooner
+      const o = this.players.get(p.owner);
+      p.protectUntil = this.plant ? 0 : this.time + PLAYER.spawnProtect - ((o && o.ping) || 0) / 1000;
     });
     net.on('shot', (d) => {
       const p = this.players.get(d.id);
       if (!p || p.ms) return;
+      p.protectUntil = 0;   // shooting ends spawn protection
       const W = WEAPONS[d.w] || WEAPONS.rifle;
       if (p.avatar && p.avatar.root.visible) d.o = p.avatar.muzzleWorld().toArray();
       if (!d.s) this.effects.muzzleFlash(d.o, W.heavy || d.es ? 0.8 : 0.5);
@@ -1349,6 +1355,7 @@ export class Game {
     net.on('melee', (d) => {
       const p = this.players.get(d.id);
       if (!p || p.ms) return;
+      p.protectUntil = 0;
       if (p.avatar) p.avatar.melee();
       this.killcam.swing(p.id); sfx.swing(this.posOf(p), this.meleeIcon(p));
     });
