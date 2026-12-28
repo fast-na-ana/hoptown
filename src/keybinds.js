@@ -27,11 +27,11 @@ export const ACTIONS = [
 export const RISKY = new Set(['ControlLeft', 'ControlRight', 'MetaLeft', 'MetaRight', 'AltLeft', 'AltRight']);
 
 export function loadBinds(stored) {
-  const b = {};
-  for (const a of ACTIONS) {
-    const s = stored && Array.isArray(stored[a.id]) ? stored[a.id].filter(x => typeof x === 'string').slice(0, 2) : null;
-    b[a.id] = s && s.length ? s : [...a.def];
-  }
+  const b = {}, saved = (a) => (stored && Array.isArray(stored[a.id]) ? stored[a.id].filter(x => typeof x === 'string').slice(0, 2) : null);
+  const taken = new Set(ACTIONS.flatMap(a => saved(a) || []));
+  // an action saved with no keys stays that way: its default may belong to something else now. Only an action
+  // the save has never heard of gets its defaults, minus any key already in use
+  for (const a of ACTIONS) b[a.id] = saved(a) || a.def.filter(c => !taken.has(c));
   return b;
 }
 
