@@ -56,7 +56,7 @@ export class TouchControls {
   // hooks: getGame, pause(), onForeignInput()
   constructor(device, store, hooks) {
     this.device = device; this.store = store; this.hooks = hooks;
-    this.opt = { sens: 1, adsSens: 1, fireMode: 'ads', assist: true, autoFire: false, opacity: 0.85, layout: {}, ...store.get('touch', {}) };
+    this.opt = { sens: 1, adsSens: 1, fireMode: 'ads', aimMode: 'tap', assist: true, autoFire: false, opacity: 0.85, layout: {}, ...store.get('touch', {}) };
     this.el = document.createElement('div'); this.el.id = 'touch';
     const btn = (id) => `<div class="tb tb-${id}" data-b="${id}"><span class="ring"></span>${id === 'nade' ? ICONS.grenade : id === 'blink' ? ICONS.blink : id === 'knife' ? ICONS.knife : I[id]}<em>${LAYOUT[id].name}</em>${id === 'nade' ? '<span class="pips"><i></i><i></i></span>' : ''}</div>`;
     this.el.innerHTML = `<div class="stick"><i class="lock">${svg('<path d="M8 14h2V10a6 6 0 0 1 12 0v4h2v14H8zm5 0h6v-4a3 3 0 0 0-6 0z"/>')}</i><i class="knob"></i></div>${Object.keys(LAYOUT).map(btn).join('')}
@@ -221,7 +221,7 @@ export class TouchControls {
       if (!this.fireHold.scope) { if (aimed && !W.auto) this.pend = true; else inp.clickL = true; }
       return;
     }
-    if (id === 'aim') { this.ads = !this.ads; return; }
+    if (id === 'aim') { this.ads = this.opt.aimMode === 'hold' || !this.ads; return; }
     if (id === 'crouch') {
       if (this.crouchOn) { this.crouchOn = false; inp.keys.delete('ShiftLeft'); this.standing = true; return; }
       const v = g.local.ms.vel; this.standing = false;
@@ -281,6 +281,7 @@ export class TouchControls {
     } else this.slid = false;
 
     // firing and aiming
+    if (this.opt.aimMode === 'hold') this.ads = [...this.t.values()].some(f => f.id === 'aim');   // as long as a finger is on the button
     if (W.melee) this.ads = false;
     this.adsTail = Math.max(0, this.adsTail - dt); this.scopeShot = Math.max(0, this.scopeShot - dt);
     let shoot = !!(this.fireHold && !this.fireHold.scope);

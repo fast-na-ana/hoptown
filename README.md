@@ -88,7 +88,7 @@ Medium and Hard sit in between. Other parameters cover turn speed, spray control
 | WASD | Move |
 | Space | Jump. Press again in the air to double jump. Hold it to bunny hop. Next to a wall, wall jump |
 | Shift / C | Crouch. Slides if you're running |
-| LMB / RMB | Fire / aim down sights |
+| LMB / RMB | Fire / aim down sights (hold, or tap on and off: Settings → Controls) |
 | 1, 2, 3, wheel | Primary / sidearm / melee |
 | B | Loadout (or the buy menu in Plant & Defuse) |
 | V | Quick melee, with a gun still in your hand |
@@ -103,7 +103,7 @@ Medium and Hard sit in between. Other parameters cover turn speed, spray control
 Open the same link, press Play and hold the phone sideways. On an iPhone, use Share → Add to Home Screen for full screen.
 
 - **Layout:** follows Call of Duty: Mobile's default. Left thumb: a stick that appears where you touch (pull it far up to lock running), with a hip-fire button above it. Right thumb: drag to look, Fire (aims while you hold it), Aim, Jump, Slide, Reload and Frag. Blink sits under the map. Melee and Use pop up when there is something to hit or use. Tap the weapon bar to swap, the map for the big map and the score for the scoreboard.
-- **Settings → Controls:** look and aiming sensitivity, what the right Fire button does, button opacity, and an editor to move and resize every button.
+- **Settings → Controls:** look and aiming sensitivity, tap or hold for the Aim button, what the right Fire button does, button opacity, and an editor to move and resize every button.
 - **Aim assist and auto-fire** exist only on phones. Aim assist is light: it slows your aim near an enemy you can see and follows a small part of their movement, and does nothing while your thumb is still. Auto-fire is off by default. Both need a device that passes every phone check (`src/device.js`) and real fingers on the screen, and stop for the rest of the match if a mouse or keyboard is used. Tablets get the controls without the assists.
 - **Tags:** the scoreboard and player list show **Mobile** or **PC** next to each player.
 

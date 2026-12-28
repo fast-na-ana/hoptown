@@ -1562,6 +1562,8 @@ export class Game {
 
     // --- local actions
     const canAct = L.alive && !L.afk && this.match.phase !== 'end' && !holding;
+    // tap to aim: dying, taking out a blade or opening a panel lowers the gun, so it never comes back up by itself
+    if (this.settings.aimMode === 'tap' && inp.mouseR && (!inputActive || !L.alive || WEAPONS[L.weapon].melee)) inp.mouseR = false;
     const adsHeld = inputActive && inp.mouseR && L.alive && this.time >= L.reloadUntil && !WEAPONS[L.weapon].melee;
     if (adsHeld && !this._adsWas) sfx.aim();
     this._adsWas = adsHeld;

@@ -31,6 +31,7 @@ const params = new URLSearchParams(location.search);
 const settings = {
   sens: store.get('sens', 1), fov: store.get('fov', 80), volume: store.get('volume', 0.6),
   quality: store.get('quality', 'medium'), invert: store.get('invert', false), showFps: store.get('showFps', false), killcam: store.get('killcam', true), dmgNums: store.get('dmgNums', true),
+  aimMode: store.get('aimMode', 'hold') === 'tap' ? 'tap' : 'hold',   // right mouse button: hold to aim, or click on / click off
   resScale: store.get('resScale', 1), shadows: store.get('shadows', 'auto'), aa: store.get('aa', null), dynRes: store.get('dynRes', true), _dyn: 1,
 };
 
@@ -296,6 +297,8 @@ $('showfps').checked = settings.showFps; $('showfps').onchange = () => { setting
 $('fps').style.display = settings.showFps ? '' : 'none';
 $('killcam-on').checked = settings.killcam; $('killcam-on').onchange = () => { settings.killcam = $('killcam-on').checked; store.set('killcam', settings.killcam); };
 $('dmgnums').checked = settings.dmgNums; $('dmgnums').onchange = () => { settings.dmgNums = $('dmgnums').checked; store.set('dmgNums', settings.dmgNums); };
+const paintAim = () => $('aim-seg').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === settings.aimMode));
+$('aim-seg').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; settings.aimMode = b.dataset.v; store.set('aimMode', settings.aimMode); if (game) game.input.mouseR = false; paintAim(); }; paintAim();
 $('invert').checked = settings.invert; $('invert').onchange = () => { settings.invert = $('invert').checked; store.set('invert', settings.invert); };
 
 // ---- loadout (non-economy modes)
@@ -513,12 +516,12 @@ document.addEventListener('mousedown', (e) => {
   if (!game || document.pointerLockElement !== canvas) return;
   game.input.lastInput = performance.now();
   if (e.button === 0) { game.input.mouseL = true; game.input.clickL = true; }
-  if (e.button === 2) game.input.mouseR = true;
+  if (e.button === 2) game.input.mouseR = settings.aimMode === 'tap' ? !game.input.mouseR : true;
 });
 document.addEventListener('mouseup', (e) => {
   if (!game) return;
   if (e.button === 0) game.input.mouseL = false;
-  if (e.button === 2) game.input.mouseR = false;
+  if (e.button === 2 && settings.aimMode !== 'tap') game.input.mouseR = false;
 });
 document.addEventListener('contextmenu', (e) => { if (game) e.preventDefault(); });
 document.addEventListener('wheel', (e) => { if (game && document.pointerLockElement === canvas) { game.input.wheelDir = Math.sign(e.deltaY); game.input.pressed.add('wheel'); } }, { passive: true });
@@ -594,6 +597,8 @@ if (TOUCH) {
   const o = touch.opt, range = (id, key, fmt) => { const el = $(id), p = () => { $(id + '-val').textContent = fmt(o[key]); fillRange(el); }; el.value = o[key]; el.oninput = () => { touch.set(key, +el.value); p(); }; p(); };
   range('t-sens', 'sens', v => v.toFixed(2)); range('t-ads', 'adsSens', v => v.toFixed(2)); range('t-op', 'opacity', v => Math.round(v * 100) + '%');
   const paintFire = () => $('t-fire').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === o.fireMode));
+  const paintAimT = () => $('t-aim').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === o.aimMode));
+  $('t-aim').onclick = (e) => { const b = e.target.closest('button'); if (b) { touch.set('aimMode', b.dataset.v); paintAimT(); } }; paintAimT();
   $('t-fire').onclick = (e) => { const b = e.target.closest('button'); if (b) { touch.set('fireMode', b.dataset.v); paintFire(); } }; paintFire();
   for (const [id, key] of [['t-assist', 'assist'], ['t-auto', 'autoFire']]) {
     const el = $(id); el.checked = DEVICE.phone && o[key]; el.onchange = () => { if (DEVICE.phone) touch.set(key, el.checked); };

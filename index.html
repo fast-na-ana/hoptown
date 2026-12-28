@@ -105,12 +105,14 @@
             <div class="touch-only" id="touch-set">
               <div class="setrow"><div><b>Look sensitivity</b><small>How far a drag turns you</small></div><div class="ctl"><input id="t-sens" type="range" min="0.3" max="2.5" step="0.05"><output id="t-sens-val"></output></div></div>
               <div class="setrow"><div><b>Aiming sensitivity</b><small>While looking down the sights</small></div><div class="ctl"><input id="t-ads" type="range" min="0.3" max="2" step="0.05"><output id="t-ads-val"></output></div></div>
+              <div class="setrow"><div><b>Aim button</b><small>Tap once to aim and again to stop, or hold it down</small></div><div class="ctl"><div class="seg" id="t-aim"><button type="button" data-v="tap">Tap</button><button type="button" data-v="hold">Hold</button></div></div></div>
               <div class="setrow"><div><b>Right fire button</b><small>The one above the stick always fires from the hip</small></div><div class="ctl"><div class="seg" id="t-fire"><button type="button" data-v="ads">Aim and fire</button><button type="button" data-v="hip">Hip fire</button></div></div></div>
               <label class="setrow" id="t-assist-row"><div><b>Aim assist</b><small id="t-assist-s">Slows your aim near an enemy and helps you follow them</small></div><input class="sw-in" id="t-assist" type="checkbox"><i class="sw-ui"></i></label>
               <label class="setrow" id="t-auto-row"><div><b>Auto-fire</b><small id="t-auto-s">Shoots by itself when the crosshair is on an enemy</small></div><input class="sw-in" id="t-auto" type="checkbox"><i class="sw-ui"></i></label>
               <div class="setrow"><div><b>Button opacity</b></div><div class="ctl"><input id="t-op" type="range" min="0.3" max="1" step="0.05"><output id="t-op-val"></output></div></div>
               <div class="setrow"><div><b>Button layout</b><small>Move and resize every button</small></div><div class="ctl end"><button type="button" class="btn" id="t-edit">Edit layout</button></div></div>
             </div>
+            <div class="setrow pc-only"><div><b>Aim down sights</b><small>Hold the right mouse button, or click once to aim and again to stop</small></div><div class="ctl"><div class="seg" id="aim-seg"><button type="button" data-v="hold">Hold</button><button type="button" data-v="tap">Tap</button></div></div></div>
             <div class="binds-head pc-only"><p class="hint">Click a key to change it. Esc cancels, Backspace clears.</p><button type="button" class="btn sm" id="binds-reset">Reset to defaults</button></div>
             <div class="binds pc-only" id="binds"></div>
             <p class="hint" id="binds-warn"></p>
@@ -248,6 +250,6 @@
 </div>
 
 <noscript>Hoptown needs JavaScript and WebGL.</noscript>
-<script type="module" src="dist/game.js?v=d657a838"></script>
+<script type="module" src="dist/game.js?v=396bd9b7"></script>
 </body>
 </html>
