@@ -10,6 +10,12 @@ import { addSky, applyEnv, updateSky } from './sky.js';
 import { U, WORLD, renderSunMap, clearSunMap } from './gfx.js';
 import { shadowCaster } from './mapkit.js';
 
+// where the camera is at time t. radius: one number for a circle, or [x, z] for an oval that fits a long narrow map
+export function orbit({ radius, height, sway = 3 }, t) {
+  const [rx, rz] = Array.isArray(radius) ? radius : [radius, radius];
+  return [Math.cos(t) * rx, height + Math.sin(t * 1.7) * sway, Math.sin(t) * rz];
+}
+
 export class MenuPreview {
   constructor(canvas) {
     this.canvas = canvas;
@@ -53,8 +59,8 @@ export class MenuPreview {
       if (this.paused && this._w) return;
       this._resize();
       this.t += dt * 0.07;
-      const R = this.map.preview.radius, cam = this.camera;
-      cam.position.set(Math.cos(this.t) * R, this.map.preview.height + Math.sin(this.t * 1.7) * 3, Math.sin(this.t) * R);
+      const cam = this.camera;
+      cam.position.set(...orbit(this.map.preview, this.t));
       cam.lookAt(0, 1.5, 0);
       for (const b of this.bots) {
         b.ph += dt;

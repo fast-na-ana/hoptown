@@ -209,6 +209,6 @@ export function build(world, scene) {
   return {
     group, padRings, spawns, teamSpawns, flags, afkSpawns, nav, bounds: { minY: -15 }, mmBounds: { minX: -W - 0.4, maxX: W + 0.4, minZ: -L - 0.4, maxZ: L + 0.4 },
     env: { ambient: 'motes', dust: '#d5d0c4', top: '#5e93c9', mid: '#a9cbe6', horizon: '#dfeaf2', sun: '#ffeccb', sunK: 0.4, shade: '#c3cfe2', shadeK: 0.96, indoor: '#a3adc2', indoorK: 0.9, fogNear: 60, fogFar: 200 },
-    preview: { radius: 9, height: 7.5 },
+    preview: { radius: [10.8, 17], height: 6.2, sway: 1.6 },   // outside the pillars, inside the walls, under the lamps
   };
 }
