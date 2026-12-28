@@ -2020,5 +2020,6 @@ export class Game {
     if (this.net) this.net.leave();
     if (this.sunMap) this.sunMap.dispose(); clearSunMap();
     this.scene.traverse(o => { if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); });
+    this.vm.dispose(); for (const p of this.players.values()) if (p.avatar) p.avatar.dispose(this.scene);
   }
 }

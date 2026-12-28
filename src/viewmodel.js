@@ -63,6 +63,9 @@ export class ViewModel {
     this.shellIdx = 0;
   }
 
+  // the match is over: free every gun, the hands and the shells on the graphics card
+  dispose() { this.scene.traverse(o => { if (o.isMesh && !o.geometry.userData.shared) o.geometry.dispose(); }); this.brass.dispose(); this.redShell.dispose(); }
+
   // take in a model: where its moving parts rest
   _adopt(k, m, visible) {
     this.models[k] = m; m.g.visible = visible; m.g.scale.setScalar(m.scale); this.holder.add(m.g);
