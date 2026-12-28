@@ -35,7 +35,7 @@ export function build(world, scene) {
     B.box([X0 + W, F2, -18.25], [-0.5, F2 + 1.0, -18.12], 'trim');
     wall('z', 1.9, 2.1, Z0 + W, Z1 - W, F1, F2 - 0.2, [[-16.2, -14.6, F1, 2.45]], 'interior', null);
     wall('x', -15.6, -15.4, 0.5, X1 - W, F2, ROOF - 0.2, [[2.2, 3.6, F2, F2 + 2.3]], 'interior', null);
-    K.furnish('counter', [3, F1, -19.6], [5.6, F1 + 1.0, -18.7], 'wood');
+    K.furnish('counter', [4.8, F1, -19.6], [5.7, F1 + 1.0, -17.0], 'wood', '+x');   // along the side wall, clear of the back door
     K.furnish('couch', [-4.5, F1, -13.3], [-2.3, F1 + 0.8, -12.5], 'carBlue', '+z');
     K.furnish('table', [-1.6, F1, -16.2], [0.4, F1 + 0.85, -15.0], 'wood');
     K.furnish('bed', [3.5, F2, -14.6], [5.7, F2 + 0.7, -12.2], 'white', '+x');
