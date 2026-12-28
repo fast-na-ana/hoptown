@@ -1071,6 +1071,9 @@ export class Game {
       const k = 1 - d / GRENADE.radius;
       let dmg = GRENADE.maxDamage * (GRENADE.minFrac + (1 - GRENADE.minFrac) * k) * (visible ? 1 : 0.55);
       if (p.id === ownerId) dmg *= GRENADE.selfDamageMul;
+      // no push for anybody the blast can't hurt: teammates, fresh spawns, the AFK box
+      const by = this.players.get(ownerId);
+      if (p.afk || (p.id !== ownerId && (this.time < p.protectUntil || (by && !this.isEnemy(by, p))))) continue;
       // knockback (nade jumps!)
       const dir = [c[0] - pos[0], c[1] - pos[1] + 0.6, c[2] - pos[2]];
       const dl = Math.hypot(...dir) || 1;
