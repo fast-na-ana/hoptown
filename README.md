@@ -34,7 +34,7 @@ A fast-movement multiplayer arena shooter that runs in the browser, built with T
 - **Modes:**
   - **Free For All:** first to 20 kills.
   - **Team Deathmatch:** first team to 40 kills.
-  - **Snipers FFA** and **Snipers TDM:** the same two modes with the Longbolt and a melee weapon only: no other guns, no grenades. First to 15 kills, or 30 for a team, on any map except Hollow Pines.
+  - **Snipers FFA** and **Snipers TDM:** the same two modes with a scoped rifle (the bolt-action Longbolt or the semi-automatic Warden DMR) and a melee weapon only: no other guns, no grenades. First to 15 kills, or 30 for a team, on any map except Hollow Pines.
   - **Capture the Flag:** 3 captures wins. Dropped flags return after 15 seconds, and you can't blink while carrying the flag.
   - **Plant & Defuse:** attackers carry a charge to one of two sites and defenders stop or defuse it. One life per round, money and a buy menu between rounds, and sides swap at half time.
   - **Gun Game:** each kill moves you up a 13-gun ladder. The last rung is your melee weapon, and a kill with it wins. Getting killed up close or killing yourself knocks you down a rung.

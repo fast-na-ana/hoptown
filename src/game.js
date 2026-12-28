@@ -8,7 +8,7 @@ import { buildMap, defaultMapFor, MAPS } from './maps/index.js';
 import { Breakables } from './breakables.js';
 import { MODES, TEAMS, FLAG, other, resolveRules, applyTeamTheme } from './modes.js';
 import { GunGame } from './gungame.js';
-import { SnipersOnly } from './snipers.js';
+import { SnipersOnly, SCOPED } from './snipers.js';
 import { Infection } from './infection.js';
 import { Killcam } from './killcam.js';
 import { profile } from './profile.js';
@@ -103,6 +103,7 @@ export class Game {
     this.local.att = opts.att || null;   // live reference to the profile's equipped attachments
     this.refreshAttachments();
     if (opts.loadout) this.local.loadout = { primary: PRIMARIES.includes(opts.loadout.primary) ? opts.loadout.primary : 'rifle', secondary: SECONDARIES.includes(opts.loadout.secondary) ? opts.loadout.secondary : 'pistol' };
+    this.local.scoped = opts.loadout && opts.loadout.scoped;
     this.setMelee(opts.loadout && opts.loadout.melee, true);
     if (this.teams && !this.net) this.local.team = 'A';
     this.spawn(this.local);
@@ -117,7 +118,7 @@ export class Game {
   _prewarm() {
     try {
       this.effects.setWarm(true); for (const w of GUNS) gunProp(w); for (const m in MELEE) gunProp(m);
-      for (const p of this.players.values()) if (p.avatar) { p.avatar.prewarm([p.loadout.primary, p.loadout.secondary]); if (this.mode === 'gun') this._buildLater(this.kitOf(p)); }
+      for (const p of this.players.values()) if (p.avatar) { p.avatar.prewarm(MODES[this.mode].snipers ? SCOPED : [p.loadout.primary, p.loadout.secondary]); if (this.mode === 'gun') this._buildLater(this.kitOf(p)); }
       const extra = new Avatar('#ffffff', '', 'default', { f: 'tiger', m: 'sticks', a: { rifle: { grip: 'laser' } } }); extra.root.position.set(0, -40, 0); this.scene.add(extra.root);   // so the character, gun and laser shaders exist before anybody joins
       const far = [0, -40, 0];
       const a = this.spawnProjectile({ id: 'warm1', kind: 'nade', owner: 'x', pos: far, vel: [0, 0, 0], fuse: 0, auth: false });
@@ -206,8 +207,13 @@ export class Game {
     const L = this.local;
     if (this.panelOpen === 'buy' && this.plant) { this.plant.buy(L, i); return; }
     if (this.panelOpen !== 'loadout') return;
-    const w = LOADOUT_KEYS[i], only = this.ctl('allowed'); if (!w || !profile.gunUnlocked(w) || (only && !MELEE[w])) return;   // a mode that hands out its own guns leaves your loadout alone
+    const w = LOADOUT_KEYS[i], only = this.ctl('allowed'); if (!w || !profile.gunUnlocked(w) || (only && !only.includes(w))) return;
     if (MELEE[w]) { this.setMelee(w); if (this.opts.onLoadout) this.opts.onLoadout({ melee: w }); return; }
+    if (SCOPED.includes(w) && !only) L.scoped = w;   // the rifle you like is also the one you start a Snipers match with
+    if (only) {   // this mode hands out its own guns: your ordinary loadout stays as it is
+      this.modeCtl.pick(L, w); if (this.opts.onLoadout) this.opts.onLoadout({ scoped: w });
+      this.hud.setSlots(this.ownedWeapons(L)); return;
+    }
     const cur = L.pendingLoadout || L.loadout;
     const next = { ...cur, [PRIMARIES.includes(w) ? 'primary' : 'secondary']: w };
     this.setLoadout(L, next);
@@ -536,6 +542,7 @@ export class Game {
     p.maxHp = this.ctl('maxHp', p) || PLAYER.maxHealth;
     p.hp = p.maxHp; p.alive = true; p.protectUntil = p.afk ? Infinity : this.plant ? 0 : this.time + PLAYER.spawnProtect;
     if (p.pendingLoadout && !this.plant) { p.loadout = p.pendingLoadout; p.pendingLoadout = null; }
+    this.ctl('beforeSpawn', p);
     for (const w of GUNS) p.mag[w] = this.W(p, w).mag;
     p.spray = 0; p.burstN = 0; p.reloadUntil = 0; p.bloom = 0; p.spawnT = this.time; p.firedSinceSpawn = false;
     p.nades = GRENADE.max; p.nadeT = 0; p.blinkCd = 0; p.blink = null; p.weapon = this.ownedWeapons(p)[0]; p.armour = 0;
@@ -1964,7 +1971,7 @@ export class Game {
       const hold = P.hold;
       h.setAction(hold ? (hold.kind === 'plant' ? 'Planting the charge' : (L.inv && L.inv.kit ? 'Defusing with kit' : 'Defusing')) : null, hold ? hold.t / hold.need : 0, hold && hold.kind);
     } else { h.setPlant(null); h.setMoney(null); h.setAction(null); }
-    if (this.panelOpen === 'loadout') h.panel(loadoutHtml({ ...L.loadout, melee: this.melee_ }, L.pendingLoadout && { ...L.pendingLoadout, melee: this.melee_ }, false, (w) => profile.gunUnlocked(w) ? 0 : GUN_UNLOCKS[w], this.ctl('allowed')));
+    if (this.panelOpen === 'loadout') h.panel(loadoutHtml({ ...(this.ctl('allowed') ? this.loadoutOf(L) : L.loadout), melee: this.melee_ }, this.ctl('allowed') ? this.ctl('pending', L) && { primary: this.ctl('pending', L), melee: this.melee_ } : L.pendingLoadout && { ...L.pendingLoadout, melee: this.melee_ }, false, (w) => profile.gunUnlocked(w) ? 0 : GUN_UNLOCKS[w], this.ctl('allowed')));
     else if (this.panelOpen === 'buy' && this.plant) h.panel(this.plant.buyHtml(L));
     else h.panel(null);
     h.setFlags(this.flags ? { A: this.flags.A, B: this.flags.B, names: (id) => { const c = this.players.get(id); return c ? c.name : ''; }, mine: L.team } : null);

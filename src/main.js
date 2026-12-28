@@ -12,7 +12,7 @@ import { setPanelKey } from './panels.js';
 import { DIFFICULTIES } from './bots.js';
 import { MenuPreview } from './preview.js';
 import { MAP_LIST, MAPS, mapAllowed, defaultMapFor } from './maps/index.js';
-import { SNIPER } from './snipers.js';
+import { SNIPER, SCOPED } from './snipers.js';
 import { ModePicker } from './modepick.js';
 import { MODES, RULE_OPTIONS, defaultRules, resolveRules, fmtTime, fmtLimit, timeOptions } from './modes.js';
 import { stepMovement, makeMoveState, emptyInput } from './movement.js';
@@ -303,12 +303,13 @@ function validLoadout(lo) {
   const out = { ...lo };
   if (!PRIMARIES.includes(out.primary) || !profile.gunUnlocked(out.primary)) out.primary = DEFAULT_LOADOUT.primary;
   if (!SECONDARIES.includes(out.secondary) || !profile.gunUnlocked(out.secondary)) out.secondary = DEFAULT_LOADOUT.secondary;
+  out.scoped ??= out.primary; if (!SCOPED.includes(out.scoped) || !profile.gunUnlocked(out.scoped)) out.scoped = SNIPER;   // the rifle for the Snipers modes
   if (!Object.keys(MELEE).includes(out.melee) || !profile.gunUnlocked(out.melee)) out.melee = DEFAULT_LOADOUT.melee;
   return out;
 }
 loadout = validLoadout(loadout); loReady = true;
-function paintLoadout() { $('lo-sum').innerHTML = (MODES[selMode].snipers ? [SNIPER, loadout.melee] : [loadout.primary, loadout.secondary, loadout.melee]).map(w => `<span class="lo-gun">${ICONS[w]}<b>${escHtml((MELEE[w] || WEAPONS[w]).name)}</b></span>`).join(''); }
-function setMenuLoadout(lo) { loadout = validLoadout({ ...loadout, ...lo }); store.set('loadout', loadout); paintLoadout(); }
+function paintLoadout() { $('lo-sum').innerHTML = (MODES[selMode].snipers ? [loadout.scoped, loadout.melee] : [loadout.primary, loadout.secondary, loadout.melee]).map(w => `<span class="lo-gun">${ICONS[w]}<b>${escHtml((MELEE[w] || WEAPONS[w]).name)}</b></span>`).join(''); }
+function setMenuLoadout(lo) { if (SCOPED.includes(lo.primary) && lo.primary !== loadout.primary) lo = { scoped: lo.primary, ...lo }; loadout = validLoadout({ ...loadout, ...lo }); store.set('loadout', loadout); paintLoadout(); }
 paintLoadout();
 initScreens({ onNav: (n) => setNav(n || page), getColor: () => color, getName: () => ($('name').value || 'Player').trim().slice(0, 16) || 'Player', getLoadout: () => loadout, setLoadout: (lo) => setMenuLoadout(lo) });
 // draw the locker portraits in a quiet moment, so opening it is instant

@@ -7,8 +7,8 @@ import { niceName } from './hud.js';
 const UI = {
   ffa: ['<path d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r="5"/>', 'Everyone for themselves'],
   tdm: ['<circle cx="8" cy="8" r="3"/><path d="M2.5 20c0-3.6 2.4-6 5.5-6s5.5 2.4 5.5 6"/><circle cx="17" cy="9" r="2.4"/><path d="M15.5 14.2c3.3-.6 6 1.6 6 5.3"/>', 'Two teams, most kills'],
-  snipe: ['<circle cx="12" cy="12" r="8.5"/><path d="M12 1.5v8M12 14.5v8M1.5 12h8M14.5 12h8"/>', 'Longbolt only, solo'],
-  snipetdm: ['<circle cx="8.5" cy="12" r="6"/><path d="M8.5 3v6M8.5 15v6M1 12h4.5M11.5 12h4"/><path d="M15.5 6.1a6 6 0 0 1 0 11.8M20 12h3"/>', 'Longbolt only, teams'],
+  snipe: ['<circle cx="12" cy="12" r="8.5"/><path d="M12 1.5v8M12 14.5v8M1.5 12h8M14.5 12h8"/>', 'Scoped rifles, solo'],
+  snipetdm: ['<circle cx="8.5" cy="12" r="6"/><path d="M8.5 3v6M8.5 15v6M1 12h4.5M11.5 12h4"/><path d="M15.5 6.1a6 6 0 0 1 0 11.8M20 12h3"/>', 'Scoped rifles, teams'],
   ctf: ['<path d="M5 22V3M5 4h12l-3 4 3 4H5"/>', 'Bring their flag home'],
   plant: ['<circle cx="11" cy="14" r="7"/><path d="M15.5 9l3-3M18 3.5l.8 1.6 1.7.4-1.4 1.1.3 1.7"/>', 'Attack or defend a site'],
   gun: ['<path d="M3 9h16v4h-7l-1 3H8l1-3H6l-1 5H3z"/><path d="M15 9V7M19 17v4M17 19h4"/>', 'A new gun every kill'],

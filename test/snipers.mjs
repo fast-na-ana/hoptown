@@ -3,7 +3,9 @@ import puppeteer from 'puppeteer-core';
 const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', protocolTimeout: 600000, args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 let bad = 0; const ok = (c, t, x = '') => { if (!c) bad++; console.log(c ? 'ok  ' : 'FAIL', t, c ? '' : JSON.stringify(x)); };
 const errs = [], sleep = (ms) => new Promise(r => setTimeout(r, ms));
-const open = async () => { const p = await b.newPage(); p.on('pageerror', e => errs.push(e.message)); await p.setViewport({ width: 1280, height: 720 }); await p.goto('http://localhost:8123/index.html?test&nopreview', { waitUntil: 'load' }); return p; };
+const open = async (level) => { const p = await b.newPage(); p.on('pageerror', e => errs.push(e.message)); await p.setViewport({ width: 1280, height: 720 }); await p.goto('http://localhost:8123/index.html?test&nopreview', { waitUntil: 'load' });
+  if (level) { await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('hoptown.profile')) || {}; Object.assign(d, { v: 2, xp: 2e6 }); localStorage.setItem('hoptown.profile', JSON.stringify(d)); localStorage.removeItem('hoptown.loadout'); }); await p.reload({ waitUntil: 'load' }); }
+  return p; };
 
 const menu = async () => {
   const p = await open();
@@ -39,9 +41,9 @@ const play = async (mode, map) => {
     g.applyMatchSettings(map, g.teams ? 'tdm' : 'ffa', true); await wait(300); o.after = [g.ownedWeapons(g.local).length, g.local.nades > 0, g.local.weapon]; return o;
   }, mode, map);
   const T = `${mode} on ${map}: `;
-  ok(r.mode === mode && r.map === map && r.teams === (mode === 'snipetdm'), T + 'starts', r); ok(r.own.every(x => x === 'sniper+knife sniper 0'), T + 'everyone, bots too, has the Longbolt and a blade', r.own);
+  ok(r.mode === mode && r.map === map && r.teams === (mode === 'snipetdm'), T + 'starts', r); ok(r.own[0] === 'sniper+knife sniper 0' && r.own.every(x => x === 'sniper+knife sniper 0' || x === 'dmr+knife dmr 0'), T + 'everyone, bots too, has a scoped rifle and a blade', r.own);
   ok(r.held === 'sniper' && r.knife === 'knife', T + 'no other gun can be drawn', r); ok(r.nades.join() === '0,0', T + 'no grenades', r.nades);
-  ok(r.panel.length === 4 && /Longbolt/.test(r.panel[0]), T + 'loadout panel offers the Longbolt and melee weapons', r.panel); ok(r.kept[0] === r.kept[1] && r.kept[2] === 'sniper' && !r.kept[3], T + 'your own loadout is left alone', r.kept);
+  ok(r.panel.length === 5 && /Longbolt/.test(r.panel[0]) && /DMR/.test(r.panel[1]), T + 'loadout panel offers the two rifles and melee weapons', r.panel); ok(r.kept[0] === r.kept[1] && r.kept[2] === 'sniper' && !r.kept[3], T + 'your own loadout is left alone', r.kept);
   ok(r.kill[0] === 1 && !r.kill[1] && (mode === 'snipe' || r.kill[2] === 1), T + 'a kill counts', r.kill); ok(r.end[0] === 'end' && (mode === 'snipe' ? r.end[1] : r.end[2]), T + 'reaching the limit wins', r.end);
   ok(r.after[0] === 3 && r.after[1] && r.after[2] !== 'knife', T + 'switching mode gives your guns back', r.after);
   await p.close();
@@ -66,5 +68,19 @@ const online = async () => {
   await A.evaluate(() => { window.__hoptown.game.local.protectUntil = 0; }); await B.evaluate(() => { const g = window.__hoptown.game, foe = [...g.players.values()].find(q => q !== g.local); if (!g.local.kills) { foe.protectUntil = 0; g.applyHit(g.local, foe, 200, true, 'sniper'); } }); await sleep(1500);
   const k = await Promise.all([A, B].map(p => p.evaluate(() => [...window.__hoptown.game.players.values()].map(q => q.name + ':' + q.kills + '/' + q.deaths).sort().join(' ')))); ok(k[0] === k[1] && k[0] === 'Alice:0/1 Bob:1/0', 'online: a kill counts for both players', k); await A.close(); await B.close();
 };
-await Promise.all([menu(), play('snipe', 'frostline').then(() => play('snipetdm', 'maple')), pause()]); await online();
+// picking the semi-automatic: locked for beginners, at once after a spawn, next life later on, remembered, own loadout untouched
+const dmr = async () => {
+  const run = (p) => p.evaluate(async () => {
+    document.getElementById('bots').value = 1; document.querySelector('#map-sel [data-map="frostline"]').click(); document.querySelector('#mode-seg [data-m="snipe"]').click(); await window.__start('offline');
+    const g = window.__hoptown.game, L = g.local, wait = (ms) => new Promise(r => setTimeout(r, ms)), st = () => [L.weapon, g.ownedWeapons(L).join('+'), L.loadout.primary].join(' '), o = {}; for (const x of g.bots) { x.think = () => { }; x.step = () => { }; } g.forceInput = true;
+    const item = async (re) => { g.setPanel('loadout'); await wait(150); const el = [...document.querySelectorAll('.gp-item')].find(x => re.test(x.textContent)), i = el.dataset.i; if (i !== undefined) g._panelPick(+i); await wait(150); const r = [i !== undefined, [...document.querySelectorAll('.gp-on b')].map(x => x.textContent).join(), /next spawn/.test(document.querySelector('.gp-head').textContent)].join('|'); g.setPanel(null); return r; };
+    o.first = st(); o.pick = await item(/DMR/); o.now = st(); L.spawnT = g.time - 30; o.later = await item(/Longbolt/); o.held = st(); g.spawn(L); o.next = st(); await item(/DMR/); o.saved = JSON.parse(localStorage.getItem('hoptown.loadout')); g.applyMatchSettings('frostline', 'ffa', true); await wait(200); o.ffa = st(); return o;
+  });
+  const p = await open(true), r = await run(p);
+  ok(r.first === 'sniper sniper+knife rifle' && r.now === 'dmr dmr+knife rifle' && /true\|.*DMR/.test(r.pick), 'Warden DMR: picked in the panel, in your hands at once', r); ok(r.later.endsWith('true') && r.held.startsWith('dmr') && r.next.startsWith('sniper'), 'Warden DMR: changing later waits for the next life', r);
+  ok(r.saved.scoped === 'dmr' && r.saved.primary === 'rifle' && r.ffa.startsWith('rifle rifle+'), 'Warden DMR: remembered, and your ordinary loadout is untouched', r);
+  await p.reload({ waitUntil: 'load' }); ok(await p.evaluate(() => /DMR/.test(document.getElementById('lo-sum').textContent)), 'Warden DMR: still chosen on the home page after a reload'); await p.close();
+  const c = await b.createBrowserContext(), q = await c.newPage(); await q.goto('http://localhost:8123/index.html?test&nopreview', { waitUntil: 'load' }); const l = await run(q); ok(l.pick.startsWith('false') && l.now.startsWith('sniper'), 'Warden DMR: locked below level 7, like everywhere else', l); await c.close();
+};
+await Promise.all([menu(), play('snipe', 'frostline').then(() => play('snipetdm', 'maple')), pause()]); await online(); await dmr();
 ok(!errs.length, 'no page errors', errs.slice(0, 3)); console.log(bad ? bad + ' FAILED' : 'ALL PASS'); await b.close();

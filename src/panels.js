@@ -13,9 +13,9 @@ export const MELEE_NOTE = { knife: 'All-round', sticks: 'Fast, short reach', kat
 let closeKey = 'B';
 export function setPanelKey(k) { closeKey = k; }   // null on touch screens
 const click = () => (closeKey === null ? 'Tap' : 'Click');
-// only: a mode that hands out its own guns lists what is left to choose (Snipers: the Longbolt and a melee weapon)
+// only: a mode that hands out its own guns lists what is left to choose (Snipers: a scoped rifle and a melee weapon)
 export function loadoutHtml(lo, pending, immediate, lockedAt = () => 0, only = null) {
-  const can = (w) => !only || only.includes(w), cur = { ...(pending || lo) }; if (only) cur.primary = PRIMARIES.find(can);
+  const can = (w) => !only || only.includes(w), cur = pending || lo;
   const grid = (list, from, cls) => `<div class="gp-grid ${cls}">${list.map((w, i) => (can(w) ? item(w, i + from) : '')).join('')}</div>`;
   const item = (w, i) => {
     const m = MELEE[w], slot = m ? 'melee' : PRIMARIES.includes(w) ? 'primary' : 'secondary', lk = lockedAt(w);

@@ -2,8 +2,8 @@
 export const MODES = {
   ffa: { id: 'ffa', name: 'FREE FOR ALL', short: 'FFA', teams: false, limit: 20, limitLabel: 'kills', time: 240, blurb: 'Everyone for themselves. Most kills wins.' },
   tdm: { id: 'tdm', name: 'TEAM DEATHMATCH', short: 'TDM', teams: true, limit: 40, limitLabel: 'team kills', time: 300, blurb: 'Two teams. Team kills win the round.' },
-  snipe: { id: 'snipe', name: 'SNIPERS FFA', short: 'SNIPERS', teams: false, base: 'ffa', snipers: true, limit: 15, limitLabel: 'kills', time: 300, blurb: 'Everyone for themselves with the Longbolt and a blade. No other guns, no grenades.' },
-  snipetdm: { id: 'snipetdm', name: 'SNIPERS TDM', short: 'SNIPERS TDM', teams: true, base: 'tdm', snipers: true, limit: 30, limitLabel: 'team kills', time: 420, blurb: 'Two teams with the Longbolt and a blade. No other guns, no grenades. Team kills win the round.' },
+  snipe: { id: 'snipe', name: 'SNIPERS FFA', short: 'SNIPERS', teams: false, base: 'ffa', snipers: true, limit: 15, limitLabel: 'kills', time: 300, blurb: 'Everyone for themselves with the Longbolt or the Warden DMR, and a blade. No other guns, no grenades.' },
+  snipetdm: { id: 'snipetdm', name: 'SNIPERS TDM', short: 'SNIPERS TDM', teams: true, base: 'tdm', snipers: true, limit: 30, limitLabel: 'team kills', time: 420, blurb: 'Two teams with the Longbolt or the Warden DMR, and a blade. No other guns, no grenades. Team kills win the round.' },
   ctf: { id: 'ctf', name: 'CAPTURE THE FLAG', short: 'CTF', teams: true, limit: 3, limitLabel: 'captures', time: 420, blurb: 'Grab their flag, bring it home.' },
   plant: { id: 'plant', name: 'PLANT & DEFUSE', short: 'PLANT', teams: true, plant: true, limit: 4, limitLabel: 'rounds', time: 100, blurb: 'Attackers plant the charge at a site, defenders stop them. One life a round; earn money and buy between rounds.' },
   gun: { id: 'gun', name: 'GUN GAME', short: 'GUN', teams: false, gun: true, limit: 1, limitLabel: 'kills per gun', time: 420, blurb: 'Every kill swaps you to the next gun on the ladder. Land a melee kill on the final rung to win. Lose a melee fight and you drop a rung.' },
