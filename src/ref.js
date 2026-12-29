@@ -201,7 +201,7 @@ export class Ref {
     const others = all.filter(z => { const y = this.claims.get(z); return !y || c - y.last > 300; }).length, alone = all.length < 2, own = c - this.missed < 1800; let ok = false;
     if (!alone && !others) ok = true; else if (n !== null && !this.fine(n)) ok = !alone || this.spare(me, L, false); else if (alone && c - q.first > 400 && this.spare(me, L, !own)) { if (own) ok = true; else { for (const l of mine) this.act(l.t, ['D']); return; } }
     if (!ok) { this.lies++; return; }
-    const k = alone || others ? d.k : Math.max(...all.map(z => this.claims.get(z).k)); for (const l of mine) l.cut = Math.min(l.cut, Math.max(l.from, int(k))); if (n !== null) this.voids.set(n, Math.min(d.to ?? INF, this.sent)); this.count();
+    const k = alone || others ? d.k : Math.max(...all.map(z => this.claims.get(z).k)); for (const l of mine) { l.cut = Math.min(l.cut, Math.max(l.from, int(k))); if (alone) l.given = true; } if (n !== null) this.voids.set(n, Math.min(d.to ?? INF, this.sent)); this.count();
   }
   // how often I give in without being sure: twice at once, then every 40 s, or whenever I haven't been fighting for a while
   spare(t, L, calmOnly) {
@@ -372,19 +372,19 @@ export class Ref {
   }
   count() {
     this.dirty = false; const all = [], old = this.clock - this.final - 240; let n = 0;
-    for (const t of this.T.values()) for (const l of t.lives) { const b = l.b; l.was = l.death; l.hp = b.hp; l.last = b.last; l.hurt = b.hurt; l.arm = b.arm; l.death = b.death; l.stop = Math.min(l.quit, l.fall, l.cut); if (l.n >= 0 && this.isVoid(l.n)) l.gone = true; all.push(l); }
+    for (const t of this.T.values()) for (const l of t.lives) { const b = l.b; l.was = l.death; l.hp = b.hp; l.last = b.last; l.hurt = b.hurt; l.arm = b.arm; l.death = b.death; l.hitBy = b.hitBy; l.stop = Math.min(l.quit, l.fall, l.cut); if (l.n >= 0 && this.isVoid(l.n)) l.gone = true; all.push(l); }
     for (const e of this.E) {
       const L = e.L, S = e.SL; e.ok = !(L.gone || L.death || e.k > L.stop || e.T > this.over || e.T < this.open || this.isVoid(e.pn) || (S && (S.gone || e.born > S.stop || (S.death && e.born > S.death.tick + GRACE) || this.held(e.born, S.team, 'f'))));
       if (e.ok) {
         const s = Math.max(L.last, L.hurt + L.rd * 120); if (L.rr && e.k > s) L.hp = Math.min(L.max, L.hp + (e.k - s) * L.rr * DT); let d = e.n; if (L.arm > 0 && e.w !== 'charge') { const a = Math.min(L.arm, d * PLANT.armourAbsorb); L.arm -= a; d -= a; }
-        e.had = L.hp; L.hp -= d; e.took = d; L.last = L.hurt = Math.max(L.last, e.k); if (L.hp <= 0) { L.hp = 0; L.death = { tick: L.last, by: e.by, w: e.w, head: e.head, e }; } if (!e.told) { e.told = true; e.kill = !!L.death; this.news.push(['hit', e]); }
+        e.had = L.hp; L.hp -= d; e.took = d; L.last = L.hurt = Math.max(L.last, e.k); if (e.by && e.by !== L.t.id) L.hitBy = { by: e.by, w: e.w, k: e.k }; if (L.hp <= 0) { L.hp = 0; L.death = { tick: L.last, by: e.by, w: e.w, head: e.head, e }; } if (!e.told) { e.told = true; e.kill = !!L.death; this.news.push(['hit', e]); }
       }
-      if (e.T < old) { n++; L.b = { hp: L.hp, last: L.last, hurt: L.hurt, arm: L.arm, death: L.death }; }
+      if (e.T < old) { n++; L.b = { hp: L.hp, last: L.last, hurt: L.hurt, arm: L.arm, death: L.death, hitBy: L.hitBy }; }
     }
     if (n) this.E.splice(0, n);
     for (const l of all) {
-      if (l.gone) l.death = { tick: l.from, by: l.t.id, w: 'lag' }; else if (!l.death && l.stop < INF) l.death = { tick: l.stop, by: l.t.id, w: l.stop === l.fall ? 'fall' : l.stop === l.quit ? 'quit' : 'lag' };
-      const a = l.was, b = l.death; if (!a && !b) continue; if (a && b && a.tick === b.tick && a.by === b.by && a.w === b.w && a.head === b.head) { l.death = a; continue; }
+      if (l.gone) l.death = { tick: l.from, by: l.t.id, w: 'lag' }; else if (!l.death && l.stop < INF) { const w = l.stop === l.fall ? 'fall' : l.stop === l.quit ? 'quit' : 'lag', h = w !== 'fall' && !l.given && l.hitBy && l.stop - l.hitBy.k < 600 ? l.hitBy : null; l.death = { tick: l.stop, by: h ? h.by : l.t.id, w, how: h ? h.w : null }; }   // gone in the middle of a fight (or pulled the plug): it's a kill for whoever hurt them last
+      const a = l.was, b = l.death; if (!a && !b) continue; if (a && b && a.tick === b.tick && a.by === b.by && a.w === b.w && a.how === b.how && a.head === b.head) { l.death = a; continue; }
       if (a && a.told) { this.undone++; this.news.push(['undo', l, a]); } if (b && b.w === 'quit') { b.due = l.quit + this.final + 24; this.slow.push([l, b]); } else if (b) { b.told = true; this.news.push(['death', l, b]); }
     }
   }
@@ -425,7 +425,7 @@ export class Ref {
   // Somebody who has been here all along describes where everybody is; from there on the newcomer works it out alone. The
   // description only has to hold until a player's next life, which starts from nothing anyway
   snap(ids) {
-    this.flush(true); const dead = (d) => (d ? { tick: d.tick, by: d.by, w: d.w, head: d.head, told: !!d.told } : null), out = []; for (const id of ids) { const st = this.S.get(id); if (!st || !st.on || st.bad < INF) continue; out.push({ id, nx: st.nx, k: st.kEnd, fp: st.fps.get(st.nx - 1) || 0, T: [...st.bodies.values()].filter(t => !t.q.length && this.life(t)).map(t => { const L = this.life(t); return { id: t.id, s: Object.fromEntries(KEEP.map(f => [f, t[f]])), air: t.air.map(p => ({ ...p, SL: undefined, d: t.disc === p })), L: { from: L.from, prot: L.prot === INF ? -1 : L.prot, team: L.team, afk: L.afk, zombie: L.zombie, lvl: L.lvl, pace: L.pace, max: L.max, fixed: L.fixed, rd: L.rd, rr: L.rr, shot: L.shot, quit: L.quit, cut: L.cut, fall: L.fall, D: dead(L.death), b: { hp: L.hp, last: L.last, hurt: L.hurt, arm: L.arm, death: L.death && L.death.e ? dead(L.death) : null } } }; }) }); } return { e: this.epoch, d: out, win: this.win.map(w => [w.a, w.b === INF ? null : w.b, w.m, w.f]), deeds: this.deeds.slice(-8).map(x => ({ ...x, L: undefined })) }; }
+    this.flush(true); const dead = (d) => (d ? { tick: d.tick, by: d.by, w: d.w, head: d.head, told: !!d.told } : null), out = []; for (const id of ids) { const st = this.S.get(id); if (!st || !st.on || st.bad < INF) continue; out.push({ id, nx: st.nx, k: st.kEnd, fp: st.fps.get(st.nx - 1) || 0, T: [...st.bodies.values()].filter(t => !t.q.length && this.life(t)).map(t => { const L = this.life(t); return { id: t.id, s: Object.fromEntries(KEEP.map(f => [f, t[f]])), air: t.air.map(p => ({ ...p, SL: undefined, d: t.disc === p })), L: { from: L.from, prot: L.prot === INF ? -1 : L.prot, team: L.team, afk: L.afk, zombie: L.zombie, lvl: L.lvl, pace: L.pace, max: L.max, fixed: L.fixed, rd: L.rd, rr: L.rr, shot: L.shot, quit: L.quit, cut: L.cut, fall: L.fall, D: dead(L.death), b: { hp: L.hp, last: L.last, hurt: L.hurt, arm: L.arm, hitBy: L.hitBy, death: L.death && L.death.e ? dead(L.death) : null } } }; }) }); } return { e: this.epoch, d: out, win: this.win.map(w => [w.a, w.b === INF ? null : w.b, w.m, w.f]), deeds: this.deeds.slice(-8).map(x => ({ ...x, L: undefined })) }; }
   // whom do I know nothing about yet?
   need() { const r = [], c = this.clock; for (const st of this.S.values()) if (!st.on && st !== this.me && st.P.size && !st.P.has(0) && c - st.askedAt > 60) { st.askedAt = c; if (++st.tries > 6) { let n = INF; for (const i of st.P.keys()) n = Math.min(n, i); const p = st.P.get(n); st.on = true; st.nx = n; st.kEnd = p.k0; for (const t of st.bodies.values()) { t.tick = p.k0; t.sure = false; } this.feed(st); } else r.push(st.id); } return r; }
   adopt(m) {

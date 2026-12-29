@@ -1,11 +1,14 @@
 // Honest players online: does every computer see the same match?
+// (ROUND=2: Infection starts with that round)
 //   node test/match.mjs [mode] [map] [players] [bots] [seconds] [round time] [limit] [events, like join@20,leave0@30,hand@40]
 // BAD=1: everybody is far away, and every few seconds somebody's upload or download hangs for 0.4 s, or their computer freezes.
 // Nobody may lose anything by that. BAD=2: the same, but for 1.2 s. That may cost a life, but nobody may be accused of anything
+// RELAY=1: nobody has a direct connection. Everything takes longer and comes in any order
+// GOALS=1: everybody runs for the objective by the shortest way instead of fighting (2: nobody fights at all, 3: nobody defuses either)
 import { Match } from './match-lib.mjs';
-const [, , mode = 'ffa', map = 'drill', n = '3', bots = '0', secs = '30', rt = '', lim = '', events = ''] = process.argv, rounds = /plant|infect|gun/.test(mode), BAD = +process.env.BAD || 0;
-const m = await Match.start({ names: ['Ann', 'Bob', 'Cem', 'Dee', 'Eve', 'Fay'].slice(0, +n), map, mode, bots: +bots, lag: BAD ? [100, 150, 190, 120, 170, 140] : [35, 60, 90, 45, 120, 70], jitter: BAD ? 60 : 25, rules: rt ? { time: +rt, limit: +lim } : null });
-let ok = await m.ready(); if (ok) {
+const [, , mode = 'ffa', map = 'drill', n = '3', bots = '0', secs = '30', rt = '', lim = '', events = ''] = process.argv, rounds = /plant|infect|gun/.test(mode), BAD = +process.env.BAD || 0, RELAY = !!process.env.RELAY;
+const m = await Match.start({ names: ['Ann', 'Bob', 'Cem', 'Dee', 'Eve', 'Fay'].slice(0, +n), map, mode, goals: +process.env.GOALS || 0, bots: +bots, relay: RELAY, mixed: RELAY, lag: RELAY ? [220, 300, 260, 340, 240, 280] : BAD ? [100, 150, 190, 120, 170, 140] : [35, 60, 90, 45, 120, 70], jitter: RELAY ? 90 : BAD ? 60 : 25, rules: rt ? { time: +rt, limit: +lim } : null });
+if (process.env.ROUND) for (let i = 0; i < 100 && !(await m.all(() => !!(g.modeCtl && g.modeCtl.st))).every(Boolean); i++) await m.step(2); if (process.env.ROUND) await m.all((n) => { const I = g.modeCtl, o = I._startRound.bind(I), f = I._fits.bind(I); I._startRound = (i) => o(i || n); I._fits = (d) => (d.ph === 'pre' && d.r === n && I.st.r < n) || f(d); }, +process.env.ROUND); let ok = await m.ready(); if (ok) {
   if (!rounds && !rt) await m.endless(); await m.watch(); await m.pilots(); const t0 = Date.now(), ghost = {}, todo = events.split(',').filter(Boolean).map(e => e.split('@')).map(([what, at]) => [what, +at * 20]);
   for (let i = 0; i < +secs * 20; i += 4) {
     if (BAD) { const c = Math.floor(i / 120), here = m.P.map((_, j) => j).filter(j => !(m.gone && m.gone.has(j))), who = here[c % here.length], kind = i % 120 < (BAD > 1 ? 24 : 8) && i > 100 ? ['frozen', 'stuckUp', 'stuckDown'][Math.floor(c / here.length) % 3] : ''; for (const k of ['frozen', 'stuckUp', 'stuckDown']) m[k] = new Set(k === kind ? [who] : []); }
@@ -22,6 +25,7 @@ let ok = await m.ready(); if (ok) {
   if (BAD) { console.log('  seconds alive on their own screen but not there / the other way round:', Object.entries(ghost).map(([k, G]) => `${k} ${G.out.toFixed(1)}/${G.back.toFixed(1)}`).join('  ')); console.log('  lives lost to the connection:', r.map(x => `${x.me} ${x.lags}`).join(', '), ' accusations:', r.flatMap(x => x.book.filter(b => !/too late|picture too old/.test(b)).map(b => `${x.me}: ${b}`)).join(' | ')); }
   if (process.env.LIVES) for (const x of r) console.log(`  lives of ${process.env.LIVES} on ${x.me}'s computer:\n    ` + x.lives.filter(l => l.includes(` ${process.env.LIVES} `)).join('\n    '));
   if (process.env.BOOK) for (const x of r) if (x.book.length) console.log('  ', x.me, 'refused:', x.book.slice(0, 12).join('\n        '));
+  if (r.some(x => x.ends.length)) console.log('  rounds ended:', r.map(x => `${x.me} ${x.ends.join(', ')}`).join(' | '));
   if (mode === 'plant') for (const x of (await m.all(() => { const P = g.plant; return [g.local.name, P.ph, 'round', P.round, JSON.stringify(P.score), P.ch.s, 'deeds', g.ref.deeds.map(d => d.kind).join(''), Object.fromEntries([...g.players.values()].map(p => [p.name, p.money + ' ' + Object.values(p.inv).join('/')]).sort())]; })).filter(Boolean)) console.log('  ', JSON.stringify(x));
   if (mode === 'infect') for (const x of (await m.all(() => { const I = g.modeCtl, s = I.st; return [g.local.name, s.ph, 'round', s.r, s.res.join(''), s.gen && [s.gen.d, s.gen.pr], Object.fromEntries([...g.players.values()].map(p => [p.name, p.team + (p.mpts || 0)]).sort())]; })).filter(Boolean)) console.log('  ', JSON.stringify(x));
   if (mode === 'ctf') console.log('   captures', JSON.stringify(await m.all(() => [g.teamScore.A, g.teamScore.B, g.flags.A.state, g.flags.B.state])));

@@ -239,18 +239,18 @@ export const online = {
     p.alive = true; p.rpos = [...L.t.ms.pos]; p.yaw = Math.atan2(p.rpos[0], p.rpos[2]); p.afk = L.afk; if (this.plant && L.t.sil) for (const w in L.t.sil) this.plant.setSilencer(p, w, L.t.sil[w]); if (this.teams && L.team && p.team !== L.team && !p.team) this.setTeam(p, L.team);
   },
   _on_death(l, d) {
-    const R = this.ref, id = l.t.id, v = this.players.get(id), now = l === R.life(l.t), k = d.by && d.by !== id && d.w !== 'quit' ? this.players.get(d.by) : null, kt = d.e && d.e.SL ? d.e.SL.team : k && k.team; if (now && v && v.ms) R.act(l.t, ['D']);
-    if (d.w !== 'lag' && (d.w !== 'quit' || d.tick - l.hurt < 600)) {   // (leaving in the middle of a fight is a death, leaving a quiet place isn't)
-      this._note(id, { d, t: d.tick, o: '~', kill: false, self: d.w !== 'quit' && (!d.by || d.by === id), quit: d.w === 'quit', w: d.w }); if (d.by && d.by !== id && d.w !== 'quit') this._note(d.by, { d, t: d.tick, o: id, kill: true, h: !!d.head, w: d.w, inf: this.mode === 'infect' && l.team === 'A' && kt === 'B' });
+    const R = this.ref, id = l.t.id, v = this.players.get(id), now = l === R.life(l.t), left = d.w === 'lag' || d.w === 'quit', quiet = left && !d.how, w = d.how || d.w, k = d.by && d.by !== id ? this.players.get(d.by) : null, kt = d.e && d.e.SL ? d.e.SL.team : k && k.team; if (now && v && v.ms) R.act(l.t, ['D']);
+    if (!quiet) {   // (leaving in the middle of a fight is a death, leaving a quiet place isn't)
+      this._note(id, { d, t: d.tick, o: '~', kill: false, self: !d.by || d.by === id, quit: d.w === 'quit', w }); if (d.by && d.by !== id) this._note(d.by, { d, t: d.tick, o: id, kill: true, h: !!d.head, w, inf: this.mode === 'infect' && l.team === 'A' && kt === 'B' });
       if (d.by && this.baseMode === 'tdm' && kt && l.team && kt !== l.team) { this.teamScore[kt]++; d.ts = kt; }
     }
     if (!v) return;
     v.diedT = this.time; if (now) { v.alive = false; v.hp = 0; v.respawnAt = this.plant ? (this.plant.ph === 'buy' ? this.time + 0.3 : Infinity) : this.time + (this.ctl('respawnTime', v) || this.rules.respawn); if (v.blink) { v.blink.dead = true; v.blink = null; } }
     const i = R.at(l.t, d.tick), pos = i >= 0 ? [l.t.H[i + 1], l.t.H[i + 2], l.t.H[i + 3]] : [...this.posOf(v)], cash = k && k.money;
-    if (d.w === 'lag') { if (this.plant) this.plant.onDeath(v, null, 'lag', pos); this.ctl('onLag', v); this.hud.feedText(v.isLocal ? 'Your connection dropped out for a moment' : `${v.name} lost connection for a moment`, '#aaa'); }
-    else if (d.w === 'quit' && d.tick - l.hurt >= 600) { if (this.plant) this.plant.onDeath(v, null, 'quit', pos); this.ctl('onLag', v); }
+    if (d.w === 'lag') this.hud.feedText(v.isLocal ? 'Your connection dropped out for a moment' : `${v.name} lost connection for a moment`, '#aaa');
+    if (quiet) { if (this.plant) this.plant.onDeath(v, null, d.w, pos); this.ctl('onLag', v); }
     else {
-      this.onDeath({ v: id, k: d.w === 'quit' ? null : d.by || null, w: d.w, h: d.head ? 1 : 0, p: pos.map(r2), old: !now }); if (k && k.money !== cash) d.cash = [k, k.money - cash];
+      this.onDeath({ v: id, k: d.by || null, w, h: d.head ? 1 : 0, p: pos.map(r2), old: !now }); if (k && k.money !== cash) d.cash = [k, k.money - cash];
     }
   },
   // it didn't count after all (somebody else was faster, or the shooter turned out to be a cheater)
