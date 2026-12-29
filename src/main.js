@@ -419,6 +419,7 @@ canvas.addEventListener('click', () => {
 $('panel').addEventListener('click', (e) => {
   if (!game) return;
   if (e.target.closest('.gp-close')) { game.setPanel(null); return; }
+  const mate = e.target.closest('[data-for]'); if (mate && game.plant) { game.plant.buyFor = game.plant.buyFor === mate.dataset.for ? null : mate.dataset.for; return; }
   const it = e.target.closest('.gp-item[data-i]');
   if (it && !it.classList.contains('gp-off')) game._panelPick(+it.dataset.i);
 });
@@ -560,7 +561,7 @@ function applyKeyLabels() {
   if (TOUCH) Object.assign(labels, { use: 'Use', buy: 'Bag', blink: 'Blink', reload: 'Reload', drop: 'Bomb', jump: 'Jump' });
   setPanelKey(TOUCH ? null : labels.buy);
   const kb = (...ids) => ids.map(id => `<kbd>${escHtml(labels[id])}</kbd>`).join('');
-  $('pause-keys').innerHTML = [['Jump, double jump, wall jump', kb('jump')], ['Slide / crouch', kb('crouch')], ['Reload', kb('reload')], ['Frag grenade', kb('grenade')], ['Blink disc, again to warp', kb('blink')], ['Quick melee', kb('quickknife')], ['Loadout / buy menu', kb('buy')], ['Scoreboard, map', kb('scores', 'map')]].map(([t, k]) => `<div><span>${t}</span>${k}</div>`).join('');
+  $('pause-keys').innerHTML = [['Jump, double jump, wall jump', kb('jump')], ['Slide / crouch', kb('crouch')], ['Reload', kb('reload')], ['Frag, smoke, flash grenade', kb('grenade', 'smoke', 'flash')], ['Blink disc, again to warp', kb('blink')], ['Quick melee', kb('quickknife')], ['Loadout / buy menu', kb('buy')], ['Scoreboard, map', kb('scores', 'map')]].map(([t, k]) => `<div><span>${t}</span>${k}</div>`).join('');
   if (game) game.hud.setKeys(labels);
 }
 

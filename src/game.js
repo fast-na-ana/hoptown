@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { U, WORLD, BUILD, gfxProfile, renderSunMap, clearSunMap, setupDynShadow, followDyn, useDyn } from './gfx.js';
 import { addSky, applyEnv, updateSky } from './sky.js';
-import { SIM_DT, PLAYER, WEAPONS, GRENADE, BLINK, MATCH, STREAKS, COLORS, KNIFE, MELEE, PRIMARIES, SECONDARIES, GUNS, DEFAULT_LOADOUT, PLANT } from './config.js';
+import { SIM_DT, PLAYER, WEAPONS, GRENADE, SMOKE, FLASH, BLINK, MATCH, STREAKS, COLORS, KNIFE, MELEE, PRIMARIES, SECONDARIES, GUNS, DEFAULT_LOADOUT, PLANT } from './config.js';
 import { World, rayBox } from './physics.js';
 import { buildMap, defaultMapFor, MAPS } from './maps/index.js';
 import { Breakables } from './breakables.js';
@@ -28,6 +28,7 @@ import { sfx, setListener, setAmbience, setSpace } from './audio.js';
 import { surfaceOf, shadowCaster } from './mapkit.js';
 import { Bot, BOT_NAMES } from './bots.js';
 import { PlantMode } from './plant.js';
+import { Utility, THROW, kindOf } from './utility.js';
 import { loadoutHtml, LOADOUT_KEYS } from './panels.js';
 import { effectiveWeapon } from './attachments.js';
 import { view } from './view.js';
@@ -41,6 +42,7 @@ const plain = (v) => typeof v === 'string' ? v.replace(/[<>"'&]/g, '') : Array.i
 // sheet materials bullets go through (with reduced damage)
 const PENETRABLE = new Set(['plywood', 'drywall', 'bglass']);
 
+const FUSE = { nade: GRENADE.fuse, smoke: SMOKE.fuse, flash: FLASH.fuse };
 const now = () => performance.now() / 1000;
 const r2 = (v) => Math.round(v * 100) / 100;
 // nobody in `taken` stands within r metres of this spot
@@ -88,7 +90,7 @@ export class Game {
     this.world = new World();
     this.map = buildMap(this.mapId, this.world, this.scene); this._planSpots();
     this._applyEnv();
-    this.effects = new Effects(this.scene); this.blobs = new Blobs(this.scene);
+    this.effects = new Effects(this.scene); this.blobs = new Blobs(this.scene); this.util = new Utility(this);
     this._applyEnv();
     this._initFlags();
     this.vm = new ViewModel(opts.color, MODES[this.mode].plant ? null : opts.att);
@@ -119,7 +121,7 @@ export class Game {
   // blink or scope-in doesn't hitch mid-fight.
   _prewarm() {
     try {
-      this.effects.setWarm(true); for (const w of GUNS) gunProp(w); for (const m in MELEE) gunProp(m);
+      this.effects.setWarm(true); this.util.setWarm(true); for (const w of GUNS) gunProp(w); for (const m in MELEE) gunProp(m);
       for (const p of this.players.values()) if (p.avatar) { p.avatar.prewarm(MODES[this.mode].snipers ? SCOPED : [p.loadout.primary, p.loadout.secondary]); if (this.mode === 'gun') this._buildLater(this.kitOf(p)); }
       if (this.plant) this.plant.prewarm();
       const extra = new Avatar('#ffffff', '', 'default', { f: 'tiger', m: 'sticks', a: { rifle: { grip: 'laser' } } }); extra.root.position.set(0, -40, 0); this.scene.add(extra.root);   // so the character, gun and laser shaders exist before anybody joins
@@ -134,7 +136,7 @@ export class Game {
       this.render();
       for (const k in this.vm.models) this.vm.models[k].g.visible = vis[k];
       this.vm.flashSprite.visible = this.vm.trail.visible = false; extra.dispose(this.scene);
-      this.effects.setWarm(false);
+      this.effects.setWarm(false); this.util.setWarm(false);
       a.dead = true; b.dead = true;
       for (const pr of [a, b]) { this.scene.remove(pr.mesh); pr.mesh.free(); this.projectiles.splice(this.projectiles.indexOf(pr), 1); }
     } catch (e) { console.warn('prewarm', e); }
@@ -214,7 +216,7 @@ export class Game {
   _syncCursor() { const on = !!(this.panelOpen || this.endUp); if (on === !!this._cursorOut) return; this._cursorOut = on; if (this.opts.panelCursor) this.opts.panelCursor(on); }
   _panelPick(i) {
     const L = this.local;
-    if (this.panelOpen === 'buy' && this.plant) { this.plant.buy(L, i); return; }
+    if (this.panelOpen === 'buy' && this.plant) { this.plant.buy(L, i, this.plant.buyFor); return; }
     if (this.panelOpen !== 'loadout') return;
     const w = LOADOUT_KEYS[i], only = this.ctl('allowed'); if (!w || !profile.gunUnlocked(w) || (only && !only.includes(w))) return;
     if (MELEE[w]) { this.setMelee(w); if (this.opts.onLoadout) this.opts.onLoadout({ melee: w }); return; }
@@ -396,7 +398,7 @@ export class Game {
       this.brk.dispose();
       this.map = buildMap(this.mapId, this.world, this.scene); this._planSpots();
       this._applyEnv();
-      this.effects.clearHoles();
+      this.effects.clearHoles(); this.util.clear();
       this.minimap.rebuild();
       this.brk = new Breakables(this, this.map.breakables);
     }
@@ -464,7 +466,7 @@ export class Game {
       yaw: 0, pitch: 0, hp: PLAYER.maxHealth, alive: false, respawnAt: 0, protectUntil: 0,
       weapon: 'rifle', mag: Object.fromEntries(GUNS.map(w => [w, WEAPONS[w].mag])), reloadUntil: 0, nextShot: 0, bloom: 0,
       loadout: { ...DEFAULT_LOADOUT }, pendingLoadout: null,
-      nades: GRENADE.max, nadeT: 0, blinkCd: 0, blink: null, nextMelee: 0, afk: false,
+      nades: GRENADE.max, smokes: 0, flashes: 0, blinks: Infinity, blindTo: 0, blinkCd: 0, blink: null, nextMelee: 0, afk: false,
       kills: 0, deaths: 0, score: 0, streak: 0, best: 0, wins: 0, lastHurt: -99, lastSeen: now(), killedBy: null,
       avatar: null,
     };
@@ -494,6 +496,8 @@ export class Game {
     for (let i = 0; i < 3; i++) o[i] = P[i] + (Q[i] - P[i]) * a;
     return o;
   }
+  // can somebody at a see b? Walls and smoke both hide things; use world.lineOfSight for what only a wall stops
+  sees(a, b) { return this.world.lineOfSight(a, b) && !this.util.blocks(a, b); }
   posOf(p) { return p.ms ? p.ms.pos : p.rpos; }
   crouchOf(p) { return p.ms ? p.ms.crouching : p.rc; }
   eyeOf(p, out = [0, 0, 0]) {
@@ -564,8 +568,8 @@ export class Game {
     this.ctl('beforeSpawn', p);
     for (const w of GUNS) p.mag[w] = this.W(p, w).mag;
     p.spray = 0; p.burstN = 0; p.reloadUntil = 0; p.twist = null; p.bloom = 0; p.spawnT = this.time; p.firedSinceSpawn = false;
-    p.nades = GRENADE.max; p.nadeT = 0; p.blinkCd = 0; p.blink = null; p.weapon = this.ownedWeapons(p)[0]; p.armour = 0;
-    if (this.plant && p.inv) { p.nades = p.inv.nades; p.armour = p.inv.armour; }
+    p.nades = GRENADE.max; p.smokes = p.flashes = 0; p.blinks = this.plant ? PLANT.blinks : Infinity; p.blinkCd = 0; p.blink = null; p.blindTo = 0; p.weapon = this.ownedWeapons(p)[0]; p.armour = 0;
+    if (this.plant && p.inv) { for (const k in THROW) p[THROW[k].has] = p.inv[THROW[k].has]; p.armour = p.inv.armour; }
     if (this.ctl('noNades', p)) p.nades = 0;
     this.ctl('onSpawn', p);
     p.yaw = Math.atan2(spot[0], spot[2]); // face roughly toward the centre
@@ -928,7 +932,7 @@ export class Game {
     this.killcam.noteKill(k ? k.id : null, v.id, msg.w, !!msg.h);
     if (v.isLocal && k && !this.plant && this.settings.killcam !== false && this.match.phase === 'play') this.killcam.start(this.killcam.lastKill);
     this.minimap.onDeath(v, msg.p);
-    if (this.plant) this.plant.onDeath(v, k, msg.w, msg.p);
+    if (this.plant) this.plant.onDeath(v, k, msg.w, msg.p, !!msg.h);
     if (k && k !== v) { if (msg.h) k.mHs = (k.mHs || 0) + 1; if (msg.w === 'knife') k.mKnife = (k.mKnife || 0) + 1; if (msg.w === 'grenade') k.mNade = (k.mNade || 0) + 1; if (this.mode === 'infect' && v.team === 'A' && k.team === 'B') k.mInf = (k.mInf || 0) + 1; }
     if (this.match.phase === 'play') {
       if (k && k.isLocal && k !== v) {
@@ -943,6 +947,11 @@ export class Game {
       if (this.baseMode === 'ffa' && k && this.match.killLimit && k.kills >= this.match.killLimit) this._endRound();
       if (this.baseMode === 'tdm' && k && this.match.killLimit && this.teamScore[k.team] >= this.match.killLimit) this._endRound();
     }
+  }
+
+  // One player left against the rest (Infection's last survivor, a 1 v 3 in Plant & Defuse): loud for them, a line for the others
+  lastOne(p, title, sub, feed, color) {
+    if (p.isLocal) { this.hud.announce(title, sub); sfx.streak(); } else if (feed) this.hud.feedText(feed, color);
   }
 
   // world points -> screen markers, pinned to the screen edge when off-screen or behind
@@ -984,29 +993,33 @@ export class Game {
   }
 
   // ---------------------------------------------------------------- utility
-  throwGrenade(p, yaw, pitch) {
-    if (!p.alive || p.nades <= 0 || this.match.phase === 'end' || this.heldFire(p)) return;
-    p.nades--; this._stopTwist(p);
-    if (this.plant && p.inv) p.inv.nades = p.nades;
+  // kind: nade (frag), smoke or flash. Returns whether it was thrown
+  throwGrenade(p, yaw, pitch, kind = 'nade') {
+    const K = THROW[kind], has = K.has;
+    if (!p.alive || p[has] <= 0 || this.match.phase === 'end' || this.heldFire(p)) return false;
+    p[has]--; this._stopTwist(p);
+    if (this.plant && p.inv) p.inv[has] = p[has];
     const d = this.forward(yaw, pitch);
     const eye = this.eyeOf(p);
     const vel = p.ms ? p.ms.vel : p.rvel;
     const pos = [eye[0] + d[0] * 0.5, eye[1] + d[1] * 0.5 - 0.1, eye[2] + d[2] * 0.5];
     const v = [d[0] * GRENADE.throwSpeed + vel[0] * 0.4, d[1] * GRENADE.throwSpeed + GRENADE.upBoost + Math.max(0, vel[1]) * 0.3, d[2] * GRENADE.throwSpeed + vel[2] * 0.4];
     const id = this.selfId + ':' + (this.nextProjId++);
-    const pr = this.spawnProjectile({ id, kind: 'nade', owner: p.id, pos, vel: v, fuse: GRENADE.fuse, auth: true });
+    const pr = this.spawnProjectile({ id, kind, owner: p.id, pos, vel: v, fuse: FUSE[kind], auth: true });
     // local thrower: the grenade leaves the viewmodel hand ~0.1 s in; hide the world copy until then (spawn is not delayed)
-    if (p.isLocal) { pr.hideT = 0.1; pr.mesh.visible = false; this.vm.throwItem('nade'); }
-    if (this.net) this.net.send('nade', { id, o: p.id, p: pos.map(r2), v: v.map(r2) });
+    if (p.isLocal) { pr.hideT = 0.1; pr.mesh.visible = false; this.vm.throwItem(kind); }
+    if (this.net) this.net.send('nade', { id, o: p.id, p: pos.map(r2), v: v.map(r2), k: K.wire });
     sfx.throw(p.isLocal ? null : p.ms ? p.ms.pos : p.rpos);
+    return true;
   }
 
   blinkAction(p, yaw, pitch) {
     if (!p.alive || this.frozenFor(p)) return;
     if (this.carrying(p)) { if (p.isLocal) this.hud.notice("You can't blink with the flag"); return; }
     if (p.blink && !p.blink.dead) { this.teleport(p); return; }
+    if (p.blinks <= 0) { if (p.isLocal) this.hud.notice('One blink a round, yours is used'); return; }
     if (p.blinkCd > 0) return;
-    this._stopTwist(p);
+    this._stopTwist(p); p.blinks--;
     const d = this.forward(yaw, pitch);
     const eye = this.eyeOf(p);
     const pos = [eye[0] + d[0] * 0.4, eye[1] + d[1] * 0.4 - 0.1, eye[2] + d[2] * 0.4];
@@ -1024,7 +1037,7 @@ export class Game {
     if (b.normal) { target[0] += b.normal[0] * 0.45; target[2] += b.normal[2] * 0.45; }
     const spot = findFreeSpot(this.world, target, p.ms.height);
     b.dead = true; p.blink = null; p.blinkCd = BLINK.cooldown;
-    if (!spot) { if (p.isLocal) this.hud.notice('No room to blink there'); return; }
+    if (!spot) { p.blinks++; if (p.isLocal) this.hud.notice('No room to blink there'); return; }   // that one doesn't count
     const from = [...p.ms.pos];
     p.ms.pos[0] = spot[0]; p.ms.pos[1] = spot[1]; p.ms.pos[2] = spot[2];
     p.prevPos = [...p.ms.pos];
@@ -1047,10 +1060,11 @@ export class Game {
 
   _stepProjectile(pr, dt) {
     pr.age += dt;
-    if (pr.kind === 'nade') {
-      pr.fuse -= dt;
+    if (pr.kind !== 'blink') {
+      pr.fuse -= dt; if (pr.kind === 'smoke' && pr.auth && pr.age > 0.5 && Math.hypot(...pr.vel) < 1.3) pr.fuse = 0;   // a smoke opens where it comes to rest
       if (pr.fuse <= 0) {
-        if (pr.auth) { this.explode(pr.pos, pr.owner, 'grenade', pr.id); if (this.net) this.net.send('boom', { id: pr.id, o: pr.owner, p: pr.pos.map(r2) }); }
+        if (pr.auth && pr.kind !== 'nade') { this.util.pop(pr.kind, pr.pos, pr.owner); if (this.net) this.net.send('boom', { id: pr.id, o: pr.owner, p: pr.pos.map(r2), k: THROW[pr.kind].wire }); }
+        else if (pr.auth) { this.explode(pr.pos, pr.owner, 'grenade', pr.id); if (this.net) this.net.send('boom', { id: pr.id, o: pr.owner, p: pr.pos.map(r2) }); }
         pr.dead = true;
         return;
       }
@@ -1064,7 +1078,7 @@ export class Game {
       }
     }
     if (pr.stuck) return;
-    pr.vel[1] -= (pr.kind === 'nade' ? GRENADE.gravity : BLINK.gravity) * dt;
+    pr.vel[1] -= (pr.kind === 'blink' ? BLINK.gravity : GRENADE.gravity) * dt;
     const h = 0.1;
     const mn = [pr.pos[0] - h, pr.pos[1] - h, pr.pos[2] - h], mx = [pr.pos[0] + h, pr.pos[1] + h, pr.pos[2] + h];
     for (const axis of [0, 1, 2]) {
@@ -1156,13 +1170,13 @@ export class Game {
     this.ctl('onPhase', ph);
     if (ph === 'warmup') {
       this.endSummary = null; this.endAwards = null;
-      for (const p of this.players.values()) { p.kills = 0; p.deaths = 0; p.score = 0; p.streak = 0; p.best = 0; p.caps = 0; p.mHs = 0; p.mKnife = 0; p.mNade = 0; p.mInf = 0; p.mObj = 0; }
+      for (const p of this.players.values()) { p.kills = 0; p.deaths = 0; p.score = 0; p.streak = 0; p.best = 0; p.caps = 0; p.mHs = 0; p.mKnife = 0; p.mNade = 0; p.mInf = 0; p.mObj = 0; p.mClutch = 0; }
       this.teamScore = { A: 0, B: 0 };
       if (this.plant) this.plant.resetMatch();
       if (this.flags) for (const t of ['A', 'B']) { const f = this.flags[t]; f.state = 'home'; f.carrier = null; f.pos = [...this.map.flags[t]]; f.dropT = 0; }
       this._lineUp();
       for (const pr of this.projectiles) pr.dead = true;
-      this.effects.clearHoles();
+      this.effects.clearHoles(); this.util.clear();
       this.hud.scoreboard(false, []);
     }
     if (ph === 'play' && (this.plant || (this.modeCtl && this.modeCtl.ownsRounds))) { /* rounds announce themselves */ }
@@ -1363,12 +1377,12 @@ export class Game {
       sfx.shot(d.w, d.o, !!d.s); this._whiz(d.o, d.e);
     });
     net.on('nade', (d) => {
-      if (this.plant && this.isHost) { const o = this.players.get(d.o); if (o && o.inv) o.inv.nades = Math.max(0, o.inv.nades - 1); }
-      this.spawnProjectile({ id: d.id, kind: 'nade', owner: d.o, pos: d.p, vel: d.v, fuse: GRENADE.fuse + 0.6, auth: false });
+      if (this.plant && this.isHost) { const o = this.players.get(d.o); if (o && o.inv) { const h = THROW[kindOf(d.k)].has; o.inv[h] = Math.max(0, o.inv[h] - 1); } }
+      this.spawnProjectile({ id: d.id, kind: kindOf(d.k), owner: d.o, pos: d.p, vel: d.v, fuse: FUSE[kindOf(d.k)] + 0.6, auth: false });
     });
     net.on('boom', (d) => {
       for (const pr of this.projectiles) if (pr.id === d.id) pr.dead = true;
-      this.explode(d.p, d.o, 'grenade', d.id);
+      if (d.k) this.util.pop(kindOf(d.k), d.p, d.o); else this.explode(d.p, d.o, 'grenade', d.id);
     });
     net.on('blink', (d) => {
       const p = this.players.get(d.id);
@@ -1410,7 +1424,9 @@ export class Game {
     net.on('brkhit', (d, from) => { if (this.isHost) this.brk.hostDamage(d.id, Math.min(600, +d.d || 0), d.by && this.players.get(d.by) && this.players.get(d.by).owner === from ? d.by : null); });
     net.on('pl', (d, from) => { if (from === this.hostId && this.plant && !this.isHost) this.plant.onNet(plain(d)); });
     net.on('pinv', (d, from) => { if (from === this.hostId && this.plant && !this.isHost) this.plant.onEcon(plain(d)); });
-    net.on('buy', (d, from) => { if (this.isHost && this.plant) this.plant.hostBuy(this.players.get(from), d.i); });
+    net.on('buy', (d, from) => { if (this.isHost && this.plant) this.plant.hostBuy(this.players.get(from), d.i, typeof d.f === 'string' ? d.f : null); });
+    net.on('pgun', (d, from) => { if (from === this.hostId && this.plant && !this.isHost) this.plant.drops.onNet(plain(d)); });
+    net.on('ptake', (d, from) => { if (this.isHost && this.plant) this.plant.drops.hostTake(this.players.get(from), d.k, d.m); });
     net.on('pdrop', (d, from) => { if (this.isHost && this.plant) this.plant.hostDrop(from); });
     net.on('pla', (d, from) => { if (this.isHost && this.plant) this.plant.hostAction(from, d.k, d.p); });
     net.on('plp', (d) => { const p = this.players.get(d.id); if (p) sfx.plantStart(this.posOf(p)); });
@@ -1501,7 +1517,7 @@ export class Game {
   }
   _sendSync(to) {
     this._sendMatch(); this._sendRoster(true);
-    if (this.plant) { this.plant._send(); this.plant._sendEcon(); }
+    if (this.plant) { this.plant._send(); this.plant._sendEcon(); this.plant.drops.send(); }
     if (this.brk.list.length) this.net.send('brkall', this.brk.snapshot(), to);
     if (this.modeCtl && this.modeCtl._send) this.modeCtl._send(null, null, to);
   }
@@ -1567,7 +1583,8 @@ export class Game {
     const L = this.local;
     const sens = (this.settings.sens || 1) * 0.0022 * (this.view.ads > 0.5 ? this.W(L).adsFov * 0.85 : 1);
     const inputActive = !this.paused && (document.pointerLockElement != null || this.cursorFree || this.touchOn) || this.forceInput;
-    if (inputActive && L.alive) {
+    const replay = !!(this.killcam.active && this.killcam.active.final);   // everybody watches this one, also those still alive
+    if (inputActive && L.alive && !replay) {
       this.view.yaw -= inp.dx * sens;
       this.view.pitch -= inp.dy * sens * (this.settings.invert ? -1 : 1);
       this.view.pitch = Math.max(-1.55, Math.min(1.55, this.view.pitch));
@@ -1599,7 +1616,7 @@ export class Game {
     const frozen = this.frozenFor(this.local);
 
     // --- local actions
-    const canAct = L.alive && !L.afk && this.match.phase !== 'end' && !holding;
+    const canAct = L.alive && !L.afk && this.match.phase !== 'end' && !holding && !replay;
     // tap to aim: dying, taking out a blade or opening a panel lowers the gun, so it never comes back up by itself
     if (this.settings.aimMode === 'tap' && inp.mouseR && (!inputActive || !L.alive || WEAPONS[L.weapon].melee)) inp.mouseR = false;
     const adsHeld = inputActive && inp.mouseR && L.alive && this.time >= L.reloadUntil && !L.twist && !WEAPONS[L.weapon].melee;
@@ -1612,13 +1629,15 @@ export class Game {
       const own = this.ownedWeapons(L), lo = this.loadoutOf(L);
       if (pressed.has('Digit1') && lo.primary) this.switchWeapon(L, lo.primary);
       if (pressed.has('Digit2')) this.switchWeapon(L, lo.secondary);
-      if (pressed.has('Digit3') || pressed.has('Digit4')) this.switchWeapon(L, 'knife');
+      if (pressed.has('Digit3')) this.switchWeapon(L, 'knife');
       if (pressed.has('wheel')) { const i = Math.max(0, own.indexOf(L.weapon)); this.switchWeapon(L, own[(i + (this.input.wheelDir < 0 ? own.length - 1 : 1)) % own.length]); }
       if (pressed.has('KeyV') && L.weapon !== 'knife') { if (this.melee(L, aimYaw, aimPitch)) this.vm.quickKnife(); }
       if (pressed.has('KeyR')) this.reload(L);
       if (pressed.has('KeyT') && this.plant) this.plant.toggleSilencer(L);
-      if (pressed.has('KeyF') && !(this.plant && this.plant.actionAvailable(L)) && !this.brk.useSwitch(L) && this.time >= L.reloadUntil) { if (this.vm.inspect()) sfx.inspect(L.weapon === 'knife' ? this.meleeIcon(L) : null); }
+      if (pressed.has('KeyF') && !(this.plant && this.plant.actionAvailable(L)) && !this.brk.useSwitch(L) && !(this.plant && this.plant.drops.take(L)) && this.time >= L.reloadUntil) { if (this.vm.inspect()) sfx.inspect(L.weapon === 'knife' ? this.meleeIcon(L) : null); }
       if (pressed.has('KeyG')) this.throwGrenade(L, aimYaw, aimPitch);
+      if (pressed.has('Digit4')) this.throwGrenade(L, aimYaw, aimPitch, 'smoke');
+      if (pressed.has('Digit5')) this.throwGrenade(L, aimYaw, aimPitch, 'flash');
       if (pressed.has('KeyQ') || pressed.has('KeyE')) this.blinkAction(L, aimYaw, aimPitch);
       const W = this.W(L);
       if (this.heldFire(L)) inp.clickL = false;   // a click during the countdown must not go off at GO
@@ -1683,7 +1702,6 @@ export class Game {
         if (p.reloadWeapon === p.weapon) p.mag[p.weapon] = this.W(p).mag;
         p.reloadUntil = 0;
       }
-      if (p.nades < GRENADE.max && !this.plant && !this.ctl('noNades', p)) { p.nadeT += dt; if (p.nadeT >= GRENADE.rechargeTime) { p.nadeT = 0; p.nades++; } }
       if (p.blinkCd > 0 && !p.blink) p.blinkCd = Math.max(0, p.blinkCd - dt);
       if (!p.isLocal) p.bloom = Math.max(0, p.bloom - dt * 0.1);
       const mhp = p.maxHp || PLAYER.maxHealth;
@@ -1693,7 +1711,7 @@ export class Game {
 
     // --- fixed-step simulation
     const mvIn = emptyInput();
-    if (L.alive && !frozen && !holding) {
+    if (L.alive && !frozen && !holding && !replay) {
       mvIn.fwd = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
       mvIn.right = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
       if (inp.stick && this.touchOn && inputActive) { mvIn.fwd = inp.stick.f; mvIn.right = inp.stick.r; }   // direction only, the speed is the same
@@ -1732,9 +1750,9 @@ export class Game {
       if (pr.hideT && pr.age >= pr.hideT) pr.hideT = 0;
       pr.mesh.visible = !pr.hideT && !this.kcDriving;        // live grenades don't belong in a replay
       probeAt(pr.mesh.L, pr.pos[0], pr.pos[1], pr.pos[2], 0.2);
-      if (pr.kind === 'nade') { const sp = Math.hypot(...pr.vel); pr.mesh.rotation.x -= dt * sp * 1.4; pr.mesh.rotation.z += dt * sp * 0.8; const b = pr.fuse < 1.2 && (pr.fuse * 6 % 1) < 0.4 ? 0.45 : 0; pr.mesh.L.flash.set(b, b * 0.3, b * 0.2); }   // tumbles, blinks before it goes off
+      if (pr.kind !== 'blink') { const sp = Math.hypot(...pr.vel); pr.mesh.rotation.x -= dt * sp * 1.4; pr.mesh.rotation.z += dt * sp * 0.8; const b = pr.fuse < 1.2 && (pr.fuse * 6 % 1) < 0.4 ? 0.45 : 0; pr.mesh.L.flash.set(b, b * 0.3, b * 0.2); }   // tumbles, blinks before it goes off
       if (pr.kind === 'blink') { pr.mesh.rotation.y += dt * 12; pr.mesh.rotation.x = pr.normal && pr.normal[1] === 0 ? Math.PI / 2 : 0; }
-      if (pr.kind === 'nade' && Math.random() < 0.35) this.effects.glow.add(pr.pos, [0, 0.4, 0], '#ff7b4a', 0.3, 0.09, { grav: 0, drag: 1 });
+      if (pr.kind !== 'blink' && Math.random() < 0.35) this.effects.glow.add(pr.pos, [0, 0.4, 0], THROW[pr.kind].trail, 0.3, pr.age < 0.25 ? 0.03 : 0.07, { grav: 0, drag: 1 });
       if (pr.kind === 'blink' && Math.random() < 0.6) this.effects.trail(pr.pos, pr.color || '#7ff8ff');
     }
     for (const b of this.bots) b.think(this.time);
@@ -1778,7 +1796,7 @@ export class Game {
     this.killcam.record();
     this._updateCamera(dt, mdx, mdy);
     if (!L.alive) inp.clickL = false;
-    this.effects.update(dt, this.camera.position);
+    this.effects.update(dt, this.camera.position); this.util.update(this.camera);
     this.brk.update(dt);
     if (this.modeCtl && this.modeCtl.update) this.modeCtl.update(dt);
     for (const r of this.map.padRings) { r.position.y = (r.userData.baseY || 0.3) + (this.time * 0.8 % 1) * 1.2; r.material.opacity = 0.6 * (1 - (this.time * 0.8 % 1)); }
@@ -1938,6 +1956,7 @@ export class Game {
     h.setWeapon(L.weapon, this._claws ? 'Claws' : L.weapon === 'knife' ? this.meleeOf(L).name : W.name, L.mag[L.weapon] ?? 0, W.mag, reloading, reloading ? 1 - (L.reloadUntil - this.time) / W.reload : 0);
     h.setCrosshair(this.spreadFor(L, this.adsAccuracy(L, this.view.ads)), L.alive && this.view.ads < 0.6, L.weapon === 'knife');
     h.setSilencer(this.plant && L.alive ? this.plant.silencerInfo(L) : null);
+    h.flash(this.kcDriving ? 0 : this.util.blind(L));
     h.setScope(!!this.scoped, this.time < L.nextShot);
     const wps = this.ctl('waypoints', L);
     h.waypoints(wps && wps.length && !this.kcDriving ? this._projectWaypoints(wps) : []);
@@ -1949,8 +1968,8 @@ export class Game {
     h.setSpeed(L.alive ? Math.hypot(L.ms.vel[0], L.ms.vel[2]) : 0);
     const blinkActive = !!(L.blink && !L.blink.dead);
     h.setAbilities({
-      nades: L.nades, nadeMax: GRENADE.max, nadePct: L.nadeT / GRENADE.rechargeTime, nadeLeft: GRENADE.rechargeTime - L.nadeT, bought: !!this.plant,
-      blink: blinkActive ? 'active' : L.blinkCd > 0 ? 'cooldown' : 'ready', blinkPct: L.blinkCd / BLINK.cooldown, blinkCd: L.blinkCd,
+      nades: L.nades, smokes: L.smokes, flashes: L.flashes, bought: !!this.plant, blinks: L.blinks,
+      blink: blinkActive ? 'active' : L.blinks <= 0 ? 'used' : L.blinkCd > 0 ? 'cooldown' : 'ready', blinkPct: L.blinkCd / BLINK.cooldown, blinkCd: L.blinkCd,
       knifeReady: this.time >= L.nextMelee, knifeSub: this.ctl('meleeDamage', L) ? 'Claws · 2 hits turn' : 'One-hit melee', noNades: !!this.ctl('noNades', L),
     });
     const low = L.alive && L.hp < 20;
@@ -1960,8 +1979,11 @@ export class Game {
     // contextual prompt
     let prompt = '', swb = null;
     const pAct = this.plant && L.alive ? this.plant.actionAvailable(L) : null;
-    if (L.alive && pAct && !this.plant.hold) prompt = pAct === 'plant' ? `Hold ${h.kb('use')} to plant the charge` : `Hold ${h.kb('use')} to defuse${L.inv && L.inv.kit ? ' (kit)' : ''}`;
+    const warn = this.plant && this.plant.warning(L), gun = this.plant && L.alive && !pAct && this.plant.drops.near(L);
+    if (warn) prompt = `<b class="warn">${warn}</b>`;
+    else if (L.alive && pAct && !this.plant.hold) prompt = pAct === 'plant' ? `Hold ${h.kb('use')} to plant the charge` : `Hold ${h.kb('use')} to defuse${L.inv && L.inv.kit ? ' (kit)' : ''}`;
     else if (L.alive && (swb = this.brk.switchNear(L))) prompt = `Press ${h.kb('use')} to ${swb.state === 'open' ? 'close' : 'open'} the blast door`;
+    else if (gun) prompt = `Press ${h.kb('use')} to take the <b>${WEAPONS[gun.w].name}</b>`;
     else if (L.alive && this.plant && this.plant.ph === 'buy' && this.panelOpen !== 'buy') prompt = `Press ${h.kb('buy')} to buy`;
     else if (L.alive) {
       if (blinkActive) prompt = `Press ${h.kb('blink')} to warp to your disc`;

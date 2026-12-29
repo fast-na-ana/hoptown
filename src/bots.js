@@ -17,6 +17,7 @@ const DIFF = {
 };
 DIFF.normal = DIFF.medium;
 
+const dist2 = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
 function angDiff(a, b) { let d = a - b; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; }
 
 export class Bot {
@@ -88,6 +89,9 @@ export class Bot {
   }
   _onPerch() { const s = this.perch, q = this.p.ms.pos; return !!s && Math.hypot(s[0] - q[0], s[2] - q[2]) < 2.2 && Math.abs(s[1] - q[1]) < 1.3; }
 
+  // Plant & Defuse: at the spot the team's plan put this bot (tactics.js)
+  _onPost(r = 1.4) { const s = this.post, q = this.p.ms.pos; return !!s && Math.hypot(s.pos[0] - q[0], s.pos[2] - q[2]) < r && Math.abs(s.pos[1] - q[1]) < 1.6; }
+
   wander() {
     this.perch = Math.random() < 0.65 ? this._findPerch() : null; this.holdT = 0;
     if (this.perch) { this.goTo(this.perch); return; }
@@ -117,32 +121,11 @@ export class Bot {
     this.stuckTotal = 0; this.path = []; this.pi = 0;
   }
 
-  // PLANT: carrier walks to the team's target site, others escort; defenders hold a site, rush a planted charge.
-  plantObjective() {
-    const g = this.g, P = g.plant, p = this.p;
-    if (this.round !== P.round) { this.round = P.round; this.defSite = Math.random() < 0.5 ? 'A' : 'B'; this.spot = null; }
-    const sites = g.map.plant.sites, site = (id) => sites.find(x => x.id === id);
-    const nodeNear = (c, r) => {
-      const near = g.map.nav.nodes.filter(n => Math.hypot(n.p[0] - c[0], n.p[2] - c[2]) < r && Math.abs(n.p[1] - c[1]) < 2.5);
-      return near.length ? near[Math.floor(Math.random() * near.length)].p : c;
-    };
-    const centre = (s) => [(s.min[0] + s.max[0]) / 2, s.mark[1], (s.min[2] + s.max[2]) / 2];
-    if (p.team === P.atk) {
-      if (P.ch.s === 'carried' && P.ch.c === p.id) return { pos: site(P.targetSite).mark, urgent: true };
-      if (P.ch.s === 'dropped') return { pos: P.ch.p, urgent: true };
-      if (P.ch.s === 'planted') { if (!this.spot || this.spotFor !== 'post') { this.spot = nodeNear(P.ch.p, 9); this.spotFor = 'post'; } return { pos: this.spot, urgent: false, idle: true }; }
-      return { pos: centre(site(P.targetSite)), urgent: false };
-    }
-    if (P.ch.s === 'planted' && P.ch.p) return { pos: P.ch.p, urgent: true };
-    if (!this.spot || this.spotFor !== this.defSite) { this.spot = nodeNear(centre(site(this.defSite)), 10); this.spotFor = this.defSite; }
-    return { pos: this.spot, urgent: false, idle: true };
-  }
-
   // CTF: where should this bot be heading?
   objective() {
     const g = this.g;
     const mo = g.ctl('botObjective', this); if (mo) return mo;
-    if (g.plant && this.p.team && g.map.plant) return this.plantObjective();
+    if (g.plant && this.p.team && g.map.plant) return g.plant.tac.objective(this);
     if (g.mode !== 'ctf' || !g.flags || !this.p.team) return null;
     const my = this.p.team, en = other(my);
     if (g.carrying(this.p)) return { pos: g.map.flags[my], urgent: true };
@@ -168,13 +151,14 @@ export class Bot {
   // ---- perception (~8 Hz)
   think(t) {
     const p = this.p;
-    if (!p.alive) { this.path = []; this.target = this.perch = null; return; }
+    if (!p.alive) { this.path = []; this.target = this.perch = this.post = null; return; }
     if (t < this.nextThink) return;
     this.nextThink = t + 0.12 + Math.random() * 0.05;
     if (this._onPerch()) { if (!this.holdT) this.holdT = t + 6 + Math.random() * 8; else if (t > this.holdT && !this.target) this.perch = null; }
     const eye = this.g.eyeOf(p);
+    const dazed = this.g.util.blind(p) > 0.3;   // a flash: sees nothing at all until it clears
     let best = null, bestD = Infinity;
-    for (const o of this.g.players.values()) {
+    if (!dazed) for (const o of this.g.players.values()) {
       if (o === p || !o.alive || o.afk || !this.g.isEnemy(p, o)) continue;
       if (this.g.match.phase === 'warmup') continue;
       const op = this.g.posOf(o);
@@ -184,13 +168,16 @@ export class Bot {
       const yawTo = Math.atan2(-(op[0] - eye[0]), -(op[2] - eye[2]));
       if (o !== this.target && Math.abs(angDiff(yawTo, p.yaw)) > 1.9 && d > 8) continue;
       const tgt = [op[0], op[1] + (this.g.crouchOf(o) ? 0.8 : 1.3), op[2]];
-      if (!this.g.world.lineOfSight(eye, tgt)) continue;
+      if (!this.g.sees(eye, tgt)) continue;
       const score = d * (o === this.target ? 0.6 : 1);
       if (score < bestD) { bestD = score; best = o; }
     }
     if (best && best !== this.target) {
-      this.reactUntil = t + this.d.react * (0.7 + Math.random() * 0.6); this.meleeAt = 0;
-      this.err = [(Math.random() - 0.5) * this.d.err * 6, (Math.random() - 0.5) * this.d.err * 4];
+      // An attacker walks into the angle a defender was already watching: quicker on the trigger, and the aim is already there.
+      // Only for defending a site, which is otherwise the harder side to play for bots
+      const bq = this.g.posOf(best), ready = this._onPost() && this.post.key.startsWith('def') && Math.abs(angDiff(Math.atan2(-(bq[0] - eye[0]), -(bq[2] - eye[2])), p.yaw)) < 0.35;
+      this.reactUntil = t + this.d.react * (0.7 + Math.random() * 0.6) * (ready ? 0.6 : 1); this.meleeAt = 0;
+      const e = this.d.err * (ready ? 0.6 : 1); this.err = [(Math.random() - 0.5) * e * 6, (Math.random() - 0.5) * e * 4];
       this.headAim = Math.random() < this.d.head;
     }
     this.target = best;
@@ -198,7 +185,7 @@ export class Bot {
       const bp = this.g.posOf(best);
       this.lastSeen = [...bp]; this.lastSeenT = t;
       const dist = bestD;
-      if (!this.urgent && !this.perch && dist > 22 && (!this.path.length || this.pi >= this.path.length || Math.random() < 0.1)) this.goTo(bp);
+      if (!this.urgent && !this.perch && !this.g.plant && dist > 22 && (!this.path.length || this.pi >= this.path.length || Math.random() < 0.1)) this.goTo(bp);
       // grenade
       if (this.p.nades > 0 && t > this.nextNade && dist > 9 && dist < 26 && Math.random() < this.d.nade) {
         this.nextNade = t + 6;
@@ -207,7 +194,12 @@ export class Bot {
       }
     }
     const obj = this.objective();
-    this.urgent = !!(obj && obj.urgent);
+    this.urgent = !!(obj && obj.urgent); this.post = obj && obj.post || null;
+    if (this.post && !best) {
+      const end = this.path[this.path.length - 1], same = end && dist2(end, obj.pos) < 0.3;
+      if (this._onPost(0.8)) this.path = []; else if ((!same || this.pi >= this.path.length) && (!same || t > this.objT)) { this.goTo(obj.pos); this.objT = t + 1.5; }
+      return;
+    }
     if (obj && (!best || obj.urgent)) {
       const end = this.path.length ? this.path[this.path.length - 1] : null;
       const moved = !end || Math.hypot(end[0] - obj.pos[0], end[2] - obj.pos[2]) > 4;
@@ -242,6 +234,10 @@ export class Bot {
     if (frozen) { wp = null; fwd = 0; }
     let desiredYaw = wp ? moveYaw : p.yaw, desiredPitch = 0;
     if (this.alertYaw !== undefined && !this.target) { desiredYaw = this.alertYaw; if (Math.abs(angDiff(p.yaw, this.alertYaw)) < 0.1) this.alertYaw = undefined; }
+    else if (!this.target && !wp && this.post && this.post.watch.length && this._onPost(2)) {   // hold the angle: look from one way in to the next
+      const W = this.post.watch; this.watchT = (this.watchT || 0) - dt; if (this.watchT <= 0) { this.watchT = 1.4 + Math.random() * 2.4; this.watchI = Math.random() < 0.55 ? 0 : Math.floor(Math.random() * W.length); }
+      desiredYaw = W[(this.watchI || 0) % W.length];
+    }
 
     const T = this.target && this.target.alive ? this.target : null;
     if (T) {
@@ -269,6 +265,10 @@ export class Bot {
         const s = this.perch, off = Math.hypot(s[0] - ms.pos[0], s[2] - ms.pos[2]); fwd = 0; this.wantJump = false;
         if (off > 0.9) { moveYaw = Math.atan2(-(s[0] - ms.pos[0]), -(s[2] - ms.pos[2])); fwd = 0.7; right = 0; } else right = this.strafe * this.d.strafe * 0.6;
         if (g.time < p.reloadUntil) this.crouchHold = Math.max(this.crouchHold, 0.15);
+      }
+      if (!this.urgent && this._onPost(3)) {   // same for a spot in the team's plan: fight from cover, don't run out of it
+        const s = this.post.pos, off = Math.hypot(s[0] - ms.pos[0], s[2] - ms.pos[2]);
+        if (off > 1.2) { moveYaw = Math.atan2(-(s[0] - ms.pos[0]), -(s[2] - ms.pos[2])); fwd = 0.8; right = 0; } else { fwd = 0; right = this.strafe * this.d.strafe * 0.8; }
       }
       // weapon logic
       const lo = g.loadoutOf(p), prim = lo.primary, sec = lo.secondary;
@@ -307,6 +307,7 @@ export class Bot {
     }
     // plant / defuse: stop and hold when it's available and nobody is shooting at us
     if (g.plant && g.isHost && g.plant.botHold(this, dt, !!T)) { fwd = 0; right = 0; this.crouchHold = 0.05; }
+    if (g.util.blind(p) > 0.3) { fwd = -0.5; right = this.strafe * 0.8; this.strafeT -= dt; if (this.strafeT <= 0) { this.strafe = -this.strafe; this.strafeT = 0.3 + Math.random() * 0.4; } }   // stumbling about
     if (frozen) { fwd = 0; right = 0; this.wantJump = false; this.jumpHold = this.crouchHold = 0; this.unstickT = 0; this.stuckT = 0; }
 
     // turn toward desired angles at limited rate

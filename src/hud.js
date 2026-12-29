@@ -1,7 +1,7 @@
 // DOM heads-up display. Everything here is cached or pooled: elements are only touched when a value
 // changes, and one-shot effects use the Web Animations API so they never force a page layout.
 import { TEAMS } from './modes.js';
-import { SECONDARIES, MELEE } from './config.js';
+import { SECONDARIES, MELEE, GRENADE, PLANT } from './config.js';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -23,6 +23,8 @@ export const ICONS = {
   sticks: '<svg viewBox="0 0 48 28"><path d="M2 24l3 3L44 6l-3-4zM1 21l4-2 4 6-4 3zM46 24l-3 3L4 6l3-4zM47 21l-4-2-4 6 4 3z"/></svg>',
   claws: '<svg viewBox="0 0 40 30"><path d="M4 2l5 1 3 12-1 13-5-12zM15 1l5 1 2 13-1 14-5-13zM26 2l5 1 2 12-2 13-4-12z"/></svg>',
   grenade: '<svg viewBox="0 0 32 32"><circle cx="15" cy="19" r="10"/><path d="M12 6h8v5h-8zM20 7l6-3 1 2-6 3z"/></svg>',
+  smoke: '<svg viewBox="0 0 32 32"><path d="M4 14h3v-3h3V8h5V6h7v3h4v4h3v7h-3v2H6v-2H3v-4h1z"/><path d="M7 24h6v3H7zM16 24h9v3h-9z" opacity=".6"/></svg>',
+  flash: '<svg viewBox="0 0 32 32"><path d="M14 1h4v8h-4zM14 23h4v8h-4zM1 14h8v4H1zM23 14h8v4h-8zM5 7l3-3 5 5-3 3zM19 23l3-3 5 5-3 3zM24 4l3 3-5 5-3-3zM10 20l3 3-5 5-3-3zM12 12h8v8h-8z"/></svg>',
   blink: '<svg viewBox="0 0 32 32"><ellipse cx="16" cy="16" rx="13" ry="5" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="16" cy="16" r="3.5"/><path d="M16 1l4 6h-8zM16 31l-4-6h8z"/></svg>',
   charge: '<svg viewBox="0 0 32 24"><path d="M3 6h26v14H3zM8 2h6v4H8zM20 9h6v4h-6z"/></svg>',
   hs: '<svg class="hs" viewBox="0 0 24 24"><path d="M8 5h8v2h2v7h-2v3H8v-3H6V7h2zM11 0h2v4h-2zM11 19h2v5h-2zM0 10h5v2H0zM19 10h5v2h-5zM9 9v2h2V9zM13 9v2h2V9z" fill-rule="evenodd"/></svg>',
@@ -64,6 +66,8 @@ export class Hud {
     // ability tiles are built once
     $('abilities').innerHTML = [
       ['nade', 'G', 'grenade', 'FRAG', 'Throw a grenade'],
+      ['smoke', '4', 'smoke', 'SMOKE', 'Nobody sees through it'],
+      ['flash', '5', 'flash', 'FLASH', 'Blinds enemies who look at it'],
       ['blink', 'Q', 'blink', 'BLINK', 'Throw, press again to warp'],
       ['melee', 'V', 'knife', 'KNIFE', 'One-hit melee'],
     ].map(([id, key, icon, name, sub]) => `
@@ -94,11 +98,11 @@ export class Hud {
   }
   show(v) { this.el.style.display = v ? 'block' : 'none'; }
   // current key labels per action (from the player's keybinds)
-  key(id) { return (this.keys && this.keys[id]) || ({ use: 'F', buy: 'B', drop: 'X', reload: 'R', blink: 'Q', grenade: 'G', quickknife: 'V', silencer: 'T', help: 'H', map: 'M', scores: 'TAB', back2: 'ENTER', jump: 'SPACE', crouch: 'SHIFT', left: 'A', right: 'D', forward: 'W', primary: '1', sidearm: '2', knife: '3' }[id]); }
+  key(id) { return (this.keys && this.keys[id]) || ({ use: 'F', buy: 'B', drop: 'X', reload: 'R', blink: 'Q', grenade: 'G', quickknife: 'V', silencer: 'T', help: 'H', map: 'M', scores: 'TAB', back2: 'ENTER', jump: 'SPACE', crouch: 'SHIFT', left: 'A', right: 'D', forward: 'W', primary: '1', sidearm: '2', knife: '3', smoke: '4', flash: '5' }[id]); }
   kb(id) { return `<kbd>${esc(this.key(id))}</kbd>`; }
   setKeys(labels) {
     this.keys = labels; this.dropKey = this.key('drop');
-    const ab = { nade: 'grenade', blink: 'blink', melee: 'quickknife' };
+    const ab = { nade: 'grenade', smoke: 'smoke', flash: 'flash', blink: 'blink', melee: 'quickknife' };
     for (const [el, act] of Object.entries(ab)) { const k = document.querySelector(`#ab-${el} .ab-key`); if (k) k.textContent = this.key(act); }
     document.querySelectorAll('.mm-key').forEach(k => { k.textContent = this.key('map'); });
     this._slots = null;
@@ -108,11 +112,12 @@ export class Hud {
       <li>${kb('crouch')} while running to <b>slide</b>. Jump out of a slide to keep the speed</li>
       <li>${kb('left')}/${kb('right')} and turn the mouse in the air to <b>air strafe</b> faster</li>
       <li>Jump along a tall wall holding ${kb('forward')} to <b>wall run</b>, then ${kb('jump')} to <b>wall jump</b></li>
-      <li>${kb('grenade')} <b>frag grenade</b>, the blast also knocks you back</li>
+      <li>${kb('grenade')} <b>frag grenade</b>, 2 per life. The blast also knocks you back</li>
+      <li>${kb('smoke')} <b>smoke</b>, ${kb('flash')} <b>flash</b> (Plant &amp; Defuse, from the buy menu)</li>
       <li>${kb('blink')} throw the <b>blink</b> disc, ${kb('blink')} again to teleport to it</li>
       <li>${kb('quickknife')} <b>quick melee</b>, one hit kills at close range</li>
       <li>${kb('primary')} primary, ${kb('sidearm')} sidearm, ${kb('knife')} melee, <kbd>RMB</kbd> aim, ${kb('reload')} reload</li>
-      <li>${kb('buy')} loadout or buy menu, ${kb('use')} inspect, plant, defuse, ${kb('drop')} drop the charge</li>
+      <li>${kb('buy')} loadout or buy menu, ${kb('use')} inspect, plant, defuse, take a gun, ${kb('drop')} drop the charge</li>
       <li>${kb('silencer')} <b>silencer</b> on or off (Plant &amp; Defuse: VX-9, Hornet, K-12)</li>
       <li>${kb('scores')} scores, ${kb('map')} big map. Change keys in Settings</li>
     </ul>`;
@@ -187,27 +192,36 @@ export class Hud {
 
   setAbilities(a) {
     // grenades
-    const n = this._e('ab-nade');
-    this._cls(n, 'ready', a.nades > 0); this._cls(n, 'empty', a.nades === 0);
-    this._set('ab-nade', '--p', (a.nades < a.nadeMax && !a.bought ? Math.round(a.nadePct * 100) : 0) + '%');
-    if (this._nd !== a.nades * 10 + a.nadeMax) { this._nd = a.nades * 10 + a.nadeMax; this._set('ab-nade-pips', 'html', Array.from({ length: a.nadeMax }, (_, i) => `<i class="${i < a.nades ? 'on' : ''}"></i>`).join('')); }
-    this._set('ab-nade-sub', 'text', a.nades > 0 ? `${a.nades} ready` : a.bought ? 'buy in the shop' : `recharging ${Math.ceil(a.nadeLeft)}s`);
+    for (const [id, n, max] of [['nade', a.nades, GRENADE.max], ['smoke', a.smokes, PLANT.maxSmokes], ['flash', a.flashes, PLANT.maxFlashes]]) {
+      const el = this._e('ab-' + id), key = 'ab-' + id;
+      this._cls(el, 'ready', n > 0); this._cls(el, 'empty', !n); this._cls(el, 'off', id === 'nade' ? !!a.noNades : !a.bought);
+      this._set(key + '-pips', 'html', Array.from({ length: max }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join(''));
+      this._set(key + '-sub', 'text', n > 0 ? `${n} ready` : a.bought ? 'buy in the shop' : 'more when you respawn');
+    }
     // blink
     const b = this._e('ab-blink');
-    this._cls(b, 'ready', a.blink === 'ready'); this._cls(b, 'active', a.blink === 'active'); this._cls(b, 'empty', a.blink === 'cooldown');
+    this._cls(b, 'ready', a.blink === 'ready'); this._cls(b, 'active', a.blink === 'active'); this._cls(b, 'empty', a.blink === 'cooldown' || a.blink === 'used');
+    this._set('ab-blink-pips', 'html', Number.isFinite(a.blinks) ? `<i class="${a.blinks > 0 ? 'on' : ''}"></i>` : '');
     this._set('ab-blink', '--p', (a.blink === 'cooldown' ? Math.round(a.blinkPct * 100) : 0) + '%');
     const bk = this.key('blink');
-    this._set('ab-blink-sub', 'text', a.blink === 'active' ? `${bk} again: WARP!` : a.blink === 'cooldown' ? `cooldown ${Math.ceil(a.blinkCd)}s` : `throw · ${bk} again warps`);
+    this._set('ab-blink-sub', 'text', a.blink === 'active' ? `${bk} again: WARP!` : a.blink === 'used' ? 'one per round' : a.blink === 'cooldown' ? `cooldown ${Math.ceil(a.blinkCd)}s` : `throw · ${bk} again warps`);
     // knife
     const m = this._e('ab-melee');
     this._cls(m, 'ready', a.knifeReady); this._cls(m, 'empty', !a.knifeReady);
     this._set('ab-melee-sub', 'text', a.knifeSub || 'One-hit melee');
-    this._cls(n, 'off', !!a.noNades);
   }
 
   setScope(on, cycling) {
     const el = this._e('scope');
     this._cls(el, 'on', on); this._cls(el, 'cycling', !!cycling);
+  }
+
+  // blinded by a flash grenade: k = 1 is all white
+  flash(k) { this._set('flash', 'opacity', String(Math.round(k * 50) / 50)); }
+  // end of a round: who made it, on the same kind of card as the awards at the end of a match
+  roundCard(c) {
+    this._show('roundcard', c ? 'block' : 'none'); if (!c) return;
+    this._set('roundcard', 'html', `<div class="aw mvp${c.me ? ' me' : ''}"><small>${ICONS.star}${esc(c.title)}</small><b style="color:${c.color}">${esc(c.name)}</b><span>${esc(c.text)}</span></div>`);
   }
 
   setLowHealth(on) { this._cls(this._e('lowhp'), 'on', on); }
@@ -300,7 +314,7 @@ export class Hud {
     if (!info) { el.style.display = 'none'; return; }
     el.style.display = 'block';
     el.innerHTML = `<div class="kc-bar top"></div><div class="kc-bar bot"></div>
-      <div class="kc-tag"><b>${info.final ? 'Final killcam' : 'Killcam'}</b><span class="kc-who" style="color:${info.color}">${esc(info.killer)}<span class="kc-w">${ICONS[info.weapon] || ''}${info.head ? ICONS.hs : ''}</span></span></div>
+      <div class="kc-tag"><b>${info.final === 'round' ? 'Round-winning kill' : info.final ? 'Final killcam' : 'Killcam'}</b><span class="kc-who" style="color:${info.color}">${esc(info.killer)}<span class="kc-w">${ICONS[info.weapon] || ''}${info.head ? ICONS.hs : ''}</span></span></div>
       <div class="kc-skip">${this.touch ? 'Tap to skip' : `<kbd>${esc(this.key('jump'))}</kbd> or click to skip`}</div><div class="kc-slow">Slow motion</div>`;
   }
   killcamSlow(on) { const el = document.querySelector('#killcam .kc-slow'); if (el) el.classList.toggle('on', on); }
@@ -357,7 +371,9 @@ export class Hud {
     if (!st) return;
     const pips = (t) => st.alive[t].map(a => `<span class="pip${a ? '' : ' dead'}"></span>`).join('');
     const m = Math.max(0, Math.floor(st.t / 60)), sec = Math.max(0, Math.floor(st.t % 60));
-    const clock = `${m}:${String(sec).padStart(2, '0')}`;
+    const last = (st.ph === 'planted' || st.ph === 'live') && st.t > 0 && st.t <= 10;   // the last ten seconds count in tenths
+    const clock = last ? st.t.toFixed(1) : `${m}:${String(sec).padStart(2, '0')}`;
+    this._cls(this._e('plantbar'), 'last', last);
     const mid = st.ph === 'planted' ? `<div class="pb-mid planted"><big>${clock}</big><small>Charge at site ${st.site}</small></div>`
       : `<div class="pb-mid"><big>${st.ph === 'post' ? '--:--' : clock}</big><small>${st.ph === 'buy' ? 'Buy time' : st.ph === 'post' ? 'Round over' : 'Round ' + st.round}</small></div>`;
     this._set('plantbar', 'html', `<div class="pb-team A">${pips('A')}<b>${st.score.A}</b></div>${mid}<div class="pb-team B"><b>${st.score.B}</b>${pips('B')}</div><div class="pb-role ${st.role === 'ATTACK' ? 'atk' : 'def'}">${title(st.role)}${st.carrying ? ', you have the charge' : ''}</div>`);

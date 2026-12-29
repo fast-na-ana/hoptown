@@ -57,7 +57,7 @@ export class Killcam {
   start(kill, final = false) {
     const g = this.g;
     if (!kill || !this.frames.length) return false;
-    if (this.active && this.active.kill === kill) { this.active.final = this.active.final || final; return true; }
+    if (this.active && this.active.kill === kill) { this.active.final = final || this.active.final; return true; }
     this.stop();
     if (this.frames[0].t > kill.t - 0.5) return false;                      // no longer on tape
     const t0 = Math.max(this.frames[0].t, kill.t - BEFORE);

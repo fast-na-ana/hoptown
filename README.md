@@ -23,7 +23,7 @@ A fast-movement multiplayer arena shooter that runs in the browser, built with T
 - **Sound:** every effect is synthesised in the browser: gunshots with room echo, footsteps that change with the surface, reload stages, bullets cracking past, and a background for each map.
 - **Settings:** four tabs (General, Graphics, Audio, Controls) on the home page and in the pause menu. Every change applies straight away, and every key can be rebound.
 - **Killcam:** after you die, a replay from your killer's view with slow motion at the moment of the kill. A grenade kill is replayed from behind the grenade, all the way to the blast. A final killcam plays at the end of the match.
-- **Utility:** frag grenades (with knockback) and a blink disc you throw and then teleport to
+- **Utility:** two frag grenades per life (with knockback; you only get more by respawning) and a blink disc you throw and then teleport to. Plant & Defuse adds smoke and flash grenades
 - **Maps** (original layouts, built from classic arena-design principles):
   - **Maple Court:** two houses facing each other across a cul-de-sac, with staggered trucks, side yards and backyards for flanking, and trampolines up to the roofs.
   - **Sunstone:** a desert market town with three lanes (a long road, a mid street with an arch choke, and a covered bazaar) crossing at a central plaza, plus rooftops and walled team bases.
@@ -37,6 +37,10 @@ A fast-movement multiplayer arena shooter that runs in the browser, built with T
   - **Snipers FFA** and **Snipers TDM:** the same two modes with a scoped rifle (the bolt-action Longbolt or the semi-automatic Warden DMR) and a melee weapon only: no other guns, no grenades. First to 15 kills, or 30 for a team, on any map except Hollow Pines.
   - **Capture the Flag:** 3 captures wins. Dropped flags return after 15 seconds, and you can't blink while carrying the flag.
   - **Plant & Defuse:** attackers carry a charge to one of two sites and defenders stop or defuse it. One life per round, money and a buy menu between rounds, and sides swap at half time. Everybody plays with the same standard guns and knife, whatever they have unlocked. The Hornet comes with a silencer, and anyone can screw one on or off the Hornet, VX-9 and K-12. Every player model is all red (Ember) or all blue (Tide), whichever skin they wear.
+    - **Grenades from the buy menu:** two frags, one smoke and two flashes at most. Nobody sees through smoke: not players, not bots, not the minimap, not the aim assist on phones. A flash blinds the thrower and any enemy who looks at it, never teammates. The blink disc works once per round.
+    - **Guns on the floor:** the dead leave their gun behind. With no primary you pick one up by walking over it, otherwise F swaps.
+    - **Buying for the team:** the buy menu shows what your teammates carry and how much money they have. Click one to buy something for them.
+    - **Big moments:** a "1 v 3" call when somebody is the last one standing, a card for the player of the round, a replay of the kill that ended it, and a ticking last ten seconds.
   - **Gun Game:** each kill moves you up a 13-gun ladder. The last rung is your melee weapon, and a kill with it wins. Getting killed up close or killing yourself knocks you down a rung.
   - **Infection** (Call of Duty style, played on Hollow Pines): a 5-round match. Each round, 30% of the lobby (rounded, at least one) starts infected and spawns in the corners; everyone else is a survivor. Infected players are fast, fight with claws (two hits turn a survivor) and respawn every time they die, and each survivor they kill joins them. They get a little tougher every round, while survivors heal more slowly.
     - **Rounds 1–2, Survival (2 min):** survivors win if anyone is still human at the buzzer.
@@ -94,6 +98,8 @@ Bots navigate with **A\*** over a waypoint graph for each map, then acquire targ
 
 Medium and Hard sit in between. Other parameters cover turn speed, spray control, burst length and how quickly a bot forgets a target it lost sight of.
 
+In Plant & Defuse a team of bots also has a plan (`src/tactics.js`). Attackers gather out of sight and go in together behind smoke and a flash, then guard the planted charge from covered spots around it. Defenders split over both sites, hold angles, come over when the other site is hit, and take a planted charge back together: one defuses while the rest cover. They only know what one of them has seen.
+
 ## Controls
 | Key | Action |
 |---|---|
@@ -104,18 +110,19 @@ Medium and Hard sit in between. Other parameters cover turn speed, spray control
 | 1, 2, 3, wheel | Primary / sidearm / melee |
 | B | Loadout (or the buy menu in Plant & Defuse) |
 | V | Quick melee, with a gun still in your hand |
-| F | Inspect your weapon, plant, defuse, use switches |
+| F | Inspect your weapon, plant, defuse, swap with a gun on the floor, use switches |
 | T | Silencer on or off (Plant & Defuse) |
 | H | Show or hide the in-game help |
 | R | Reload |
-| G | Grenade |
+| G | Frag grenade |
+| 4, 5 | Smoke / flash grenade (Plant & Defuse) |
 | Q (or E) | Throw the blink disc. Press again to teleport to it |
 | Tab | Scoreboard |
 
 ## On a phone
 Open the same link, press Play and hold the phone sideways. On an iPhone, use Share → Add to Home Screen for full screen.
 
-- **Layout:** follows Call of Duty: Mobile's default. Left thumb: a stick that appears where you touch (pull it far up to lock running), with a hip-fire button above it. Right thumb: drag to look, Fire (aims while you hold it), Aim, Jump, Slide, Reload and Frag. Blink sits under the map. Melee and Use pop up when there is something to hit or use. Tap the weapon bar to swap, the map for the big map and the score for the scoreboard.
+- **Layout:** follows Call of Duty: Mobile's default. Left thumb: a stick that appears where you touch (pull it far up to lock running), with a hip-fire button above it. Right thumb: drag to look, Fire (aims while you hold it), Aim, Jump, Slide, Reload and Frag. Blink sits under the map. Melee and Use pop up when there is something to hit or use, Smoke and Flash while you have one. Tap the weapon bar to swap, the map for the big map and the score for the scoreboard.
 - **Settings → Controls:** look and aiming sensitivity, tap or hold for the Aim button, what the right Fire button does, button opacity, and an editor to move and resize every button.
 - **Aim assist and auto-fire** exist only on phones. Aim assist is light: it slows your aim near an enemy you can see and follows a small part of their movement, and does nothing while your thumb is still. Auto-fire is off by default. Both need a device that passes every phone check (`src/device.js`) and real fingers on the screen, and stop for the rest of the match if a mouse or keyboard is used. Tablets get the controls without the assists.
 - **Tags:** the scoreboard and player list show **Mobile** or **PC** next to each player.

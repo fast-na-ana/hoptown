@@ -97,6 +97,16 @@ function grenadeParts(g, P) {
   box(g, 0.07, 0.084, 0.07, P.olive); box(g, 0.082, 0.05, 0.054, P.olive); box(g, 0.054, 0.05, 0.082, P.olive); box(g, 0.086, 0.012, 0.086, P.ember, 0, 0.004, 0);
   box(g, 0.034, 0.026, 0.034, P.metal, 0, 0.054, 0); box(g, 0.014, 0.075, 0.012, P.grey, 0.036, 0.026, 0, 0, 0, 0.22); box(g, 0.006, 0.026, 0.026, P.brass, -0.026, 0.06, 0);
 }
+// smoke: a grey can with a green band. flash: a slim steel tube with holes and a yellow band
+function smokeParts(g, P) {
+  cylY(g, 0.034, 0.1, { c: '#aeb7c4', k: METAL }, 0, 0, 0); cylY(g, 0.0365, 0.024, { c: '#43c46b', k: PLATE }, 0, 0.012, 0); cylY(g, 0.0365, 0.01, { c: '#5a6477', k: METAL }, 0, -0.046, 0);
+  box(g, 0.032, 0.022, 0.032, P.dark, 0, 0.06, 0); box(g, 0.014, 0.072, 0.012, P.grey, 0.036, 0.032, 0, 0, 0, 0.2); box(g, 0.006, 0.026, 0.026, P.brass, -0.026, 0.066, 0);
+}
+function flashParts(g, P) {
+  cylY(g, 0.026, 0.108, { c: '#dfe6f0', k: METAL }, 0, 0, 0); cylY(g, 0.031, 0.018, P.dark, 0, 0.05, 0); cylY(g, 0.031, 0.018, P.dark, 0, -0.05, 0); cylY(g, 0.0285, 0.016, { c: '#ffd23e', k: GLOW }, 0, 0.022, 0);
+  for (const s of [-1, 1]) for (const y of [-0.026, -0.004]) { box(g, 0.014, 0.012, 0.055, P.dark, s * 0.001, y, 0); box(g, 0.055, 0.012, 0.014, P.dark, 0, y, s * 0.001); }
+  box(g, 0.028, 0.022, 0.028, P.dark, 0, 0.066, 0); box(g, 0.012, 0.07, 0.012, P.grey, 0.032, 0.034, 0, 0, 0, 0.2);
+}
 function discParts(g, P, r) { cylY(g, r, 0.016, P.accent, 0, 0, 0); cylY(g, r * 0.55, 0.022, P.dark, 0, 0, 0); box(g, r * 0.36, 0.028, r * 0.36, { c: '#ffffff', k: GLOW }); }
 
 // forearm + cuff between the hand and an elbow that sits off screen
@@ -688,9 +698,10 @@ function buildThrowRig(P) {
   box(g, 0.072, 0.012, 0.07, P.glove, 0, 0.04, -0.012);                   // fingers wrapped over
   arm(g, P, [0, -0.03, 0.045], [-0.07, -0.21, 0.4]);
   const nade = new THREE.Group(); nade.position.set(0.004, 0.072, -0.018); g.add(nade); grenadeParts(nade, P);
+  const can = (fill) => { const c = new THREE.Group(); c.position.set(0.004, 0.08, -0.018); g.add(c); fill(c, P); return c; }, smoke = can(smokeParts), flash = can(flashParts);
   const disc = new THREE.Group(); disc.position.set(0.004, 0.05, -0.03); disc.rotation.x = 0.35; g.add(disc); discParts(disc, P, 0.058);
   g.visible = false;
-  return { g, nade, disc };
+  return { g, nade, smoke, flash, disc };
 }
 
 // ------------------------------------------------------------------ what the rest of the game builds from this file
@@ -775,13 +786,13 @@ export function gunProp(id, att = null) {
   if (props.size > 90) { const [k, old] = props.entries().next().value; props.delete(k); old.geo.dispose(); }   // the oldest build goes; if somebody still holds it, it is simply uploaded again
   return out;
 }
-// grenade / blink disc in flight, one geometry each
+// grenades / blink disc in flight, one geometry each
 const thrown = {};
 export function throwGeo(kind) {
   if (thrown[kind]) return thrown[kind];
   TPX = 48; PROP = true; const g = new THREE.Group(), P = palette('#ffffff'); P.accent = { c: '#ffffff', k: PLATE + TINTED };
-  if (kind === 'nade') grenadeParts(g, P); else discParts(g, P, 0.09);
+  if (kind === 'nade') grenadeParts(g, P); else if (kind === 'smoke') smokeParts(g, P); else if (kind === 'flash') flashParts(g, P); else discParts(g, P, 0.09);
   mergeByMaterial(g); TPX = 88; PROP = false;
-  const geo = g.children[0].geometry; geo.scale(...(kind === 'nade' ? [2.6, 2.6, 2.6] : [2.2, 2.2, 2.2])); geo.userData.shared = true;
+  const geo = g.children[0].geometry; geo.scale(...(kind === 'blink' ? [2.2, 2.2, 2.2] : [2.6, 2.6, 2.6])); geo.userData.shared = true;
   return (thrown[kind] = geo);
 }

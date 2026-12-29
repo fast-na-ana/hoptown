@@ -169,7 +169,9 @@ export class ViewModel {
   throwItem(kind = 'nade') {
     const blink = kind === 'blink';
     this.throwT = 0; this.throwDur = blink ? 0.3 : 0.36; this.throwRelease = blink ? 0.27 : 0.28;
-    this.rig.nade.visible = !blink; this.rig.disc.visible = blink; this.rig.g.visible = true;
+    this.throwKind = blink ? 'disc' : this.rig[kind] ? kind : 'nade';
+    for (const k of ['nade', 'smoke', 'flash', 'disc']) this.rig[k].visible = k === this.throwKind;
+    this.rig.g.visible = true;
   }
   quickKnife() {
     const f = this.models[this.current] && this.models[this.current].fit;
@@ -277,7 +279,7 @@ export class ViewModel {
         R.g.position.set(-0.27 + up * 0.07 + flick * 0.19 + out * 0.07, -0.44 + up * 0.36 + flick * 0.05 - out * 0.52, -0.25 - flick * 0.25 + out * 0.05);
         R.g.rotation.set(-0.75 * up * (1 - flick) + flick * 0.55 + out * 0.35, 0.45 - flick * 0.55, 0.3 - flick * 0.45);
         const held = k < this.throwRelease;
-        R.nade.visible = held && this.throwDur > 0.32; R.disc.visible = held && this.throwDur <= 0.32;
+        R[this.throwKind].visible = held;
         const dip = smooth(0, 0.14, k) * (1 - smooth(0.55, 1, k));
         pos.y -= dip * 0.07; pos.x += dip * 0.035; rz -= dip * 0.28; rx -= dip * 0.12;
         if (m.left) m.left.visible = dip < 0.25;

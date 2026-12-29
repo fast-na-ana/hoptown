@@ -122,9 +122,7 @@ export class Infection {
     }
   }
   _lastSurvivor(p) {
-    const g = this.g;
-    if (p.isLocal) { g.hud.announce('LAST SURVIVOR', 'Everyone is coming for you'); sfx.streak(); }
-    else g.hud.feedText(`${p.name} is the last survivor!`, TEAMS.A.color);
+    this.g.lastOne(p, 'LAST SURVIVOR', 'Everyone is coming for you', `${p.name} is the last survivor!`, TEAMS.A.color);
   }
 
   // ---------------------------------------------------------------- host: the round loop

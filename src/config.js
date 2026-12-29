@@ -157,13 +157,19 @@ export const MELEE = {
 };
 
 export const GRENADE = {
-  max: 2, rechargeTime: 11, fuse: 1.5, throwSpeed: 19, upBoost: 4, radius: 6.8,
+  max: 2,            // per life: nothing recharges, you get new ones when you respawn
+  fuse: 1.5, throwSpeed: 19, upBoost: 4, radius: 6.8,
   maxDamage: 175, minFrac: 0.45, selfDamageMul: 0.5, restitution: 0.38, gravity: 19,
 };
 
 export const BLINK = {
   throwSpeed: 26, gravity: 7, life: 2.6, cooldown: 6,
 };
+
+// The other two grenades of Plant & Defuse (utility.js). Smoke hides whatever is behind it, from bots too; a flash blinds
+// the enemies who see it go off, and whoever threw it.
+export const SMOKE = { fuse: 2.4, time: 14, radius: 3.7, height: 3.1, grow: 0.45, fade: 1.8, thin: 1.2 };   // thin: metres of smoke you can still see through
+export const FLASH = { fuse: 1.35, range: 36, full: 6, time: 2.7 };
 
 export const MATCH = {
   killLimit: 20,
@@ -179,11 +185,14 @@ export const MATCH = {
 export const PLANT = {
   warmup: 3, buyTime: 12, post: 5, plantTime: 3.2, defuseTime: 7, kitDefuseTime: 3.5, fuse: 40,
   blastRadius: 17, blastKill: 7, pickup: 1.5, defuseRange: 2.0,
+  reach: 2.1,        // how close you have to be to swap guns with one on the floor
+  replay: 2.3,       // seconds longer between rounds when the last kill is shown again
   startMoney: 800, maxMoney: 9000, win: 3000, lossBase: 1900, lossStep: 500, lossMax: 2900,
   kill: 250, knifeKill: 600, plantBonus: 300, defuseBonus: 300, plantTeamBonus: 600,
   armourAbsorb: 0.5,
-  prices: { rifle: 2700, smg: 1300, shotgun: 1500, sniper: 4200, hcannon: 700, burst: 2500, brute: 2900, lmg: 3600, autosg: 2200, dmr: 3200, mpistol: 600, armour: 650, nade: 300, kit: 400 },
-  maxNades: 2,
+  prices: { rifle: 2700, smg: 1300, shotgun: 1500, sniper: 4200, hcannon: 700, burst: 2500, brute: 2900, lmg: 3600, autosg: 2200, dmr: 3200, mpistol: 600, armour: 650, nade: 300, smoke: 300, flash: 200, kit: 400 },
+  maxNades: 2, maxSmokes: 1, maxFlashes: 2,
+  blinks: 1,         // blink discs per round
   // Everybody fights with the same standard guns: no unlocked parts, and the plain knife. These guns have a silencer that
   // anyone can screw on or off at any time; true = the gun comes with it on. Quiet, no flash or tracer, 15% less range.
   silencers: { smg: true, rifle: false, pistol: false }, silencerTime: 1.4,

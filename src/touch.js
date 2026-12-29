@@ -42,12 +42,14 @@ export const LAYOUT = {
   crouch: { side: 'r', x: 5.4,  y: 4.9,  r: 2.9, name: 'Slide' },
   reload: { side: 'r', x: 12.0, y: 4.5,  r: 2.5, name: 'Reload' },
   nade:   { side: 'r', x: 18.6, y: 4.5,  r: 2.6, name: 'Frag' },
+  smoke:  { side: 'r', x: 18.9, y: 19.6, r: 2.2, name: 'Smoke' },
+  flash:  { side: 'r', x: 18.9, y: 9.7,  r: 2.2, name: 'Flash' },
   blink:  { side: 'r', x: 13.2, y: 23.0, r: 2.8, name: 'Blink' },
   knife:  { side: 'r', x: 20.6, y: 13.8, r: 2.8, name: 'Knife' },
   use:    { side: 'r', x: 26.6, y: 13.8, r: 2.9, name: 'Use' },
 };
 const STICK = { x: 11, y: 11, r: 6.2 };
-const KEY = { jump: 'Space', crouch: 'ShiftLeft', reload: 'KeyR', nade: 'KeyG', blink: 'KeyQ', knife: 'KeyV', use: 'KeyF' };
+const KEY = { jump: 'Space', crouch: 'ShiftLeft', reload: 'KeyR', nade: 'KeyG', smoke: 'Digit4', flash: 'Digit5', blink: 'KeyQ', knife: 'KeyV', use: 'KeyF' };
 
 // how strong the aim assist is, all in one place
 const ASSIST = { range: 42, cone: 0.055, slow: 0.35, follow: 0.24, pull: 0.05, autoDelay: 0.1 };
@@ -58,7 +60,7 @@ export class TouchControls {
     this.device = device; this.store = store; this.hooks = hooks;
     this.opt = { sens: 1, adsSens: 1, fireMode: 'ads', aimMode: 'tap', assist: true, autoFire: false, opacity: 0.85, layout: {}, ...store.get('touch', {}) };
     this.el = document.createElement('div'); this.el.id = 'touch';
-    const btn = (id) => `<div class="tb tb-${id}" data-b="${id}"><span class="ring"></span>${id === 'nade' ? ICONS.grenade : id === 'blink' ? ICONS.blink : id === 'knife' ? ICONS.knife : I[id]}<em>${LAYOUT[id].name}</em>${id === 'nade' ? '<span class="pips"><i></i><i></i></span>' : ''}</div>`;
+    const btn = (id) => `<div class="tb tb-${id}" data-b="${id}"><span class="ring"></span>${id === 'nade' ? ICONS.grenade : ICONS[id] || I[id]}<em>${LAYOUT[id].name}</em>${id === 'nade' || id === 'flash' ? '<span class="pips"><i></i><i></i></span>' : ''}</div>`;
     this.el.innerHTML = `<div class="stick"><i class="lock">${svg('<path d="M8 14h2V10a6 6 0 0 1 12 0v4h2v14H8zm5 0h6v-4a3 3 0 0 0-6 0z"/>')}</i><i class="knob"></i></div>${Object.keys(LAYOUT).map(btn).join('')}
       <div class="sq" data-b="pause" aria-label="Pause">${I.pause}</div><div class="sq guns" data-b="guns" aria-label="Loadout">${I.guns}</div>
       <div class="rejoin" data-b="rejoin">Rejoin the match</div>
@@ -313,7 +315,7 @@ export class TouchControls {
 
   // The enemy nearest the crosshair, if one is close enough to it, in range and in plain sight.
   _assistTarget(g, L, W) {
-    if (!this.opt.assist || !this._assistAllowed() || !L.alive || W.melee || g.match.phase === 'end') return null;
+    if (!this.opt.assist || !this._assistAllowed() || !L.alive || W.melee || g.match.phase === 'end' || g.util.blind(L) > 0.5) return null;
     const eye = g.eyeOf(L), ay = g.view.yaw + g.view.recoilYaw, ap = g.view.pitch + g.view.recoil;
     let best = null;
     for (const o of g.players.values()) {
@@ -325,7 +327,7 @@ export class TouchControls {
       const off = Math.hypot(ey * Math.cos(ap), ep), body = Math.atan(PLAYER.radius * 1.15 / dist);
       const t = 1 - (off - body) / ASSIST.cone;
       if (t <= 0 || (best && best.off <= off)) continue;
-      if (!g.world.lineOfSight(eye, [p[0], p[1] + h, p[2]])) continue;
+      if (!g.sees(eye, [p[0], p[1] + h, p[2]])) continue;
       best = { id: o.id, off, body, t: Math.min(1, t), ey, ep, ty, tp };
     }
     return best;
@@ -344,10 +346,10 @@ export class TouchControls {
   }
   // Off by default. Shoots after a short human-like pause while the crosshair is right on an enemy.
   _autoFire(g, L, W, dt, inp) {
-    if (!this.opt.autoFire || !this._assistAllowed() || !L.alive || L.afk || W.scope || g.match.phase !== 'play' || g.time < L.reloadUntil || g.panelOpen) { this.autoT = 0; return false; }
+    if (!this.opt.autoFire || !this._assistAllowed() || !L.alive || L.afk || W.scope || g.match.phase !== 'play' || g.time < L.reloadUntil || g.panelOpen || g.util.blind(L) > 0.5) { this.autoT = 0; return false; }
     const eye = g.eyeOf(L), d = g.forward(g.view.yaw + g.view.recoilYaw, g.view.pitch + g.view.recoil), tr = g._trace(L, eye, d);
     const reach = W.melee ? g.meleeOf(L).range : W.pellets ? 14 : ASSIST.range;
-    const hit = tr.target && !tr.layers.length && tr.t < reach && g.time >= tr.target.protectUntil;
+    const hit = tr.target && !tr.layers.length && tr.t < reach && !g.util.blocks(eye, tr.point) && g.time >= tr.target.protectUntil;
     this.autoT = hit ? this.autoT + dt : 0;
     if (this.autoT < ASSIST.autoDelay) return false;
     if (!W.auto && !W.melee && g.time >= L.nextShot) inp.clickL = true;
@@ -365,13 +367,15 @@ export class TouchControls {
     c(this.b.aim, 'act', this.ads); c(this.b.crouch, 'act', this.crouchOn); c(this.b.aim, 'gone', !!W.melee);
     const noNade = !!g.ctl('noNades', L), n = L.nades || 0;
     c(this.b.nade, 'gone', noNade); c(this.b.nade, 'empty', n <= 0);
-    if (this._n !== n) { this._n = n; this.b.nade.querySelectorAll('.pips i').forEach((p, i) => p.classList.toggle('on', i < n)); }
-    const active = !!(L.blink && !L.blink.dead); c(this.b.blink, 'act', active); c(this.b.blink, 'empty', !active && L.blinkCd > 0);
+    const pips = (id, k) => { if (this['_n' + id] !== k) { this['_n' + id] = k; this.b[id].querySelectorAll('.pips i').forEach((p, i) => p.classList.toggle('on', i < k)); } };
+    pips('nade', n); pips('flash', L.flashes || 0);
+    for (const id of ['smoke', 'flash']) c(this.b[id], 'gone', !g.plant || !(id === 'smoke' ? L.smokes : L.flashes));   // only while you have one
+    const active = !!(L.blink && !L.blink.dead); c(this.b.blink, 'act', active); c(this.b.blink, 'empty', !active && (L.blinkCd > 0 || L.blinks <= 0));
     const cd = Math.round(clamp(L.blinkCd / 6, 0, 1) * 100); if (this._cd !== cd) { this._cd = cd; this.b.blink.style.setProperty('--p', cd + '%'); }
     const rl = g.time < L.reloadUntil ? Math.round((L.reloadUntil - g.time) / (L.reloadDur || 1) * 100) : 0; if (this._rl !== rl) { this._rl = rl; this.b.reload.style.setProperty('--p', rl + '%'); }
     if (this._mi !== g.hud.meleeIc) { this._mi = g.hud.meleeIc; const s = this.b.knife.querySelector('svg'); if (s) s.outerHTML = ICONS[this._mi]; this.b.knife.querySelector('em').textContent = meleeWord(this._mi); }
     c(this.b.reload, 'gone', !!W.melee); c(this.b.lfire, 'gone', !!W.melee);
-    c(this.b.use, 'show', !!(L.alive && ((g.plant && g.plant.actionAvailable(L)) || g.brk.switchNear(L))));
+    c(this.b.use, 'show', !!(L.alive && ((g.plant && (g.plant.actionAvailable(L) || g.plant.drops.near(L))) || g.brk.switchNear(L))));
     c(this.b.knife, 'show', !W.melee && L.alive && this._closeEnemy(g, L));
   }
   // the knife button pops up when someone is in reach and in view
@@ -381,7 +385,7 @@ export class TouchControls {
       if (o === L || !o.alive || o.afk || !g.isEnemy(L, o)) continue;
       const p = g.posOf(o), x = p[0] - eye[0], y = p[1] + 1 - eye[1], z = p[2] - eye[2], d = Math.hypot(x, z);
       if (d > 4 || Math.abs(y) > 2.2 || (d > 0.6 && (x * f[0] + z * f[2]) / d < 0.45)) continue;
-      if (g.world.lineOfSight(eye, [p[0], p[1] + 1.2, p[2]])) return true;
+      if (g.sees(eye, [p[0], p[1] + 1.2, p[2]])) return true;
     }
     return false;
   }
