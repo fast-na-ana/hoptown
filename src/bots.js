@@ -74,7 +74,7 @@ export class Bot {
 
   goTo(pos) {
     const a = this.nearestNode(this.p.ms.pos), b = this.nearestNode(pos);
-    const path = this.astar(a, b);
+    const path = (this.g.plant && this.p.team && this.g.plant.tac.path(this, a, b)) || this.astar(a, b);
     this.path = path ? path.map(i => this.g.map.nav.nodes[i].p) : [];
     if (path) this.path.push([...pos]);
     this.pi = 0;
@@ -91,6 +91,9 @@ export class Bot {
 
   // Plant & Defuse: at the spot the team's plan put this bot (tactics.js)
   _onPost(r = 1.4) { const s = this.post, q = this.p.ms.pos; return !!s && Math.hypot(s.pos[0] - q[0], s.pos[2] - q[2]) < r && Math.abs(s.pos[1] - q[1]) < 1.6; }
+
+  // is this teammate just in front of us and going the same way?
+  _heels(o, me, yaw) { const x = o.pos[0] - me.pos[0], z = o.pos[2] - me.pos[2], d = Math.hypot(x, z), fx = -Math.sin(yaw), fz = -Math.cos(yaw); return d < 6 && d > 0.05 && Math.abs(o.pos[1] - me.pos[1]) < 2 && (x * fx + z * fz) / d > 0.6 && o.vel[0] * fx + o.vel[2] * fz > 3; }
 
   wander() {
     this.perch = Math.random() < 0.65 ? this._findPerch() : null; this.holdT = 0;
@@ -229,6 +232,9 @@ export class Bot {
       wp = n; break;
     }
     if (wp) { moveYaw = Math.atan2(-(wp[0] - ms.pos[0]), -(wp[2] - ms.pos[2])); fwd = 1; }
+
+    // Plant & Defuse: don't walk on somebody's heels, one grenade would get you both. Whoever is behind lets the other one go ahead
+    if (g.plant && wp && !this.target && !this.urgent && g.bots.some(b => b !== this && b.p.team === p.team && b.p.alive && this._heels(b.p.ms, ms, moveYaw))) fwd = 0.4;
 
     const frozen = g.frozenFor(p);
     if (frozen) { wp = null; fwd = 0; }

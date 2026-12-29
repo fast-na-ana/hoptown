@@ -7,13 +7,14 @@ const names = ['Ann', 'Bob', 'Cem', 'Dee'], m = await Match.start({ names, map: 
 const same = (l) => new Set(l.map(x => JSON.stringify(x))).size === 1, until = async (f, secs, ...a) => { for (let t = 0; t < secs * 10; t++) { if ((await m.all(f, ...a)).every(Boolean)) return true; await m.step(2); } return false; };
 const books = () => m.all(() => [...g.players.values()].map(p => [p.name, p.money, ...Object.values(p.inv).map(v => (typeof v === 'string' ? v : +v))].join(' ')).sort());
 await m.all(() => { g.forceInput = true; }); const team = await m.P[0].evaluate((ids) => ids.map(id => g.players.get(id).team), m.ids), of = (t) => [0, 1, 2, 3].filter(i => team[i] === t), mine = of(team[1]), foes = of(team[1] === 'A' ? 'B' : 'A'), mate = mine.find(i => i !== 1);
-ok('two against two', mine.length === 2 && foes.length === 2, team); const item = (i, id) => m.P[i].evaluate(id => g.plant.buyItems(g.local).findIndex(x => x.id === id), id), buy = async (i, id, to) => m.P[i].evaluate(([k, to]) => g.plant.buy(g.local, k, to), [await item(i, id), to === undefined ? null : m.ids[to]]);
+ok('two against two', mine.length === 2 && foes.length === 2, team); const item = (i, id) => m.P[i].evaluate(id => g.plant.buyItems(g.local).findIndex(x => x.id === id), id), buy = async (i, id) => m.P[i].evaluate(k => g.plant.buy(g.local, k), await item(i, id));
 
 // round 1: a guest buys, also for a teammate
 await buy(1, 'smoke'); await buy(1, 'flash'); await buy(1, 'smoke'); await m.step(30); let s = await books(), me = (r) => r.find(x => x.startsWith('Bob')); const left = await m.P[1].evaluate(() => [g.local.smokes, g.local.flashes, g.local.money]);
 ok('one smoke (not two) and a flash, the same in all books', same(s) && left[0] === 1 && left[1] === 1 && left[2] < 800, [left, me(s[0])]);
-await buy(foes[0], 'nade', foes[1]); await m.step(30); s = await books(); const [a, b] = foes.map(i => s[0].find(x => x.startsWith(names[i])).split(' ')); ok('a grenade for a teammate: one pays, the other one has it', same(s) && +a[1] < 800 && +b[1] === 800 && await m.P[foes[1]].evaluate(() => g.local.nades) === 1, [a, b]);
-await buy(foes[1], 'mpistol', mine[0]); await m.step(20); const s2 = await books(); ok('nothing for the enemy', same(s2) && JSON.stringify(s2[0]) === JSON.stringify(s[0]));
+const pistol = await item(foes[1], 'mpistol'); await m.P[foes[1]].evaluate(i => g.plant.ask(g.local, i), pistol); await m.step(20);
+ok('a teammate asks for a gun, everybody sees it', (await m.all(([id, i]) => g.plant.asks.get(id) === i, [m.ids[foes[1]], pistol])).every(Boolean)); await m.P[mine[0]].evaluate(id => g.plant.accept(g.local, id), m.ids[foes[1]]); await m.step(20); const s2 = await books(); ok('the other team can not say yes', same(s2) && JSON.stringify(s2[0]) === JSON.stringify(s[0]));
+await m.P[foes[0]].evaluate(id => g.plant.accept(g.local, id), m.ids[foes[1]]); await m.step(30); s = await books(); const [a, b] = foes.map(i => s[0].find(x => x.startsWith(names[i])).split(' ')); ok('the teammate says yes: one pays, the other one has it', same(s) && +a[1] === 200 && +b[1] === 800 && b[3] === 'mpistol' && await m.P[foes[1]].evaluate(() => g.local.weapon === 'mpistol' && !g.plant.asks.size), [a, b]);
 
 // thrown things
 ok('live', await until(() => g.plant.ph === 'live', 30)); const thrown = await m.P[1].evaluate(() => { g.view.pitch = 0.9; return [g.throwGrenade(g.local, g.view.yaw, 0.9, 'smoke'), g.throwGrenade(g.local, g.view.yaw, 0.9, 'smoke'), g.local.smokes]; });

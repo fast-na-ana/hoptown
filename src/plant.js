@@ -35,7 +35,7 @@ export class PlantMode {
     this.ch = { s: 'none', c: null, p: null, site: null };
     this.planted = false; this.last = null; this.hold = null; this.lastSend = -9; this.econDirty = false;
     this.targetSite = 'A'; this.spec = null; this.beepT = 0; this.joinedLate = false; this.places = {};
-    this.lone = {}; this.buyFor = null; this.camAt = 0; this.tickS = 0; this.gifts = []; this.asked = []; this.paid = []; this.keep = {}; this.endK = 0;
+    this.lone = {}; this.asks = new Map(); this.askT = new Map(); this.asked = new Set(); this.askAt = 0; this.camAt = 0; this.tickS = 0; this.gifts = []; this.gave = []; this.paid = []; this.keep = {}; this.endK = 0;
     for (const p of game.players.values()) this.initPlayer(p);
     this._buildVisuals(); this.drops = new Drops(this); this.tac = new Tactics(this);
   }
@@ -125,7 +125,7 @@ export class PlantMode {
   // What everybody still owns when a new round begins. True at half time: sides swapped, everything back to the start.
   // Online the host says who kept what (`kp`), so that everybody goes on from the same numbers; the others check it (`_kept`)
   _refit(kp = null) {
-    const g = this.g, fresh = this.round === this.half + 1; this.lone = {}; this.gifts = []; this.asked = []; this.paid = []; this.drops.reset(); for (const p of g.players.values()) p.rk = p.rh = p.rp = 0;
+    const g = this.g, fresh = this.round === this.half + 1; this.lone = {}; this.gifts = []; this.gave = []; this.paid = []; this.drops.reset(); for (const p of g.players.values()) p.rk = p.rh = p.rp = 0;
     if (fresh) { this.atk = other(this.atk); this.loss = { A: 0, B: 0 }; }   // half time: swap sides, fresh economy
     for (const p of g.players.values()) {
       if (!p.inv) this.initPlayer(p); if (fresh) { this._resetInv(p); p.money = PLANT.startMoney; continue; } const k = kp && kp[p.id];
@@ -156,11 +156,11 @@ export class PlantMode {
     const carrier = pickFrom.length ? pickFrom[Math.floor(Math.random() * pickFrom.length)] : null;
     this.ch = carrier ? { s: 'carried', c: carrier.id, p: null, site: null } : { s: 'none', c: null, p: null, site: null };
     this.targetSite = Math.random() < 0.5 ? 'A' : 'B';
-    this.planted = false; this.last = null;
+    this.planted = false; this.last = null; this.asks.clear(); this.asked.clear();
     g.brk.resetAll();      // doors open, panels + glass whole again
     this.ph = 'buy'; this.t = PLANT.buyTime;
     this.places = Object.fromEntries([...g.startPlaces()].map(([id, s]) => [id, s.map(r2)]));   // the host gives everybody their own place
-    this._send('round'); this.drops.send(); for (const b of g.bots) this._botBuy(b); for (const b of g.bots) this._botGift(b); this._sendEcon();   // in this order: the others clear out last round's things first
+    this._send('round'); this.drops.send(); for (const b of g.bots) this._botBuy(b); this._sendEcon();   // in this order: the others clear out last round's things first
     this.tac.reset();
     this._onRound();
   }
@@ -242,7 +242,8 @@ export class PlantMode {
       }
     }
     if (this.ph !== 'buy') this.drops.hostUpdate();
-    if (this.ph === 'buy') { if (this.t <= 0) { if (this.econDirty) this._sendEcon(); this.ph = 'live'; this.t = g.rules.time; this._send('live'); this._onLive(); } }
+    if (this.ph === 'buy' && this.t > 0 && g.time > this.askAt) { this.askAt = g.time + 0.4; this._botAsks(); }
+    if (this.ph === 'buy') { if (this.t <= 0) { this.asks.clear(); if (this.econDirty) this._sendEcon(); this.ph = 'live'; this.t = g.rules.time; this._send('live'); this._onLive(); } }
     else if (this.ph === 'live' || this.ph === 'planted') {
       // charge pickup
       if (this.ch.s === 'dropped') {
@@ -321,35 +322,43 @@ export class PlantMode {
   }
 
   // ---------------------------------------------------------------- buying
-  // buy item index i for player p, or with p's money for a teammate (host applies; clients ask the host)
-  buy(p, i, to = null) {
-    const g = this.g;
-    if (!g.isHost) { if (g.net) { if (to) this.asked.push([to, i]); g.net.send('buy', { i, f: to || undefined }, g.hostId); } return; }
-    this.hostBuy(p, i, to);
+  // buy item index i for player p (host applies; clients ask the host)
+  buy(p, i) { const g = this.g; if (g.isHost) this.hostBuy(p, i); else if (g.net) g.net.send('buy', { i }, g.hostId); }
+  // Ask the team for a gun; asking for the same one again takes it back. Any teammate with the money can say yes and pays for it
+  ask(p, i) { const g = this.g; if (g.isHost) this.hostAsk(p, i); else if (g.net) g.net.send('buy', { i, q: 1 }, g.hostId); }
+  accept(p, id) { const g = this.g; if (g.isHost) this.hostAccept(p, id); else if (g.net) { if (this.asks.has(id)) this.gave.push([id, this.asks.get(id)]); g.net.send('buy', { f: id }, g.hostId); } }
+  hostAsk(p, i) {
+    const it = BUY[i]; if (!it || it.kind !== 'gun' || !p || !p.inv || !p.team || !p.alive || p.afk || this.ph !== 'buy' || this._cant(p, it)) return false;
+    this._setAsk(p, this.asks.get(p.id) === i ? null : i); this._sendEcon(); return true;
   }
-  // Why somebody can't have this right now: 'have' (enough of it), 'no' (not for them), or null if they can. A present never
-  // replaces a gun that is already being carried.
-  _cant(q, it, gift) {
+  hostAccept(p, id) { const i = this.asks.get(id); return i !== undefined && id !== (p && p.id) && this.hostBuy(p, i, id); }
+  _setAsk(p, i) {
+    const was = this.asks.get(p.id), L = this.g.local; if (!BUY[i] || BUY[i].kind !== 'gun') { this.asks.delete(p.id); return; } if (was === i) return; this.asks.set(p.id, i); this.askT.set(p.id, this.g.time);
+    if (p !== L && p.team === L.team && L.inv && !this.g.panelOpen && L.money >= PLANT.prices[BUY[i].id]) this.g.hud.feedText(`${p.name} asks for: ${WEAPONS[BUY[i].id].name}. Buy it for them in the buy menu (${this.g.hud.key('buy')})`, '#ffd60a');
+  }
+  // Why somebody can't have this right now: 'have' (enough of it), 'no' (not for them), or null if they can
+  _cant(q, it) {
     const inv = q.inv;
-    if (it.kind === 'gun') { const s = slotOf(it.id); return inv[s] === it.id ? 'have' : gift && inv[s] && inv[s] !== 'pistol' ? 'no' : null; }
+    if (it.kind === 'gun') return inv[slotOf(it.id)] === it.id ? 'have' : null;
     if (it.id === 'armour') return inv.armour >= 100 ? 'have' : null;
     if (it.kind === 'throw') { const K = THROW[it.id]; return inv[K.has] >= K.max ? 'have' : null; }
     return inv.kit ? 'have' : q.team !== this.def ? 'no' : null;
   }
+  // to: the teammate whose request this answers (p pays)
   hostBuy(p, i, to = null) {
     const it = BUY[i], q = to && to !== (p && p.id) ? this.g.players.get(to) : p;
     if (!it || !p || !q || !q.inv || this.ph !== 'buy' || !p.team || q.team !== p.team || (q !== p && (!q.alive || q.afk))) return false;
     const price = PLANT.prices[it.id], inv = q.inv;
-    if (!(p.money >= price) || this._cant(q, it, q !== p)) return false;
-    this._give(inv, it); p.money -= price;
+    if (!(p.money >= price) || this._cant(q, it)) return false;
+    this._give(inv, it); p.money -= price; if (it.kind === 'gun' && (q !== p || this.asks.get(q.id) === i)) this.asks.delete(q.id);
     this._applyInv(q, true); if (q !== p) { this.gifts.push([p.id, q.id, i]); this._onGift(p.id, q.id, i); }
-    this.econDirty = true; if (!p.isBot) this._sendEcon();
+    this.econDirty = true; this._sendEcon();
     return true;
   }
   _onGift(from, to, i) {
     const g = this.g, a = g.players.get(from), b = g.players.get(to), it = BUY[i]; if (!a || !b || !it) return;
     const what = it.kind === 'gun' ? WEAPONS[it.id].name : it.name;
-    if (b.isLocal) { g.hud.feedText(`${a.name} bought you: ${what}`, '#4ade6b'); g.hud.notice(`${a.name} bought you a gift: ${what}`); sfx.pickup(); }
+    if (b.isLocal) { g.hud.notice(`${a.name} bought you: ${what}`); sfx.pickup(); }
     else if (a.isLocal) { g.hud.feedText(`You bought ${b.name}: ${what}`, '#4ade6b'); sfx.pickup(); }
   }
 
@@ -370,11 +379,19 @@ export class PlantMode {
     if (p.money > 1200 && Math.random() < 0.6) buy('nade');
     this._applyInv(p, true);
   }
-  // a bot with plenty to spare buys a rifle for a teammate who can't afford one (people before other bots)
-  _botGift(b) {
-    const p = b.p, need = PLANT.prices.rifle; if (!p.team || p.money < need + 1500) return;
-    const poor = this._members(p.team).filter(q => q !== p && q.alive && q.inv && !q.inv.primary && q.money < PLANT.prices.smg).sort((x, y) => x.isBot - y.isBot || x.money - y.money)[0];
-    if (poor) this.hostBuyRaw(p, 'rifle', poor.id);
+  // Bots use the same requests: the ones who can't afford a gun ask for one, the ones with money left say yes. People are helped
+  // first and quickly; a bot's request waits a while, so that a person can answer it
+  _botAsks() {
+    const g = this.g, t = g.time, price = (i) => PLANT.prices[BUY[i].id], members = (p) => this._members(p.team).filter(q => q !== p && q.alive && q.inv);
+    for (const b of g.bots) {
+      const p = b.p; if (!p.team || !p.inv || p.inv.primary || this.asks.has(p.id) || this.asked.has(p.id) || this.t > PLANT.buyTime - 1.5 || Math.random() > 0.2) continue;
+      const w = Math.random() < 0.6 ? 'rifle' : 'smg', i = BUY.findIndex(x => x.id === w); if (p.money >= price(i) || !members(p).some(q => q.money >= price(i) + (q.isBot ? 1000 : 0))) continue;
+      this.asked.add(p.id); this.hostAsk(p, i);
+    }
+    for (const [id, i] of this.asks) {
+      const q = g.players.get(id); if (!q || !q.team || q.afk) { this.asks.delete(id); this.econDirty = true; continue; } if (t - this.askT.get(id) < (q.isBot ? 5 : 1.2)) continue;
+      const rich = members(q).filter(m => m.isBot && m.inv.primary && m.money >= price(i) + (q.isBot ? 1000 : 0)).sort((x, y) => y.money - x.money)[0]; if (rich) this.hostAccept(rich, id);
+    }
   }
   hostBuyRaw(p, id, to = null) { const i = BUY.findIndex(x => x.id === id); if (i < 0) return; const ph = this.ph; this.ph = 'buy'; this.hostBuy(p, i, to); this.ph = ph; }
 
@@ -414,7 +431,7 @@ export class PlantMode {
     const g = this.g; this.econDirty = false; this._econT = g.time;
     if (!g.net) return;
     const e = this.gifts.length ? { $: this.gifts } : {}; this.gifts = [];   // ($: what somebody paid for a teammate since the last time)
-    for (const p of g.players.values()) if (p.inv) e[p.id] = [p.money, p.inv.primary || 0, p.inv.secondary, p.inv.armour, p.inv.nades, p.inv.kit ? 1 : 0, p.inv.smokes, p.inv.flashes];
+    for (const p of g.players.values()) if (p.inv) e[p.id] = [p.money, p.inv.primary || 0, p.inv.secondary, p.inv.armour, p.inv.nades, p.inv.kit ? 1 : 0, p.inv.smokes, p.inv.flashes, this.asks.has(p.id) ? this.asks.get(p.id) + 1 : 0];
     g.net.send('pinv', e);
   }
 
@@ -441,13 +458,16 @@ export class PlantMode {
   // Money and purchases. Everybody keeps everybody's books, so what the host sends only says who bought what, and only
   // while buying (whatever is thrown, dropped or picked up later, everybody sees for themselves)
   onEcon(e) {
-    const g = this.g, first = !this._books && g._late; this._books = true; if (first) this._ledger(e, true); else g._claim(() => this.ph !== 'buy' || !!this._bill(e), (bad) => { if (this.ph === 'buy') this._ledger(e, false, bad); }, 'bought something without the money');
+    const g = this.g, first = !this._books && g._late; this._books = true; if (first) this._ledger(e, true); else g._claim(() => this._handed(e) || this.ph !== 'buy' || !!this._bill(e), (bad) => { if (this._handed(e)) this._ledger(e, true); else if (this.ph === 'buy') this._ledger(e, false, bad); }, 'bought something without the money');
   }
+  // Somebody else has just taken over the match. Our books may differ a little by now, so everybody goes on with theirs, as long
+  // as nobody suddenly has more than one good round brings
+  _handed(e) { const g = this.g; return g.time - (g._hostT ?? -99) < 8 && Object.entries(e).every(([id, v]) => { const p = id !== '$' && g.players.get(id); return !p || !Array.isArray(v) || (Number.isFinite(v[0]) && v[0] >= 0 && v[0] <= Math.min(PLANT.maxMoney, (p.money || 0) + 3500)); }); }
   // what everybody has to pay, presents included. Nothing if somebody can't, or if I'm said to have paid for something I never asked for
   _bill(e) {
-    const g = this.g, inv = new Map(), pay = new Map(), of = (p) => { if (!inv.has(p.id)) inv.set(p.id, { ...(p.inv || freshInv()) }); return inv.get(p.id); }, owe = (p, n) => pay.set(p.id, (pay.get(p.id) || 0) + n), mine = [...this.asked];
+    const g = this.g, inv = new Map(), pay = new Map(), of = (p) => { if (!inv.has(p.id)) inv.set(p.id, { ...(p.inv || freshInv()) }); return inv.get(p.id); }, owe = (p, n) => pay.set(p.id, (pay.get(p.id) || 0) + n), mine = [...this.gave];
     for (const [a, b, i] of Array.isArray(e.$) ? e.$.slice(0, 20) : []) {
-      const p = g.players.get(a), q = g.players.get(b), it = BUY[i]; if (!p || !q || !it || p === q || !p.team || p.team !== q.team || this._cant({ inv: of(q), team: q.team }, it, true)) return null;
+      const p = g.players.get(a), q = g.players.get(b), it = BUY[i]; if (!p || !q || !it || p === q || !p.team || p.team !== q.team || this._cant({ inv: of(q), team: q.team }, it)) return null;
       if (p.isLocal) { const k = mine.findIndex(x => x[0] === b && x[1] === i); if (k < 0) return null; mine.splice(k, 1); } this._give(of(q), it); owe(p, PLANT.prices[it.id]);
     }
     for (const [id, v] of Object.entries(e)) { const p = id !== '$' && g.players.get(id); if (p && p.inv) owe(p, this._cost({ inv: of(p) }, v)); }
@@ -456,12 +476,12 @@ export class PlantMode {
   _give(inv, it) { if (it.kind === 'gun') inv[slotOf(it.id)] = it.id; else if (it.id === 'armour') inv.armour = 100; else if (it.kind === 'throw') inv[THROW[it.id].has]++; else inv.kit = true; }
   _cost(p, v) { const i = p.inv, P = PLANT.prices; return (v[1] && v[1] !== i.primary ? P[v[1]] : 0) + (v[2] && v[2] !== 'pistol' && v[2] !== i.secondary ? P[v[2]] : 0) + (v[3] > i.armour + 1 ? P.armour : 0) + Math.max(0, v[4] - i.nades) * P.nade + Math.max(0, (v[6] || 0) - i.smokes) * P.smoke + Math.max(0, (v[7] || 0) - i.flashes) * P.flash + (v[5] && !i.kit ? P.kit : 0); }
   _ledger(e, first, bad = false) {
-    if (!first && !bad) for (const [a, b, i] of e.$ || []) { const p = this.g.players.get(a), q = this.g.players.get(b); if (!q.inv) this.initPlayer(q); p.money -= PLANT.prices[BUY[i].id]; this._give(q.inv, BUY[i]); q.gift = true; if (p.isLocal) this.asked.splice(this.asked.findIndex(x => x[0] === b && x[1] === i), 1); this._onGift(a, b, i); }
+    if (!first && !bad) for (const [a, b, i] of e.$ || []) { const p = this.g.players.get(a), q = this.g.players.get(b); if (!q.inv) this.initPlayer(q); p.money -= PLANT.prices[BUY[i].id]; this._give(q.inv, BUY[i]); q.gift = true; if (p.isLocal) this.gave.splice(this.gave.findIndex(x => x[0] === b && x[1] === i), 1); this._onGift(a, b, i); }
     for (const [id, v] of Object.entries(e)) {
       const p = id !== '$' && this.g.players.get(id); if (!p) continue; if (!p.inv) this.initPlayer(p); const cost = this._cost(p, v); if (bad && cost > (p.money || 0) + 300) continue;   // (one kill I may not have heard of)
       const prevPrim = p.inv && p.inv.primary, prevSec = p.inv && p.inv.secondary;
       p.money = first ? v[0] : Math.max(0, (p.money || 0) - cost);
-      p.inv = { primary: v[1] || null, secondary: v[2] || 'pistol', armour: v[3], nades: v[4], smokes: v[6] || 0, flashes: v[7] || 0, kit: !!v[5] };
+      p.inv = { primary: v[1] || null, secondary: v[2] || 'pistol', armour: v[3], nades: v[4], smokes: v[6] || 0, flashes: v[7] || 0, kit: !!v[5] }; this._setAsk(p, this.ph === 'buy' && v[8] ? v[8] - 1 : null);
       if (this.ph === 'buy' || !p.alive) this._applyInv(p, p.gift || p.inv.primary !== prevPrim || p.inv.secondary !== prevSec); p.gift = false;
     }
   }
@@ -469,7 +489,7 @@ export class PlantMode {
   // ---------------------------------------------------------------- shared reactions
   _onRound() {
     const g = this.g;
-    this.hold = null; this.spec = null; this._phT = g.time; this.camAt = 0; this.tickS = 0; this.buyFor = null; this.solo = null;
+    this.hold = null; this.spec = null; this._phT = g.time; this.camAt = 0; this.tickS = 0; this.solo = null; if (!g.isHost) this.asks.clear();
     for (const pr of g.projectiles) pr.dead = true;
     g.effects.clearHoles(); g.util.clear(); g.hud.roundCard(null);
     for (const p of g.players.values()) {
@@ -486,7 +506,7 @@ export class PlantMode {
     sfx.tick();
   }
   _onLive() {
-    const g = this.g; this._phT = g.time;
+    const g = this.g; this._phT = g.time; this.asks.clear();
     if (g.panelOpen === 'buy') g.setPanel(null);
     sfx.go();
   }
@@ -656,25 +676,20 @@ export class PlantMode {
   }
 
   // ---------------------------------------------------------------- HUD data
-  // q: who it is for (p pays)
-  buyItems(p, q = p) {
-    return BUY.map(it => {
-      const price = PLANT.prices[it.id], why = this._cant(q, it, q !== p);
-      const name = it.kind === 'gun' ? WEAPONS[it.id].name : it.name;
-      const icon = it.kind === 'gun' ? ICONS[it.id] : ITEM_ICONS[it.id];
+  buyItems(p) {
+    return BUY.map((it, i) => {
+      const price = PLANT.prices[it.id], why = this._cant(p, it), gun = it.kind === 'gun', name = gun ? WEAPONS[it.id].name : it.name, icon = gun ? ICONS[it.id] : ITEM_ICONS[it.id];
       let sub = '';
-      if (it.kind === 'gun' && it.id in PLANT.silencers) sub = PLANT.silencers[it.id] ? 'silenced' : 'fits silencer';
-      if (it.kind === 'gun' && why === 'no') sub = 'has a gun';
-      if (it.kind === 'throw') { const K = THROW[it.id]; sub = `${q.inv[K.has] || 0}/${K.max}`; }
+      if (gun && it.id in PLANT.silencers) sub = PLANT.silencers[it.id] ? 'silenced' : 'fits silencer';
+      if (it.kind === 'throw') { const K = THROW[it.id]; sub = `${p.inv[K.has] || 0}/${K.max}`; }
       if (it.id === 'kit' && why === 'no') sub = 'defenders only';
-      return { id: it.id, gear: it.kind !== 'gun', name, icon, price, owned: why === 'have', off: !!why || (p.money ?? 0) < price, sub };
+      return { id: it.id, gear: !gun, name, icon, price, owned: why === 'have', off: !!why || (p.money ?? 0) < price, sub, ask: gun && why !== 'have', asked: this.asks.get(p.id) === i };
     });
   }
   buyHtml(p) {
     if (!p.inv) this.initPlayer(p);
-    const mates = this._members(p.team).filter(q => q !== p && q.inv && q.alive);
-    let q = this.buyFor && mates.find(x => x.id === this.buyFor); if (!q) { q = p; this.buyFor = null; }
-    const team = mates.map(m => ({ id: m.id, name: m.name, money: m.money ?? 0, gun: ICONS[m.inv.primary || m.inv.secondary], armour: m.inv.armour > 0, bare: !m.inv.primary, on: q === m })).sort((a, b) => a.money - b.money);
-    return buyHtml({ money: p.money ?? 0, items: this.buyItems(p, q), team, who: q === p ? null : q.name, timeLeft: this.ph === 'buy' ? this.t : 0, role: p.team === this.atk ? 'ATTACK' : 'DEFEND' });
+    const wants = (m) => { const i = this.asks.get(m.id); if (i === undefined) return null; const id = BUY[i].id, price = PLANT.prices[id]; return { name: WEAPONS[id].name, icon: ICONS[id], price, ok: (p.money ?? 0) >= price }; };
+    const team = this._members(p.team).filter(q => q !== p && q.inv && q.alive).map(m => ({ id: m.id, name: m.name, money: m.money ?? 0, gun: ICONS[m.inv.primary || m.inv.secondary], armour: m.inv.armour > 0, bare: !m.inv.primary, want: wants(m) })).sort((a, b) => (a.id < b.id ? -1 : 1));
+    return buyHtml({ money: p.money ?? 0, items: this.buyItems(p), team, role: p.team === this.atk ? 'ATTACK' : 'DEFEND' });
   }
 }

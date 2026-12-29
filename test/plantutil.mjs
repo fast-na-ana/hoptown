@@ -1,4 +1,4 @@
-// Plant & Defuse extras: smoke, flash, one blink a round, guns on the floor, buying for a teammate, 1 v n, the round card.
+// Plant & Defuse extras: smoke, flash, one blink a round, guns on the floor, asking the team for a gun, bots that spread out, 1 v n, the round card.
 // And in every other mode: two grenades per life that never come back until you respawn.
 import { launch, page } from './step-lib.mjs';
 const b = await launch(); let bad = 0; const ok = (n, c, x = '') => { if (!c) bad++; console.log(c ? 'ok  ' : 'FAIL', n, typeof x === 'string' ? x : JSON.stringify(x)); };
@@ -17,12 +17,31 @@ const buying = async () => {
   const p = await plant(); const r = await p.evaluate(() => {
     const i = (id) => P.buyItems(L).findIndex(x => x.id === id), m = mates[0], o = {}; L.money = 9000; m.money = 100; for (const q of [L, m]) P._resetInv(q);
     for (const id of ['smoke', 'smoke', 'flash', 'flash', 'flash', 'nade', 'nade', 'nade']) P.buy(L, i(id)); o.caps = [L.smokes, L.flashes, L.nades]; o.paid = 9000 - L.money;
-    const before = L.money; P.buy(L, i('rifle'), m.id); o.gift = [m.inv.primary, m.weapon, L.inv.primary, before - L.money, m.money]; const b2 = L.money; P.buy(L, i('sniper'), m.id); o.noSwap = [m.inv.primary, b2 - L.money]; P.buy(L, i('rifle'), foes[0].id); o.foe = [foes[0].inv.primary === 'rifle' && b2 !== L.money, b2 - L.money];
-    P.buy(L, i('armour'), m.id); o.armour = m.armour; g.setPanel('buy'); __step(0.3); o.mates = document.querySelectorAll('.gp-mate').length; document.querySelector('.gp-mate').click(); __step(0.3); o.head = document.querySelector('.gp-head h3').textContent; g.setPanel(null);
-    live(); P.t = 90; const b3 = L.money; P.buy(L, i('nade'), m.id); o.late = b3 - L.money; return o;
+    // m asks for a rifle: nothing happens until somebody says yes, and then that somebody pays
+    P.askAt = 1e9; const before = L.money; P.accept(L, m.id); o.unasked = [m.inv.primary, before - L.money]; P.hostAsk(m, i('rifle')); g.setPanel('buy'); __step(0.2); const give = document.querySelector('.gp-give'); o.button = give.textContent; o.rows = document.querySelectorAll('.gp-mate').length; give.click(); __step(0.2);
+    o.gift = [m.inv.primary, m.weapon, L.inv.primary, before - L.money, m.money, P.asks.size, !!document.querySelector('.gp-give')];
+    P.hostAsk(m, i('sniper')); L.money = 4000; __step(0.2); const poor = document.querySelector('.gp-give'); o.poor = [poor.disabled, poor.textContent]; P.accept(L, m.id); o.poor.push(m.inv.primary, L.money); P.hostAsk(m, i('sniper')); o.back = P.asks.size; L.money = 9000;
+    P.hostAsk(foes[0], i('smg')); const f0 = foes[0].inv.primary; P.accept(L, foes[0].id); o.foe = [foes[0].inv.primary === f0, L.money]; P.hostAsk(m, i('armour')); o.gear = P.asks.has(m.id);
+    // I ask with the button on the card; a bot with money to spare answers, and only a bot of my team
+    P.asks.clear(); mates.forEach(q => { q.money = 0; q.inv.primary = 'smg'; }); mates[1].money = 3000; L.money = 100; L.inv.primary = null; __step(0.2); document.querySelector('.gp-item[data-i="6"] .gp-req').click(); __step(0.2); o.mine = [P.asks.get(L.id) === 6, document.querySelector('.gp-item[data-i="6"] .gp-req').textContent]; P.t = 9; P.askAt = 0; __step(2.5); o.got = [L.inv.primary, L.money, mates[1].money];
+    g.setPanel(null); live(); P.t = 90; const b3 = L.money; o.late = P.hostAsk(m, i('rifle')); return o;
   });
-  ok('one smoke, two flashes, two frags at most', JSON.stringify(r.caps) === '[1,2,2]' && r.paid === 1300, r); ok('a rifle for a teammate, paid by me', r.gift[0] === 'rifle' && r.gift[1] === 'rifle' && r.gift[2] === null && r.gift[3] === 2700 && r.gift[4] === 100);
-  ok('a present never replaces a gun', r.noSwap[0] === 'rifle' && r.noSwap[1] === 0); ok('nothing for the enemy', !r.foe[0] && r.foe[1] === 0); ok('armour for a teammate', r.armour === 100); ok('teammates in the buy menu', r.mates === 3 && /^Buying for /.test(r.head), r.head); ok('no presents after the buy time', r.late === 0); ok('no errors (buying)', !p.errs.length, p.errs); await p.close();
+  ok('one smoke, two flashes, two frags at most', JSON.stringify(r.caps) === '[1,2,2]' && r.paid === 1300, r); ok('nothing is bought for somebody who did not ask', !r.unasked[0] && r.unasked[1] === 0, r.unasked);
+  ok('a request shows a button', /^Buy for .+\$2700$/.test(r.button) && r.rows === 3, r.button); ok('yes: they get the gun, I pay', r.gift[0] === 'rifle' && r.gift[1] === 'rifle' && r.gift[2] === null && r.gift[3] === 2700 && r.gift[4] === 100 && r.gift[5] === 0 && !r.gift[6], r.gift);
+  ok('not without the money', r.poor[0] && /4200/.test(r.poor[1]) && r.poor[2] === 'rifle' && r.poor[3] === 4000, r.poor); ok('asking again takes it back', r.back === 0); ok('nothing for the enemy, guns only', r.foe[0] && r.foe[1] === 9000 && !r.gear, r.foe);
+  ok('my own request', r.mine[0] && r.mine[1] === 'Requested', r.mine); ok('a bot with money says yes', r.got[0] === 'rifle' && r.got[1] === 100 && r.got[2] === 300, r.got); ok('no requests after the buy time', r.late === false); ok('no errors (buying)', !p.errs.length, p.errs); await p.close();
+};
+// Bots don't walk in one bunch: their own ways to the site, both sites covered, and one grenade doesn't get three of them
+const spread = async (map) => {
+  const p = await page(b, { w: 320, h: 180 }); await p.start({ mode: 'plant', map, bots: 8 }); const r = await p.evaluate(() => {
+    g.requestAfk(g.local.id, true); const n = (t) => g.bots.filter(b => b.p.team === t); while (Math.abs(n('A').length - n('B').length) > 1) { const m = n('A').length > n('B').length ? 'A' : 'B'; n(m)[0].p.team = m === 'A' ? 'B' : 'A'; }
+    const P = g.plant, T = P.tac, D = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), o = { n: 0, bunch: 0, ways: [], homes: 0, rounds: 0 };
+    while (o.rounds < 8) {
+      P._startRound(); while (P.ph !== 'live') __step(0.2, 1 / 30); o.rounds++; let age = 0; __step(1, 1 / 30); o.ways.push(new Set([...T.lanes.values()].map(l => l.list.slice(0, -3).join())).size); if (new Set(T.home.values()).size === 2) o.homes++;
+      while (P.ph === 'live' && age < 30) { __step(0.25, 1 / 30); age += 0.25; if (age < 4) continue; for (const t of 'AB') { const m = g.bots.filter(b => b.p.team === t && b.p.alive).map(b => b.p.ms.pos); if (m.length < 3) continue; o.n++; if (m.some(q => m.filter(r => D(q, r) < 6.8).length > 2)) o.bunch++; } }
+    } return o;
+  });
+  ok(map + ': three or more ways to go in', r.ways.every(w => w >= 3), r.ways); ok(map + ': both sites have somebody', r.homes === r.rounds); ok(map + ': one grenade rarely reaches three', r.bunch / r.n < 0.2, `${Math.round(r.bunch / r.n * 100)}% of ${r.n}`); ok(map + ': no errors', !p.errs.length, p.errs); await p.close();
 };
 const throwing = async () => {
   const p = await plant(); const r = await p.evaluate(() => {
@@ -66,6 +85,6 @@ const other = async (mode) => {
   });
   ok(`${mode}: two grenades, no more until you respawn`, r.start === 2 && r.used[0] === 0 && r.wait === 0 && r.back[0] && r.back[1] === 2, r); ok(`${mode}: no smoke or flash here`, !r.tiles[0] && r.tiles[1] && r.tiles[2] && r.noSmoke === 0, r.tiles); ok(`no errors (${mode})`, !p.errs.length, p.errs); await p.close();
 };
-const only = process.argv[2], T = { buying, throwing, guns, moments, other: () => Promise.all(['ffa', 'ctf'].map(other)) };
+const only = process.argv[2], T = { buying, spread: () => Promise.all(['saltworks', 'sunstone'].map(spread)), throwing, guns, moments, other: () => Promise.all(['ffa', 'ctf'].map(other)) };
 await Promise.all(Object.entries(T).filter(([k]) => !only || k === only).map(async ([k, f]) => { try { await f(); } catch (e) { bad++; console.log('FAIL', k, e.message.slice(0, 300)); } }));
 await b.close(); console.log(bad ? bad + ' failed' : 'all fine'); process.exit(bad ? 1 : 0);

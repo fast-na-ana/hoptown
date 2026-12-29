@@ -219,7 +219,7 @@ export class Game {
   _syncCursor() { const on = !!(this.panelOpen || this.endUp); if (on === !!this._cursorOut) return; this._cursorOut = on; if (this.opts.panelCursor) this.opts.panelCursor(on); }
   _panelPick(i) {
     const L = this.local;
-    if (this.panelOpen === 'buy' && this.plant) { this.plant.buy(L, i, this.plant.buyFor); return; }
+    if (this.panelOpen === 'buy' && this.plant) { this.plant.buy(L, i); return; }
     if (this.panelOpen !== 'loadout') return;
     const w = LOADOUT_KEYS[i], only = this.ctl('allowed'); if (!w || !profile.gunUnlocked(w) || (only && !only.includes(w))) return;
     if (MELEE[w]) { this.setMelee(w); if (this.opts.onLoadout) this.opts.onLoadout({ melee: w }); return; }
@@ -1352,7 +1352,7 @@ export class Game {
       if (this.isHost && b && b.id === d.id) this.brk.hostToggle(b.id); });
     net.on('pl', (d, from) => { if (from === this.hostId && this.plant && !this.isHost) this.plant.onNet(plain(d)); });
     net.on('pinv', (d, from) => { if (from === this.hostId && this.plant && !this.isHost) this.plant.onEcon(plain(d)); });
-    net.on('buy', (d, from) => { if (this.isHost && this.plant) this.plant.hostBuy(this.players.get(from), d.i, typeof d.f === 'string' ? d.f : null); });
+    net.on('buy', (d, from) => { if (this.isHost && this.plant) { const p = this.players.get(from); if (typeof d.f === 'string') this.plant.hostAccept(p, d.f); else if (d.q) this.plant.hostAsk(p, d.i); else this.plant.hostBuy(p, d.i); } });
     net.on('pgun', (d, from) => { if (from === this.hostId && this.plant && !this.isHost) this.plant.drops.onNet(plain(d)); });
     net.on('ptake', (d, from) => { if (this.isHost && this.plant) this.plant.drops.hostTake(this.players.get(from), d.k, d.m); });
     net.on('pdrop', (d, from) => { if (this.isHost && this.plant) this.plant.hostDrop(from); });
@@ -1381,7 +1381,10 @@ export class Game {
     if (this.kicked.has(from) || this.unfit.has(from)) return; this.hostClaims.set(from, start); this.hostFailed.delete(from);
     if (from === this.hostId) { this.hostHeard = now(); return; }
     if (this.isHost) {
-      if (this._beats(from, start, this.selfId, this.hostSince)) this._follow(from);
+      // Two who took over at almost the same moment can each believe that they were first (the news needs time to travel).
+      // Still both at it two seconds later? Then the lower id stays, and the other one tells everybody
+      const C = this._clash || (this._clash = new Map()), c = C.get(from), t = now(), at = c && t - c.last < 5 ? c.at : t, stuck = t - at > 2; C.set(from, { at, last: t });
+      if (stuck && from < this.selfId) { this.net.send('handover', { to: from }); this._follow(from); } else if (!stuck && this._beats(from, start, this.selfId, this.hostSince)) this._follow(from);
       else this._announceHost(from);                              // tell them to join us instead
     } else {
       const cur = this.hostClaims.get(this.hostId);
@@ -1922,7 +1925,7 @@ export class Game {
       h.setAction(hold ? (hold.kind === 'plant' ? 'Planting the charge' : (L.inv && L.inv.kit ? 'Defusing with kit' : 'Defusing')) : null, hold ? hold.t / hold.need : 0, hold && hold.kind);
     } else { h.setPlant(null); h.setMoney(null); h.setAction(null); }
     if (this.panelOpen === 'loadout') h.panel(loadoutHtml({ ...(this.ctl('allowed') ? this.loadoutOf(L) : L.loadout), melee: this.melee_ }, this.ctl('allowed') ? this.ctl('pending', L) && { primary: this.ctl('pending', L), melee: this.melee_ } : L.pendingLoadout && { ...L.pendingLoadout, melee: this.melee_ }, false, (w) => profile.gunUnlocked(w) ? 0 : GUN_UNLOCKS[w], this.ctl('allowed')));
-    else if (this.panelOpen === 'buy' && this.plant) h.panel(this.plant.buyHtml(L));
+    else if (this.panelOpen === 'buy' && this.plant) { h.panel(this.plant.buyHtml(L)); h.buyLeft(this.plant.ph === 'buy' ? this.plant.t : 0); }
     else h.panel(null);
     h.setFlags(this.flags ? { A: this.flags.A, B: this.flags.B, names: (id) => { const c = this.players.get(id); return c ? c.name : ''; }, mine: L.team } : null);
     h.setAfk(!!L.afk);

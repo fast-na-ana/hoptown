@@ -28,14 +28,17 @@ export function loadoutHtml(lo, pending, immediate, lockedAt = () => 0, only = n
     <div class="gp-foot"><span>${closeKey === null ? 'Tap outside to close' : `Click outside or press <kbd>${esc(closeKey)}</kbd> to close`}</span><button type="button" class="gp-close">Done</button></div>`;
 }
 
-// items: [{ id, name, icon, price, owned, off, sub, gear }], team: [{ id, name, money, gun, armour, bare, on }]
-// who: the teammate you are paying for, or null when it is for yourself
-export function buyHtml({ money, items, team, who, timeLeft, role }) {
-  const card = (it, i) => `<div class="gp-item${it.owned ? ' gp-owned' : ''}${it.off ? ' gp-off' : ''}" data-i="${i}">${it.icon}<b>${esc(it.name)}</b><span>${it.price ? '$' + it.price : 'Free'}${it.sub ? ', ' + esc(it.sub) : ''}</span></div>`;
+// items: [{ id, name, icon, price, owned, off, sub, gear, ask, asked }]
+// team: [{ id, name, money, gun, armour, bare, want: { name, icon, price, ok } }]. want: the gun this teammate asks for, ok: you can pay for it
+// The seconds are filled in from outside (.gp-left), so that the panel is only rebuilt when something in it changes
+export function buyHtml({ money, items, team, role }) {
+  const req = (it, i) => (it.ask && team.length ? `<button type="button" class="gp-req${it.asked ? ' on' : ''}" data-ask="${i}">${it.asked ? 'Requested' : 'Request'}</button>` : '');
+  const card = (it, i) => `<div class="gp-item${it.owned ? ' gp-owned' : ''}${it.off ? ' gp-off' : ''}${it.asked ? ' gp-asked' : ''}" data-i="${i}">${it.icon}<b>${esc(it.name)}</b><span>${it.price ? '$' + it.price : 'Free'}${it.sub ? ', ' + esc(it.sub) : ''}</span>${req(it, i)}</div>`;
   const grid = (gear) => `<div class="gp-grid${gear ? ' five' : ''}">${items.map((it, i) => (!!it.gear === gear ? card(it, i) : '')).join('')}</div>`;
-  const mate = (m) => `<button type="button" class="gp-mate${m.on ? ' gp-on' : ''}" data-for="${esc(m.id)}"><b>${esc(m.name)}</b><span class="m">$${m.money}</span><span class="g${m.bare ? ' bare' : ''}">${m.gun || ''}${m.armour ? ARMOUR : ''}</span></button>`;
-  return `<div class="gp-head"><h3>${who ? `Buying for ${esc(who)}` : 'Buy menu'}</h3><span class="mono">${niceName(role)} round, ${Math.max(0, Math.ceil(timeLeft))}s left to buy</span><span class="money">$${money}</span></div>
+  const want = (m) => (m.want ? `<span class="w">${m.want.icon}Wants ${esc(m.want.name)}</span><button type="button" class="gp-give" data-give="${esc(m.id)}"${m.want.ok ? '' : ' disabled'}>${m.want.ok ? `Buy for ${esc(m.name)}, $${m.want.price}` : `You need $${m.want.price}`}</button>` : '');
+  const mate = (m) => `<div class="gp-mate${m.want ? ' ask' : ''}"><b>${esc(m.name)}</b><span class="m">$${m.money}</span><span class="g${m.bare ? ' bare' : ''}">${m.gun || ''}${m.armour ? ARMOUR : ''}</span>${want(m)}</div>`;
+  return `<div class="gp-head"><h3>Buy menu</h3><span class="mono">${niceName(role)} round, <span class="gp-left"></span>s left to buy</span><span class="money">$${money}</span></div>
     <div class="gp-buy${team.length ? '' : ' solo'}"><div>${grid(false)}<div class="gp-sec">Gear</div>${grid(true)}</div>
-      ${team.length ? `<div class="gp-team"><div class="gp-sec">Your team</div><div class="gp-mates">${team.map(mate).join('')}</div><p>${who ? `You pay. ${click()} ${esc(who)} again to shop for yourself` : `${click()} a teammate to buy something for them`}</p></div>` : ''}</div>
-    <div class="gp-foot"><span>${click()} to buy. You can carry one primary at a time</span><button type="button" class="gp-close">Done</button></div>`;
+      ${team.length ? `<div class="gp-team"><div class="gp-sec">Your team</div><div class="gp-mates">${team.map(mate).join('')}</div></div>` : ''}</div>
+    <div class="gp-foot"><span>${click()} to buy. ${team.length ? (closeKey === null ? 'Tap Request to ask your team for a gun' : 'Right-click a gun to request it from your team') : 'You can carry one primary at a time'}</span><button type="button" class="gp-close">Done</button></div>`;
 }

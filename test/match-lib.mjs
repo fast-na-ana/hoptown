@@ -8,8 +8,8 @@ export async function browser() { return puppeteer.launch({ executablePath: '/us
 const pilot = () => {
   const g = window.g, L = g.local, K = g.input.keys, st = { t: 0, off: 0, thr: 0 }, r = Math.random, tog = (k, on) => on ? K.add(k) : K.delete(k), press = (k) => g.input.pressed.add(k);
   g.forceInput = true; g.settings.aimMode = 'hold'; g.settings.killcam = false;
-  // Plant & Defuse: spends money on this and that, now and then for a teammate
-  const shop = () => { const P = g.plant; if (!P || P.ph !== 'buy' || !L.inv || r() > 0.02) return; const mates = [...g.players.values()].filter(p => p !== L && p.team === L.team), q = r() < 0.3 && mates.length ? mates[Math.floor(r() * mates.length)] : null, l = P.buyItems(L, q || L).map((x, i) => [x, i]).filter(([x]) => !x.off && !x.dis); if (l.length) P.buy(L, l[Math.floor(r() * l.length)][1], q ? q.id : null); };
+  // Plant & Defuse: spends money on this and that, asks for a gun now and then, says yes to a teammate who asks
+  const shop = () => { const P = g.plant; if (!P || P.ph !== 'buy' || !L.inv || r() > 0.02) return; const q = [...P.asks].find(([id]) => id !== L.id && g.players.get(id) && g.players.get(id).team === L.team); if (q && r() < 0.6) return P.accept(L, q[0]); const l = P.buyItems(L).map((x, i) => [x, i]), ask = r() < 0.2, c = l.filter(([x]) => (ask ? x.ask : !x.off)); if (c.length) P[ask ? 'ask' : 'buy'](L, c[Math.floor(r() * c.length)][1]); };
   window.__pilot = () => {
     if (!L.alive || window.__rest) { K.clear(); g.input.mouseL = g.input.mouseR = g.input.clickL = false; return; } shop();
     if (--st.t <= 0) { st.t = 15 + r() * 45; tog('KeyW', r() < 0.8); tog('KeyS', r() < 0.08); tog('KeyA', r() < 0.4); tog('KeyD', r() < 0.4); tog('ShiftLeft', r() < 0.15); st.off = (r() - 0.5) * 2.4; g.input.mouseR = r() < 0.35; if (r() < 0.12) press('KeyR'); if (r() < 0.1) press(['Digit1', 'Digit2', 'Digit3'][Math.floor(r() * 3)]); if (r() < 0.1) press('KeyE'); if (r() < 0.05) press('KeyF'); if (r() < 0.12) press('KeyG'); if (g.plant && r() < 0.1) press(r() < 0.5 ? 'Digit4' : 'Digit5'); if (g.plant && g.plant.drops.near(L)) press('KeyF'); if (r() < 0.08) press('KeyT'); }

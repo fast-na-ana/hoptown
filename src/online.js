@@ -187,7 +187,9 @@ export const online = {
   _hear() { const Q = this._claims; while (Q && Q.length && Q === this._claims) { const c = Q[0]; let ok = false; try { ok = c.ok(); } catch (e) { } if (!ok && this._ear() < c.end) return; Q.shift(); if (!ok && this.time < (this._unsure || 0)) ok = true; if (!ok) this._strike(c.why, c.n); c.apply(!ok); } },
   _recent(map, id) { const l = (map.get(id) || []).filter(t => this.time - t < 300); map.set(id, l); return l; },
   _strike(why, n = 1) {   // n: how clear a case it is
-    const id = this.hostId; if (id === this.selfId) return; if (this.time < (this._unsure || 0)) return; console.warn('[online] the host said something that did not happen:', why);
+    const id = this.hostId; if (id === this.selfId) return; if (this.time < (this._unsure || 0) || this.time - (this._hostT ?? -99) < 8) return;   // (a new host: I may have missed their first words, so that's not held against them. It doesn't count for anything either)
+    if (/money|dropped$/.test(why)) { const B = this._said || (this._said = {}), k = id + why; if (this.time - (B[k] ?? -99) < 20) return; B[k] = this.time; }   // books that differ, differ every time: that's one lie, not three
+    console.warn('[online] the host said something that did not happen:', why);
     const l = this._recent(this._strikes || (this._strikes = new Map()), id); for (let i = 0; i < n; i++) l.push(this.time); this.net.send('doubt', { h: id, n }); this._weigh();
   },
   _doubted(from, d) {

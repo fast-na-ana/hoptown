@@ -419,10 +419,13 @@ canvas.addEventListener('click', () => {
 $('panel').addEventListener('click', (e) => {
   if (!game) return;
   if (e.target.closest('.gp-close')) { game.setPanel(null); return; }
-  const mate = e.target.closest('[data-for]'); if (mate && game.plant) { game.plant.buyFor = game.plant.buyFor === mate.dataset.for ? null : mate.dataset.for; return; }
+  const give = e.target.closest('[data-give]'), ask = e.target.closest('[data-ask]');
+  if (give || ask) { if (game.plant && give) game.plant.accept(game.local, give.dataset.give); else if (game.plant) game.plant.ask(game.local, +ask.dataset.ask); return; }
   const it = e.target.closest('.gp-item[data-i]');
   if (it && !it.classList.contains('gp-off')) game._panelPick(+it.dataset.i);
 });
+// right-click on a gun in the buy menu: ask the team for it
+$('panel').addEventListener('contextmenu', (e) => { const it = e.target.closest('.gp-item[data-i]'), ask = it && it.querySelector('[data-ask]'); if (ask && game && game.plant && !TOUCH) game.plant.ask(game.local, +ask.dataset.ask); });
 // round-end screen: vote, leave, start the next round
 $('scoreboard').addEventListener('click', (e) => {
   if (!game || !game.endUp) return;

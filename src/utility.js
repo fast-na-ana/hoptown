@@ -18,6 +18,8 @@ export const THROW = {
 export const kindOf = (w) => (w === 's' ? 'smoke' : w === 'f' ? 'flash' : 'nade');
 
 const PUFFS = 60, CLOUDS = 10;                      // more than 10 at once: the oldest makes room
+// how far you see while you stand in smoke, from the eyes: [metres, how solid]. Your own body is the first 0.4 of it
+const SHELLS = [[1.3, 1], [1.1, 0.5], [0.9, 0.3]];
 const SQ = SMOKE.radius / SMOKE.height;             // the ball is a little flatter than it is wide
 
 export class Utility {
@@ -34,15 +36,15 @@ export class Utility {
     const GREY = 'vec3 grey(vec3 c) { return mix(c, vec3(dot(c, vec3(0.4, 0.4, 0.2))), 0.8); }';
     // t: born, gone, seed. Puffs shoot out from the middle, drift a little and break up at the end
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { now: { value: 0 }, uLit: lit }, toneMapped: false,
-      vertexShader: `attribute vec3 c; attribute vec4 o; attribute vec3 t; uniform float now; varying vec2 vP; varying float vK; varying float vS; varying float vH;
+      uniforms: { now: { value: 0 }, uLit: lit, inK: { value: 0 } }, toneMapped: false,
+      vertexShader: `attribute vec3 c; attribute vec4 o; attribute vec3 t; uniform float now; uniform float inK; varying vec2 vP; varying float vK; varying float vS; varying float vH;
         void main() {
           float age = now - t.x, left = t.y - now; if (age < 0.0 || left < 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
           float g = 1.0 - exp(-age * ${(3.2 / SMOKE.grow).toFixed(2)}), w = now * 0.55 + t.z * 40.0;
           vec3 p = c + o.xyz * g + vec3(sin(w), sin(w * 0.8 + 2.0) * 0.6, cos(w * 0.9)) * 0.13 * g;
           float s = o.w * (0.3 + 0.7 * g);
           vP = position.xy; vK = min(1.0, left / ${SMOKE.fade.toFixed(2)}); vS = t.z; vH = clamp((o.y * g + 1.2) / ${SMOKE.height.toFixed(2)}, 0.0, 1.0);
-          vec4 v = viewMatrix * vec4(p, 1.0); v.xy += position.xy * s; gl_Position = projectionMatrix * v; }`,
+          vec4 v = viewMatrix * vec4(p, 1.0); vK *= mix(1.0, smoothstep(1.0, 1.7, -v.z), inK); v.xy += position.xy * s; gl_Position = projectionMatrix * v; }`,
       fragmentShader: `varying vec2 vP; varying float vK; varying float vS; varying float vH; uniform vec3 uLit; ${HASH} ${GREY}
         void main() {
           vec2 q = (floor(vP * 8.0) + 0.5) / 8.0; float d = length(q), n = hash(q * 8.0 + vS * 91.0);
@@ -52,14 +54,17 @@ export class Utility {
           gl_FragColor = vec4(mix(vec3(0.5, 0.51, 0.53), vec3(0.97, 0.965, 0.95), l) * grey(uLit), 1.0); }`,
     });
     this.mesh = new THREE.Mesh(geo, this.mat); this.mesh.frustumCulled = false; this.mesh.visible = false; game.scene.add(this.mesh);
-    // standing in it: a slow churn of grey over everything except your own gun
-    this.veil = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-      uniforms: { now: this.mat.uniforms.now, uLit: lit, k: { value: 0 }, asp: { value: 1.6 } }, transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
-      vertexShader: 'varying vec2 vP; void main() { vP = position.xy; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-      fragmentShader: `varying vec2 vP; uniform float now; uniform float k; uniform float asp; uniform vec3 uLit; ${HASH} ${GREY}
+    // Standing in it: a few round shells of smoke around your head, the outermost one solid. Whatever is closer than a shell is drawn
+    // in front of it, so you make out somebody right in front of you and nothing else.
+    const ball = new THREE.IcosahedronGeometry(1, 3), shell = new THREE.InstancedBufferGeometry(); shell.index = ball.index; shell.setAttribute('position', ball.attributes.position);
+    shell.setAttribute('sh', new THREE.InstancedBufferAttribute(new Float32Array(SHELLS.flat()), 2)); shell.instanceCount = SHELLS.length;
+    this.veil = new THREE.Mesh(shell, new THREE.ShaderMaterial({
+      uniforms: { now: this.mat.uniforms.now, uLit: lit, k: { value: 0 }, asp: { value: 1.6 } }, transparent: true, depthWrite: false, toneMapped: false, side: THREE.BackSide,
+      vertexShader: 'attribute vec2 sh; varying vec3 vP; varying float vA; void main() { vA = sh.y; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position * sh.x, 1.0); vP = gl_Position.xyw; }',
+      fragmentShader: `varying vec3 vP; varying float vA; uniform float now; uniform float k; uniform float asp; uniform vec3 uLit; ${HASH} ${GREY}
         float ns(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
-        void main() { vec2 q = floor(vec2(vP.x * asp, vP.y) * 34.0) / 34.0; float n = ns(q * 2.1 + vec2(now * 0.16, now * 0.1)) * 0.65 + ns(q * 4.7 - vec2(now * 0.12, 0.0)) * 0.35;
-          float a = clamp(k * (1.12 - 0.2 * n), 0.0, 0.93); gl_FragColor = vec4(mix(vec3(0.6, 0.61, 0.62), vec3(0.93, 0.925, 0.91), floor(n * 6.0) / 6.0) * grey(uLit), a); }`,
+        void main() { vec2 q = floor(vP.xy / vP.z * vec2(asp, 1.0) * 34.0) / 34.0; float n = ns(q * 2.1 + vec2(now * 0.16, now * 0.1)) * 0.65 + ns(q * 4.7 - vec2(now * 0.12, 0.0)) * 0.35;
+          float a = clamp(k * vA * (1.12 - 0.2 * n), 0.0, vA); gl_FragColor = vec4(mix(vec3(0.6, 0.61, 0.62), vec3(0.93, 0.925, 0.91), floor(n * 6.0) / 6.0) * grey(uLit), a); }`,
     }));
     this.veil.frustumCulled = false; this.veil.renderOrder = 50; this.veil.visible = false; game.scene.add(this.veil);
   }
@@ -141,6 +146,6 @@ export class Utility {
     const t = this.g.time; if (this.clouds.length) this.clouds = this.clouds.filter(s => s.end > t);
     this.mesh.visible = this.clouds.length > 0; this.mat.uniforms.now.value = t;
     const k = this.clouds.length ? this.inside([cam.position.x, cam.position.y, cam.position.z]) : 0, u = this.veil.material.uniforms;
-    this.veil.visible = k > 0.01; u.k.value = k; u.asp.value = cam.aspect;
+    this.veil.visible = k > 0.01; u.k.value = k; this.mat.uniforms.inK.value = k; u.asp.value = cam.aspect;
   }
 }
