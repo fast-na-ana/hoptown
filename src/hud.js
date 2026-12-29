@@ -461,6 +461,7 @@ export class Hud {
     if (html === null) { this._cache.panelhtml = null; return; }
     this._set('panel', 'html', html);
   }
+  buyLeft(t) { const e = this._e('panel').querySelector('.gp-left'), s = String(Math.max(0, Math.ceil(t))); if (e && e.textContent !== s) e.textContent = s; }
   setAfk(on) { this._cls(this._e('afk-banner'), 'on', on); this._cls(this._e('abilities'), 'off', on); this._cls(this._e('weapon'), 'off', on); }
   // the next map: a vote among real players, or just what is coming up when voting is off
   endVote(v, leave) {

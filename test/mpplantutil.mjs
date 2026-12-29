@@ -8,9 +8,14 @@ await until(B, () => g.plant && g.plant.ph !== 'wait' && g.players.size >= 2); c
 // both on one team, a fresh round, plenty of money
 await H.evaluate((id) => { quiet(); const c = g.players.get(id); if (c.team !== g.local.team) { const o = [...g.players.values()].find(q => q.isBot && q.team === g.local.team), t = c.team; g.setTeam(c, g.local.team); if (o) g.setTeam(o, t); g._sendRoster(); } for (const q of g.players.values()) { g.plant._resetInv(q); q.money = 8000; } g.plant._startRound(); g.plant.t = 9; quiet(); for (const q of g.players.values()) g.plant._resetInv(q); g.plant._sendEcon(); }, id);
 ok('buy phase on the client', await until(C, () => g.plant.ph === 'buy' && g.local.alive && !g.local.inv.primary, 15)); await sleep(500);
-await C.evaluate((hid) => { const P = g.plant, i = (x) => P.buyItems(g.local).findIndex(y => y.id === x); P.buy(g.local, i('smoke')); P.buy(g.local, i('flash')); P.buy(g.local, i('rifle'), hid); }, hid); await sleep(900);
+await C.evaluate((hid) => { const P = g.plant, i = (x) => P.buyItems(g.local).findIndex(y => y.id === x); P.buy(g.local, i('smoke')); P.buy(g.local, i('flash')); }, hid);
+const gun = (w) => H.evaluate((w) => g.plant.buyItems(g.local).findIndex(y => y.id === w), w), rifle = await gun('rifle'), smg = await gun('smg');
+await H.evaluate((i) => { g.plant.askAt = 1e9; g.plant.ask(g.local, i); }, rifle); ok('the client sees what the host asks for', await until(C, () => { g.setPanel('buy'); return !!document.querySelector('.gp-give:not(:disabled)'); }, 4)); await C.evaluate(() => document.querySelector('.gp-give').click());
+await C.evaluate((i) => g.plant.ask(g.local, i), smg); const asked = await until(H, () => { g.setPanel('buy'); return !!document.querySelector('.gp-give:not(:disabled)'); }, 4); await H.evaluate(() => document.querySelector('.gp-give').click()); await sleep(900);
+ok('and the other way round', asked && await C.evaluate(() => g.local.inv.primary === 'smg' && g.plant.asks.size === 0), await C.evaluate(() => [g.local.inv.primary, g.plant.asks.size]));
 const buy = { host: await H.evaluate((id) => ({ gun: g.local.inv.primary, held: g.local.weapon, feed: g.hud.el.textContent.includes('bought you'), c: g.players.get(id).inv }), id), client: await C.evaluate(() => [g.local.smokes, g.local.flashes, g.local.money]) };
-ok('client buys a smoke and a flash', buy.client[0] >= 1 && buy.client[1] >= 1 && buy.host.c.smokes >= 1, buy.client); ok('client buys the host a rifle', buy.host.gun === 'rifle' && buy.host.held === 'rifle' && buy.host.feed, buy.host);
+ok('client buys a smoke and a flash', buy.client[0] >= 1 && buy.client[1] >= 1 && buy.host.c.smokes >= 1, buy.client); ok('the client says yes, the host gets the rifle', buy.host.gun === 'rifle' && buy.host.held === 'rifle' && buy.host.feed, buy.host);
+await H.evaluate((id) => { g.players.get(id).inv.primary = null; g.plant._sendEcon(); }, id); await sleep(300);   // empty hands again, for the guns on the floor
 ok('live', await until(C, () => g.plant.ph === 'live', 25));
 // smoke from the client shows on the host, a flash from an enemy blinds the client
 await C.evaluate(() => { g.throwGrenade(g.local, g.view.yaw, 0.9, 'smoke'); }); ok('client smoke opens on the host too', await until(H, () => g.util.clouds.length === 1, 8)); ok('and on the client', await C.evaluate(() => g.util.clouds.length === 1));
