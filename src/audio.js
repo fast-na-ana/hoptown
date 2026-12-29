@@ -140,6 +140,8 @@ export const sfx = {
     if (weapon !== 'sniper') play('rack', pos, { ...o, gain: 0.65, rate: r, at: dur * 0.78 });
   },
   pump() { play('pumpBack', null, { gain: 0.7, at: 0.05 }); play('pumpFwd', null, { gain: 0.75, at: 0.27 }); },
+  // screwing a silencer on or off
+  twist(on, dur) { play('rustle', null, { gain: 0.45, at: 0.05 }); for (let i = 0; i < 4; i++) play('key', null, { gain: 0.4, rate: (on ? 0.8 : 1.1) + i * (on ? 0.09 : -0.09), at: dur * (0.24 + i * 0.1) }); play('magIn', null, { gain: 0.35, rate: on ? 1.5 : 1.2, at: dur * 0.64 }); },
   shell() { play('shell', null, { gain: 0.7 }); },
   bolt() { play('rack', null, { gain: 0.6, rate: 0.9, at: 0.08 }); play('pumpFwd', null, { gain: 0.5, rate: 1.25, at: 0.24 }); },
   inspect(melee) {

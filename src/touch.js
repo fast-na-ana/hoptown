@@ -252,6 +252,7 @@ export class TouchControls {
   _weaponBar(e) {
     const g = this.g; if (!e.isTrusted || !g || !g.touchOn) return;
     stop(e); e.stopPropagation(); g.input.lastInput = performance.now();
+    if (e.target.closest('#wpn-sil')) { g.input.pressed.add('KeyT'); return; }
     const s = e.target.closest('.slot'); if (!s) { g.input.pressed.add('KeyR'); return; }
     if (s.classList.contains('charge')) { g.input.pressed.add('KeyX'); return; }
     const w = s.id.replace('slot-', ''); g.input.pressed.add(w === 'knife' ? 'Digit3' : WEAPONS[w].kind === 'secondary' ? 'Digit2' : 'Digit1');

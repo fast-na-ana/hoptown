@@ -94,7 +94,7 @@ export class Hud {
   }
   show(v) { this.el.style.display = v ? 'block' : 'none'; }
   // current key labels per action (from the player's keybinds)
-  key(id) { return (this.keys && this.keys[id]) || ({ use: 'F', buy: 'B', drop: 'X', reload: 'R', blink: 'Q', grenade: 'G', quickknife: 'V', help: 'H', map: 'M', scores: 'TAB', back2: 'ENTER', jump: 'SPACE', crouch: 'SHIFT', left: 'A', right: 'D', forward: 'W', primary: '1', sidearm: '2', knife: '3' }[id]); }
+  key(id) { return (this.keys && this.keys[id]) || ({ use: 'F', buy: 'B', drop: 'X', reload: 'R', blink: 'Q', grenade: 'G', quickknife: 'V', silencer: 'T', help: 'H', map: 'M', scores: 'TAB', back2: 'ENTER', jump: 'SPACE', crouch: 'SHIFT', left: 'A', right: 'D', forward: 'W', primary: '1', sidearm: '2', knife: '3' }[id]); }
   kb(id) { return `<kbd>${esc(this.key(id))}</kbd>`; }
   setKeys(labels) {
     this.keys = labels; this.dropKey = this.key('drop');
@@ -113,6 +113,7 @@ export class Hud {
       <li>${kb('quickknife')} <b>quick melee</b>, one hit kills at close range</li>
       <li>${kb('primary')} primary, ${kb('sidearm')} sidearm, ${kb('knife')} melee, <kbd>RMB</kbd> aim, ${kb('reload')} reload</li>
       <li>${kb('buy')} loadout or buy menu, ${kb('use')} inspect, plant, defuse, ${kb('drop')} drop the charge</li>
+      <li>${kb('silencer')} <b>silencer</b> on or off (Plant &amp; Defuse: VX-9, Hornet, K-12)</li>
       <li>${kb('scores')} scores, ${kb('map')} big map. Change keys in Settings</li>
     </ul>`;
   }
@@ -176,6 +177,12 @@ export class Hud {
     }
     else this._set('ammo', 'html', `<b class="${mag <= Math.ceil(magMax * 0.25) ? 'low' : ''}">${mag}</b><span class="max">/ ${magMax}</span>`);
     for (const w of this.slotList || []) { const el = this._e('slot-' + w); if (el) this._cls(el, 'on', w === id); }
+  }
+
+  // the line under the weapon name for guns with a silencer (Plant & Defuse); on a phone you tap it
+  setSilencer(s) {
+    this._show('wpn-sil', s ? 'inline-flex' : 'none'); if (!s) return;
+    this._set('wpn-sil', 'html', `${this.touch ? '' : `<kbd>${esc(this.key('silencer'))}</kbd>`}Silencer ${s.busy ? '…' : s.on ? 'on' : 'off'}`); this._cls(this._e('wpn-sil'), 'on', s.on);
   }
 
   setAbilities(a) {

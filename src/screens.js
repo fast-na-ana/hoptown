@@ -163,7 +163,7 @@ class SkinPreview {
       m.g.traverse(o => { if (o.isMesh && !o.userData.beam) { o.geometry.computeBoundingBox(); bx.union(t.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld)); } });
       const c = bx.getCenter(new THREE.Vector3()), z = bx.getSize(new THREE.Vector3()), k = 1.72 / Math.max(z.z, z.y * 1.6, 0.3); this.gun = new THREE.Group(); m.g.position.copy(c).multiplyScalar(-1); const w = new THREE.Group(); w.scale.setScalar(k); w.add(m.g); this.gun.add(w); this.gun.position.set(0, 1.05, 0); this.scene.add(this.gun);
     } else {
-      this.av = new Avatar(color, '', peek || profile.skin, readKit(packKit(fin, lo.melee, profile.d.equip.att))); this.av.tag.visible = false; this.av.noBeam = true; this.scene.add(this.av.root);
+      this.av = new Avatar(color, '', peek || profile.skin, readKit(packKit(fin, lo.melee, profile.d.equip.att))); this.av.noTag = this.av.noBeam = true; this.scene.add(this.av.root);
       this.av.update(0.016, { pos: [0, 0, 0], yaw: this.yaw, pitch: -0.05, vel: [0, 0, 0], crouched: false, airborne: false, sliding: false, alive: true, weapon: this.held });
     }
   }
@@ -173,7 +173,7 @@ class SkinPreview {
     if (w && h && (this.canvas.width !== Math.floor(w * this.renderer.getPixelRatio()) || this.canvas.height !== Math.floor(h * this.renderer.getPixelRatio()))) { this.renderer.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); }
     if (this.drag === null) this.yaw += dt * 0.5;
     this.stand.rotation.y = this.yaw;
-    if (this.av) { this.av.tag.visible = false; this.av.update(dt, { pos: [0, 0, 0], yaw: this.yaw, pitch: -0.05, vel: [0, 0, 0], crouched: false, airborne: false, sliding: false, alive: true, weapon: this.held }); }
+    if (this.av) { this.av.update(dt, { pos: [0, 0, 0], yaw: this.yaw, pitch: -0.05, vel: [0, 0, 0], crouched: false, airborne: false, sliding: false, alive: true, weapon: this.held }); }
     if (this.gun) { this.gun.rotation.set(Math.sin(now / 1500) * 0.05, this.yaw + Math.PI / 2, 0); this.gun.position.y = 1.05 + Math.sin(now / 900) * 0.02; VML.uProbe.value.set(1, 1, 0, 1); VML.uNRot.value.identity(); VML.uFlash.value.set(0, 0, 0); }
     this.renderer.render(this.scene, this.cam);
   }

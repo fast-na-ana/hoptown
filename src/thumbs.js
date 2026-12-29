@@ -21,7 +21,7 @@ export function buildThumbs(color, equipped) {
   face.position.set(-1.15, 1.72, -2.35); face.lookAt(0, 1.5, 0); r.setSize(72, 72, false);
   const st = { pos: [0, 0, 0], yaw: 0, pitch: 0, vel: [0, 0, 0], crouched: false, airborne: false, sliding: false, alive: true, weapon: 'knife' };
   for (const s of SKINS) {
-    const a = new Avatar(color, '', s.id); a.tag.visible = false; a.t = 1; a.blink = 9; scene.add(a.root);
+    const a = new Avatar(color, '', s.id); a.noTag = true; a.t = 1; a.blink = 9; scene.add(a.root);
     for (let i = 0; i < 30; i++) a.update(0.03, st);
     a.gun.visible = false; shot('skin:' + s.id, scene, face); a.dispose(scene);
   }

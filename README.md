@@ -36,7 +36,7 @@ A fast-movement multiplayer arena shooter that runs in the browser, built with T
   - **Team Deathmatch:** first team to 40 kills.
   - **Snipers FFA** and **Snipers TDM:** the same two modes with a scoped rifle (the bolt-action Longbolt or the semi-automatic Warden DMR) and a melee weapon only: no other guns, no grenades. First to 15 kills, or 30 for a team, on any map except Hollow Pines.
   - **Capture the Flag:** 3 captures wins. Dropped flags return after 15 seconds, and you can't blink while carrying the flag.
-  - **Plant & Defuse:** attackers carry a charge to one of two sites and defenders stop or defuse it. One life per round, money and a buy menu between rounds, and sides swap at half time.
+  - **Plant & Defuse:** attackers carry a charge to one of two sites and defenders stop or defuse it. One life per round, money and a buy menu between rounds, and sides swap at half time. Everybody plays with the same standard guns and knife, whatever they have unlocked. The Hornet comes with a silencer, and anyone can screw one on or off the Hornet, VX-9 and K-12. Every player model is all red (Ember) or all blue (Tide), whichever skin they wear.
   - **Gun Game:** each kill moves you up a 13-gun ladder. The last rung is your melee weapon, and a kill with it wins. Getting killed up close or killing yourself knocks you down a rung.
   - **Infection** (Call of Duty style, played on Hollow Pines): a 5-round match. Each round, 30% of the lobby (rounded, at least one) starts infected and spawns in the corners; everyone else is a survivor. Infected players are fast, fight with claws (two hits turn a survivor) and respawn every time they die, and each survivor they kill joins them. They get a little tougher every round, while survivors heal more slowly.
     - **Rounds 1–2, Survival (2 min):** survivors win if anyone is still human at the buzzer.
@@ -105,6 +105,7 @@ Medium and Hard sit in between. Other parameters cover turn speed, spray control
 | B | Loadout (or the buy menu in Plant & Defuse) |
 | V | Quick melee, with a gun still in your hand |
 | F | Inspect your weapon, plant, defuse, use switches |
+| T | Silencer on or off (Plant & Defuse) |
 | H | Show or hide the in-game help |
 | R | Reload |
 | G | Grenade |

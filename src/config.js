@@ -184,6 +184,9 @@ export const PLANT = {
   armourAbsorb: 0.5,
   prices: { rifle: 2700, smg: 1300, shotgun: 1500, sniper: 4200, hcannon: 700, burst: 2500, brute: 2900, lmg: 3600, autosg: 2200, dmr: 3200, mpistol: 600, armour: 650, nade: 300, kit: 400 },
   maxNades: 2,
+  // Everybody fights with the same standard guns: no unlocked parts, and the plain knife. These guns have a silencer that
+  // anyone can screw on or off at any time; true = the gun comes with it on. Quiet, no flash or tracer, 15% less range.
+  silencers: { smg: true, rifle: false, pistol: false }, silencerTime: 1.4,
 };
 
 export const STREAKS = {
