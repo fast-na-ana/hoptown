@@ -371,12 +371,12 @@ export class PlantMode {
   }
   // Money and purchases. Everybody keeps everybody's books, so what the host sends only says who bought what
   onEcon(e) {
-    const g = this.g, first = !this._books; this._books = true; if (first) this._ledger(e, true); else g._claim(() => Object.entries(e).every(([id, v]) => { const p = g.players.get(id); return !p || !p.inv || this._cost(p, v) <= (p.money || 0) + 650; }), (bad) => this._ledger(e, false, bad), 'bought something without the money');
+    const g = this.g, first = !this._books && g._late; this._books = true; if (first) this._ledger(e, true); else g._claim(() => Object.entries(e).every(([id, v]) => { const p = g.players.get(id); return !p || !p.inv || this._cost(p, v) <= (p.money || 0); }), (bad) => this._ledger(e, false, bad), 'bought something without the money');
   }
   _cost(p, v) { const i = p.inv, P = PLANT.prices; return (v[1] && v[1] !== i.primary ? P[v[1]] : 0) + (v[2] && v[2] !== 'pistol' && v[2] !== i.secondary ? P[v[2]] : 0) + (v[3] > i.armour + 1 ? P.armour : 0) + Math.max(0, v[4] - i.nades) * P.nade + (v[5] && !i.kit ? P.kit : 0); }
   _ledger(e, first, bad = false) {
     for (const [id, v] of Object.entries(e)) {
-      const p = this.g.players.get(id); if (!p) continue; if (!p.inv) this.initPlayer(p); const cost = this._cost(p, v); if (bad && cost > (p.money || 0) + 650) continue;
+      const p = this.g.players.get(id); if (!p) continue; if (!p.inv) this.initPlayer(p); const cost = this._cost(p, v); if (bad && cost > (p.money || 0) + 300) continue;   // (one kill I may not have heard of)
       const prevPrim = p.inv && p.inv.primary, prevSec = p.inv && p.inv.secondary;
       p.money = first ? v[0] : Math.max(0, (p.money || 0) - cost);
       p.inv = { primary: v[1] || null, secondary: v[2] || 'pistol', armour: v[3], nades: v[4], kit: !!v[5] };

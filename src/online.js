@@ -19,7 +19,7 @@ export const online = {
   _newRef(epoch, start, d1) {
     const past = this._refPast || (this._refPast = new Map()), old = this.ref; if (old) past.set(old.epoch, { sent: old.sent, tick: old.tick });
     if (this.plant) this.plant._got = this.plant._books = false; if (this.modeCtl) this.modeCtl._got = false;
-    this.brk.resetAll(true); this._tapes = new Map(); for (const p of this.players.values()) this._recount(p); this._claims = []; this._phases = []; this._dueT = 0; this._ending = false;
+    this.brk.resetAll(true); this._tapes = new Map(); for (const p of this.players.values()) this._recount(p); this._claims = []; this._phases = []; this._hostT = null; this._dueT = 0; this._ending = false;
     const R = this.ref = new Ref(this, epoch, start, d1, past.get(epoch)); R._pv = R.cur = R.init = this.brk.bits(); R.pieces = [{ s: R.init }];
     for (const p of this.players.values()) { if (p.ms) { p.alive = false; p.respawnAt = 0; } else { p.alive = false; p.rpos = [0, -50, 0]; } p.kitTold = false; }
     const early = this._refEarly || []; this._refEarly = []; for (const [t, d, from, at] of early) if (wall() - at < 6) this._refMail(t, d, from);
@@ -156,7 +156,7 @@ export const online = {
     if (q.zombie !== !!(M.infect && q.team === 'B')) return 'not infected'; if (!this.plant && !M.gun && !this.refGuns(t, q, [...q.guns, M.snipers ? q.nades : 0, q.arm], true)) return 'locked weapon';
     if (!L || q.afk || this.refRounds || this._countdown(k) || this._backInTime(t, L, q)) return null; return 'respawned too early';
   },
-  _backInTime(t, L, q) { const k = t.tick, wait = (this.modeCtl && this.modeCtl.refWait ? this.modeCtl.refWait(q, this.rules.respawn) : this.rules.respawn) * 120 - 40; return L.afk ? k >= L.from + wait : L.quit < Infinity ? k >= L.quit + wait : !!this.teams && q.team !== L.team; },
+  _backInTime(t, L, q) { const k = t.tick, wait = (this.modeCtl && this.modeCtl.refWait ? this.modeCtl.refWait(q, this.rules.respawn) : this.rules.respawn) * 120 - 40; if (L.afk) return k >= L.from + wait; const end = Math.min(L.quit, L.cut, L.death ? L.death.tick : Infinity); return end < Infinity ? k >= end + wait : !!this.teams && q.team !== L.team; },
   refLater(t, L, q) {
     const r = [], k = t.tick, R = this.ref; if (q.afk) return r;
     if (this.teams) r.push([() => { const p = this.players.get(t.id); return (p && p.team === q.team) || null; }, 'on the wrong team', 600]); else if (t.bot) r.push([() => this.players.has(t.id) || null, 'hidden bot', 600]);
@@ -166,8 +166,9 @@ export const online = {
     if (MODES[this.mode].infect) { r.push([() => this.modeCtl.st.r === q.lvl || null, 'wrong round', 360]); if (L && !this._countdown(k) && !(this._backInTime(t, L, q) && (q.zombie || L.afk))) r.push([() => this._newLife(k, L), 'respawned too early', 240]); }
     return r;
   },
-  // Every round everybody gets one new life. Starting again while nobody can shoot yet changes nothing, so that is fine too
-  _newLife(k, L) { const R = this.ref, w = R.win.find(w => w.a === R.round); if (k <= R.round - 60) return null; if (!L || L.from < R.round - 60) return true; return w && (w.b < Infinity ? k < w.b : R.clock > k + R.final) ? true : null; },
+  // Every round everybody gets one new life. Starting again after something that happened while nobody could shoot yet (a
+  // connection that hung) changes nothing, so that is fine too
+  _newLife(k, L) { const R = this.ref, w = R.win.find(w => w.a === R.round); if (k <= R.round - 60) return null; if (!L || L.from < R.round - 60) return true; const end = Math.min(k, L.quit, L.cut, L.death ? L.death.tick : Infinity); return w && (w.b < Infinity ? end < w.b : R.clock > k + R.final) ? true : null; },
   // was this body near q a moment ago (alive)?
   _was(p, q, r, dy = 2.5) { const R = this.ref, t = p && R.T.get(p.id); if (t && q) for (let k = t.tick; k > t.tick - 600; k -= 6) { const i = R.at(t, k), L = R.lifeAt(t, k); if (i < 0) break; if (!L || (L.death && k > L.death.tick)) continue; if (Math.hypot(t.H[i + 1] - q[0], t.H[i + 3] - q[2]) < r && Math.abs(t.H[i + 2] - q[1]) < dy) return true; } return false; },
   _gone(p) { return !p || !p.alive || p.afk || this.time - (p.diedT ?? -99) < 5; },
@@ -178,15 +179,16 @@ export const online = {
   // goes on as announced, but nobody gets anything for it here: no point, no money. Whoever caught the host at that three
   // times, and hears from somebody else that they did too, picks a new one (the old one can go on playing like everybody
   // else). One player alone can't bring a host down: it could be their own computer that missed something
-  _claim(ok, apply, why) { (this._claims || (this._claims = [])).push({ ok, apply, why, end: this.time + 3 }); this._hear(); },
-  _hear() { const Q = this._claims; while (Q && Q.length && Q === this._claims) { const c = Q[0]; let ok = false; try { ok = c.ok(); } catch (e) { } if (!ok && this.time < c.end) return; Q.shift(); if (!ok && this.time < (this._unsure || 0)) ok = true; if (!ok) this._strike(c.why); c.apply(!ok); } },
+  _claim(ok, apply, why, n = 1) { (this._claims || (this._claims = [])).push({ ok, apply, why, n, end: this._ear() + 3 }); this._hear(); },
+  _ear() { return this.ref ? this.ref.ear / 120 : this.time; },   // time that only passes while I can hear the others
+  _hear() { const Q = this._claims; while (Q && Q.length && Q === this._claims) { const c = Q[0]; let ok = false; try { ok = c.ok(); } catch (e) { } if (!ok && this._ear() < c.end) return; Q.shift(); if (!ok && this.time < (this._unsure || 0)) ok = true; if (!ok) this._strike(c.why, c.n); c.apply(!ok); } },
   _recent(map, id) { const l = (map.get(id) || []).filter(t => this.time - t < 300); map.set(id, l); return l; },
-  _strike(why) {
+  _strike(why, n = 1) {   // n: how clear a case it is
     const id = this.hostId; if (id === this.selfId) return; if (this.time < (this._unsure || 0)) return; console.warn('[online] the host said something that did not happen:', why);
-    this._recent(this._strikes || (this._strikes = new Map()), id).push(this.time); this.net.send('doubt', { h: id }); this._weigh();
+    const l = this._recent(this._strikes || (this._strikes = new Map()), id); for (let i = 0; i < n; i++) l.push(this.time); this.net.send('doubt', { h: id, n }); this._weigh();
   },
   _doubted(from, d) {
-    if (!d || d.h !== this.hostId || from === d.h || this.kicked.has(from)) return; const key = `${d.h} ${from}`, D = this._doubts || (this._doubts = new Map()); this._recent(D, key).push(this.time);
+    if (!d || d.h !== this.hostId || from === d.h || this.kicked.has(from)) return; const key = `${d.h} ${from}`, D = this._doubts || (this._doubts = new Map()), l = this._recent(D, key); for (let i = d.n === 2 ? 2 : 1; i > 0; i--) l.push(this.time);
     if (!this.isHost) this._weigh(); else { const all = this.net.peerIds().filter(id => this.players.has(id)); if (all.length > 1 && all.every(id => this._recent(D, `${this.selfId} ${id}`).length > 2)) this.handOver(); }   // everybody else says so? Then it's probably me
   },
   _weigh() {
@@ -203,11 +205,11 @@ export const online = {
     return this.teams ? Math.max(this.teamScore.A, this.teamScore.B) >= n : [...this.players.values()].some(p => p.kills >= n);
   },
   // a host who doesn't want to lose could simply never say that it's over
-  _overdue() { const o = this.match.phase === 'play' && !this._late && this._isOver(); if (!o) { this._dueT = 0; return; } this._dueT = this._dueT || this.time; if (this.time - this._dueT > 6) { this._dueT = this.time; this._strike('the match goes on although it is over'); } },
+  _overdue() { const o = this.match.phase === 'play' && this._isOver(); if (!o) { this._dueT = 0; return; } this._dueT = this._dueT || this._ear(); if (this._ear() - this._dueT > 6) { this._dueT = this._ear(); this._strike('the match goes on although it is over'); } },
   _teamSheet(ts) { if (!ts || this.refRounds || !this.teams || !this._late) return; const d = `${ts.A - this.teamScore.A} ${ts.B - this.teamScore.B}`; if (this._tsOf !== this.ref.epoch || (d === this._tsDiff && d !== '0 0')) { this._tsOf = this.ref.epoch; this.teamScore = { A: +ts.A || 0, B: +ts.B || 0 }; } this._tsDiff = d; },
   _flagClaim(d) {
     const f = this.flags && this.flags[d.t]; if (!f) return; const by = this.players.get(d.by), had = () => this.players.get(f.carrier), set = (bad) => { const ok = !bad && !(d.ev === 'capture' && f.bad); f.bad = d.s !== 'home' && (!!bad || !!f.bad); f.state = d.s; f.carrier = d.c || null; if (d.p && d.s !== 'carried') f.pos = d.p; f.dropAt = this.time; f.offT = 0; if (d.ev && ok) { this._flagScore(d.t, d.ev, d.by); this._flagEvent(d.t, d.ev, d.by); } };
-    if (!d.ev) { if ((d.s === f.state && (d.c || null) === f.carrier) || (this._claims && this._claims.length)) { f.offT = 0; f.of = this.ref.epoch; return; } if (this._late && f.of !== this.ref.epoch) { f.of = this.ref.epoch; set(); return; } f.offT = f.offT || this.time; if (this.time - f.offT > 4) { this._strike('a flag moved by itself'); set(true); } return; }
+    if (!d.ev) { if ((d.s === f.state && (d.c || null) === f.carrier) || (this._claims && this._claims.length)) { f.offT = 0; f.of = this.ref.epoch; return; } if (this._late && f.of !== this.ref.epoch) { f.of = this.ref.epoch; set(); return; } f.offT = f.offT || this._ear(); if (this._ear() - f.offT > 4) { this._strike('a flag moved by itself'); set(true); } return; }
     f.of = this.ref.epoch; this._claim(() => ({ take: () => f.state !== 'carried' && this._was(by, f.pos, FLAG.touch + 1.3), drop: () => f.state === 'carried' && (!had() || (this._gone(had()) && this._was(had(), d.p, 5, 60))),
       capture: () => f.state === 'carried' && f.carrier === d.by && this._was(by, this.map.flags[by.team], FLAG.capture + 1.3) && this.flags[by.team].state === 'home', return: () => f.state === 'dropped' && (d.by ? this._was(by, f.pos, FLAG.touch + 1.3) : this.time - f.dropAt > FLAG.returnTime - 4) }[d.ev] || (() => false))(), set, `flag: ${d.ev}`);
   },
@@ -243,7 +245,7 @@ export const online = {
       if (d.by && this.baseMode === 'tdm' && kt && l.team && kt !== l.team) { this.teamScore[kt]++; d.ts = kt; }
     }
     if (!v) return;
-    v.diedT = this.time; if (now) { v.alive = false; v.hp = 0; v.respawnAt = this.plant ? Infinity : this.time + (this.ctl('respawnTime', v) || this.rules.respawn); if (v.blink) { v.blink.dead = true; v.blink = null; } }
+    v.diedT = this.time; if (now) { v.alive = false; v.hp = 0; v.respawnAt = this.plant ? (this.plant.ph === 'buy' ? this.time + 0.3 : Infinity) : this.time + (this.ctl('respawnTime', v) || this.rules.respawn); if (v.blink) { v.blink.dead = true; v.blink = null; } }
     const i = R.at(l.t, d.tick), pos = i >= 0 ? [l.t.H[i + 1], l.t.H[i + 2], l.t.H[i + 3]] : [...this.posOf(v)], cash = k && k.money;
     if (d.w === 'lag') { if (this.plant) this.plant.onDeath(v, null, 'lag', pos); this.ctl('onLag', v); this.hud.feedText(v.isLocal ? 'Your connection dropped out for a moment' : `${v.name} lost connection for a moment`, '#aaa'); }
     else if (d.w === 'quit' && d.tick - l.hurt >= 600) { if (this.plant) this.plant.onDeath(v, null, 'quit', pos); this.ctl('onLag', v); }

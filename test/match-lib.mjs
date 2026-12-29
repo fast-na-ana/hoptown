@@ -20,14 +20,14 @@ const pilot = () => {
 };
 
 // notes who died how, and takes back what didn't count
-const watcher = () => { window.__deaths = []; const o = g.onDeath.bind(g); g.onDeath = (m) => { window.__deaths.push([(g.players.get(m.v) || {}).name, (g.players.get(m.k) || {}).name || '-', m.w].join('<')); o(m); }; const u = g._on_undo.bind(g); g._on_undo = (l, d) => { u(l, d); const s = [(g.players.get(l.t.id) || {}).name, d.w === 'quit' ? '-' : (g.players.get(d.by) || {}).name || '-', d.w].join('<'), i = window.__deaths.lastIndexOf(s); if (i >= 0) window.__deaths.splice(i, 1); }; };
+const watcher = () => { window.__deaths = []; window.__lives = []; const os = g.refLater.bind(g); g.refLater = (t, L, q) => { window.__lives.push([t.tick, (g.players.get(t.id) || { name: t.id }).name, q.team, q.zombie ? 'Z' : '-', q.lvl, 'before', L ? [L.team, L.zombie ? 'Z' : '-', L.lvl, L.from, 'quit', L.quit, 'cut', L.cut, 'death', L.death && L.death.tick, L.death && L.death.w].join(' ') : 'none', 'round', g.ref.round].join(' ')); return os(t, L, q); }; const od = g._on_death.bind(g); g._on_death = (l, d) => { if (d.w === 'lag' && l.t.id === g.selfId) window.__lags = (window.__lags || 0) + 1; od(l, d); }; const o = g.onDeath.bind(g); g.onDeath = (m) => { window.__deaths.push([(g.players.get(m.v) || {}).name, (g.players.get(m.k) || {}).name || '-', m.w].join('<')); o(m); }; const u = g._on_undo.bind(g); g._on_undo = (l, d) => { u(l, d); const s = [(g.players.get(l.t.id) || {}).name, d.w === 'quit' ? '-' : (g.players.get(d.by) || {}).name || '-', d.w].join('<'), i = window.__deaths.lastIndexOf(s); if (i >= 0) window.__deaths.splice(i, 1); }; };
 
 export class Match {
   // o: { names, map, mode, bots, lag: ms per player, late: names that come later, rules }
   static async start(o) { const m = new Match(); Object.assign(m, { lag: o.names.map(() => 40), P: [], ids: [], net: [], W: 1000, log: [], jitter: 25, frozen: new Set(), stuckUp: new Set(), stuckDown: new Set() }, o, { names: [] }); m.b = await browser(); m.room = 'M' + process.pid + (Date.now() % 1e5); for (const n of o.names) { await m.join(n); if (m.P.length === 1) await m.step(20); } return m; }   // the first one is the host
   async join(n) {
     const p = await this.b.newPage(), i = this.P.length; await p.setViewport({ width: 320, height: 180 });
-    p.on('pageerror', e => this.log.push(`${n}: ${e.message.slice(0, 300)}`)); p.on('console', m => { const t = m.text(); if ((m.type() === 'error' || /\[ref\]|\[online\]|\[net\]/.test(t)) && !/Failed to load|WebGL|GL Driver/.test(t)) this.log.push(`${n}: ${t.slice(0, 300)}`); });
+    p.on('pageerror', e => this.log.push(`${n}: ${e.message.slice(0, 300)}`)); p.on('console', m => { const t = m.text(); if ((m.type() === 'error' || /\[ref\]|\[online\]|\[net\]/.test(t)) && !/Failed to load|WebGL|GL Driver/.test(t)) this.log.push(`${n}: ${t.slice(0, /crash/.test(t) ? 700 : 300)}`); });
     await p.goto(`http://localhost:${process.env.PORT || 8123}/index.html?test&nopreview&local=1&room=${this.room}`, { waitUntil: 'load' });
     const id = await p.evaluate(async (o, wall) => {
       const $ = (q) => document.querySelector(q); $('#bots').value = o.bots; $('#room').value = o.room; $('#name').value = o.n; const old = window.__clockwork.wall; window.__wall = wall; window.__clockwork.wall = () => window.__wall;
@@ -35,18 +35,18 @@ export class Match {
       if (o.first) g.applyMatchSettings(o.map, o.mode, false, o.rules || null); let OUT = [], f = 0; window.__bytes = {};
       g.net._ship = (t, d, to) => { const s = JSON.stringify(d); for (const z of to ? [to] : g.net.peerIds()) { const extra = window.__route ? window.__route(t, z, d) : 0; if (extra === null) continue; window.__bytes[t] = (window.__bytes[t] || 0) + s.length; OUT.push([t, s, z, extra]); } };
       const idle = async () => { for (let q = 0; q < 4; q++) { while (g.ref && g.ref.busy.size) await Promise.all([...g.ref.busy]); await g.net._out; await Promise.all([...g.net._in.values()]); } };
-      window.__frames = async (k, w, inbox = []) => { for (const m of inbox) { window.__wall = Math.max(window.__wall, m[3]); g.net._got(m[0], JSON.parse(m[1]), m[2]); } await idle(); for (let i = 0; i < k; i++) { f++; window.__wall += Math.max(0, w - window.__wall) / (k - i); if (window.__pilot) window.__pilot(); U(1 / 60); } await idle(); const o = OUT; OUT = []; return o; };
+      window.__frames = async (k, w, inbox = []) => { for (const m of inbox) { window.__wall = Math.max(window.__wall, m[3]); g.net._got(m[0], JSON.parse(m[1]), m[2]); } await idle(); for (let i = 0; i < k; i++) { f++; window.__wall += Math.max(0, w - window.__wall) / (k - i); if (window.__pilot) window.__pilot(); try { U(1 / 60); } catch (e) { console.error('[crash] ' + e.stack.replace(/\(?http:\S*\//g, '(')); } } await idle(); const o = OUT; OUT = []; return o; };
       return g.selfId;
     }, { n, room: this.room, bots: this.bots || 0, first: i === 0, map: this.map || 'drill', mode: this.mode || 'ffa', rules: this.rules }, this.W);
     this.P.push(p); this.ids.push(id); this.names.push(n); this.net.push([]); return i;
   }
   all(fn, ...a) { return Promise.all(this.P.map((p, i) => (this.gone && this.gone.has(i) ? null : p.evaluate(fn, ...a, i)))); }
-  // 50 ms for everybody
+  // 50 ms for everybody. A connection that hangs holds everything back and then delivers it all at once
   async step(n = 1) {
     for (; n > 0; n--) {
       this.W += 0.05; const now = this.W;
-      const out = await Promise.all(this.P.map((p, j) => { if (this.frozen.has(j) || (this.gone && this.gone.has(j))) return []; const due = this.net[j].filter(m => m[3] <= now).sort((a, b) => a[3] - b[3]); this.net[j] = this.net[j].filter(m => m[3] > now); return p.evaluate((w, m) => window.__frames(3, w, m), now, due); }));
-      out.forEach((o, i) => { for (const [t, d, z, extra] of o) { const j = this.ids.indexOf(z); if (j < 0) continue; const ms = (this.lag[i] ?? 40) + Math.random() * this.jitter + extra; const k = i + '>' + j, at = Math.max((this.last || (this.last = {}))[k] || 0, now + ms / 1000 + (this.stuckUp.has(i) ? 1 : 0) + (this.stuckDown.has(j) ? 1 : 0)); if (!extra && !this.mixed) this.last[k] = at + 1e-6; this.net[j].push([t, d, this.ids[i], at]); } });   // a direct link keeps the order, a relay may not (`mixed`)
+      const out = await Promise.all(this.P.map((p, j) => { if (this.frozen.has(j) || (this.gone && this.gone.has(j))) return []; const here = (m) => m[3] <= now && !this.stuckDown.has(j) && !this.stuckUp.has(this.ids.indexOf(m[2])), due = this.net[j].filter(here).sort((a, b) => a[3] - b[3]).map(m => [m[0], m[1], m[2], Math.max(m[3], now - 0.05)]); this.net[j] = this.net[j].filter(m => !here(m)); return p.evaluate((w, m) => window.__frames(3, w, m), now, due); }));
+      out.forEach((o, i) => { for (const [t, d, z, extra] of o) { const j = this.ids.indexOf(z); if (j < 0) continue; const ms = (this.lag[i] ?? 40) + Math.random() * this.jitter + extra; const k = i + '>' + j, at = Math.max((this.last || (this.last = {}))[k] || 0, now + ms / 1000); if (!extra && !this.mixed) this.last[k] = at + 1e-6; this.net[j].push([t, d, this.ids[i], at]); } });   // a direct link keeps the order, a relay may not (`mixed`)
     }
   }
   async ready(n = this.P.length, phase = 'play', bots = this.bots || 0) {
@@ -57,7 +57,7 @@ export class Match {
   // what everybody thinks happened
   report() {
     return this.all(() => { const R = g.ref, nm = (id) => (g.players.get(id) || { name: id }).name, w = {}, deaths = []; for (const t of R.T.values()) { const k = Object.entries(t.refused); if (k.length) w[nm(t.id)] = Object.fromEntries(k); }
-      return { me: g.local.name, host: nm(g.hostId), epoch: R.epoch, desync: R.desync, fouls: R.fouls, undone: R.undone, lies: R.lies, pushed: R.pushed, refused: w, whys: R.whys, book: R.book.map(b => [b[0], nm(b[1]), b[2], JSON.stringify(b[3] || '')].join(' ')), cuts: R.cuts, sheet: Object.fromEntries([...g.players.values()].map(p => [p.name, [p.kills, p.deaths, p.score, p.team || 0, p.gg || 0].join('/')])), ts: g.teamScore, deaths: (window.__deaths || []).slice(), bytes: window.__bytes, clock: Math.round(R.clock), pos: Object.fromEntries([...R.T.values()].map(t => [nm(t.id), t.ms.pos.map(v => +v.toFixed(2)).join(',')])), alive: Object.fromEntries([...g.players.values()].map(p => [p.name, p.alive])) }; });
+      return { me: g.local.name, host: nm(g.hostId), epoch: R.epoch, desync: R.desync, fouls: R.fouls, undone: R.undone, lies: R.lies, pushed: R.pushed, refused: w, whys: R.whys, book: R.book.map(b => [b[0], nm(b[1]), b[2], JSON.stringify(b[3] || '')].join(' ')), cuts: R.cuts, lags: window.__lags || 0, sheet: Object.fromEntries([...g.players.values()].map(p => [p.name, [p.kills, p.deaths, p.score, p.team || 0, p.gg || 0].join('/')])), ts: g.teamScore, deaths: (window.__deaths || []).slice(), lives: window.__lives || [], bytes: window.__bytes, clock: Math.round(R.clock), pos: Object.fromEntries([...R.T.values()].map(t => [nm(t.id), t.ms.pos.map(v => +v.toFixed(2)).join(',')])), alive: Object.fromEntries([...g.players.values()].map(p => [p.name, p.alive])) }; });
   }
   watch() { return this.all(watcher); }
   watchOne(i) { return this.P[i].evaluate('(' + watcher + ')(); (' + pilot + ')()'); }

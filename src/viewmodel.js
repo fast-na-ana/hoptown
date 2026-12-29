@@ -80,7 +80,7 @@ export class ViewModel {
   get busy() { return this.action === 'slash' || this.action === 'quick' || this.action === 'stab'; }
 
   // the infected use their claws instead of a knife
-  setClaws(on) { if (this.claws === on) return; this.claws = on; if (this.current === 'knife') this._show('knife'); }
+  setClaws(on) { if (this.claws === on) return; if (this.current === 'knife' && this.action) { this.action = null; this._resetParts(); } this.claws = on; if (this.current === 'knife') this._show('knife'); }   // (you may turn in the middle of looking at your knife)
   // what is in the melee slot right now
   get blade() { return this.claws ? 'claws' : this.melee; }
   setMelee(id, quiet) { this.melee = id; this.combo = -1; if (this.current !== 'knife' || this.claws) return; this._show('knife'); if (!quiet) this._start('equip', TIMES[id].equip); else this.action = null; }

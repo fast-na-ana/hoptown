@@ -31,14 +31,21 @@ const crc = (p) => (hash(p.join()) >>> 0) % 46656;   // a body's place in three 
 
 export class Ref {
   constructor(g, epoch, start, d1 = 90, past = null) {
-    Object.assign(this, { g, net: g.net, epoch, start, aim: start, D1: d1, HOP: Math.round(d1 * 0.46), S: new Map(), T: new Map(), E: [], wait: [], done: [], booms: new Map(), deeds: [], probe: [], noWin: new Set(), whys: {}, book: [], news: [], checks: [], win: [], pieces: [], late: [], slow: [], lazy: [], init: null, _pv: null, open: 0, busy: new Set(), voids: new Map(), heard: new Map(), left: new Map(), mine: [], claims: new Map(), lies: 0, missed: -9999, pushed: 0, undone: 0, cuts: 0, desync: 0, fouls: 0, over: INF, now: null, cur: null });
-    this.look = Math.round(d1 * 0.8); this.sent = past ? past.sent : 0; this.heardTo = this.sent - 1; this.me = this.stream(g.selfId); this.me.on = true; this.me.nx = this.sent;
+    Object.assign(this, { g, net: g.net, epoch, start, aim: start, D1: d1, HOP: Math.round(d1 * 0.46), S: new Map(), T: new Map(), E: [], wait: [], done: [], booms: new Map(), deeds: [], probe: [], noWin: new Set(), whys: {}, book: [], news: [], checks: [], win: [], pieces: [], late: [], slow: [], lazy: [], init: null, _pv: null, open: 0, busy: new Set(), voids: new Map(), heard: new Map(), left: new Map(), mine: [], claims: new Map(), lies: 0, missed: -9999, pushed: 0, undone: 0, cuts: 0, desync: 0, fouls: 0, hung: null, spareT: 360, ear: 0, over: INF, now: null, cur: null });
+    this.lastIn = this.lastUp = this.clock; this.look = Math.round(d1 * 0.8); this.sent = past ? past.sent : 0; this.heardTo = this.sent - 1; this.me = this.stream(g.selfId); this.me.on = true; this.me.nx = this.sent;
     this.tick = this.from = Math.max(past ? past.tick : 0, Math.floor(this.clock)); this.me.kEnd = this.tick;
   }
   job(p) { this.busy.add(p); p.catch(e => console.error('[ref]', e)).then(() => this.busy.delete(p)); return p; }
   get clock() { return (clockwork.wall() - this.start) * 120; }
   get peers() { return this.net.peerIds().filter(id => !this.g.kicked.has(id)); }
   get final() { return this.D1 + Math.max(0, this.peers.length - 1) * this.HOP; }   // after this nobody can bring a message any more
+  // Nothing from anybody for a moment? Then it's my own connection (or my computer) that hung. Whatever comes in right after
+  // that was sent in time, and nobody else is to blame for it. (If everybody else belongs to one gang they can fake this, so
+  // it only goes so far: 1.7 s at once, and an eighth of the time altogether)
+  hear() {
+    const c = this.clock, gap = c - this.lastIn - 12; if (gap > 18) { const n = Math.min(gap, 200, this.spareT); this.spareT -= n; this.hung = { n, till: c + gap + 60 }; } this.lastIn = Math.max(this.lastIn, c);
+  }
+  get slack() { const h = this.hung; return h && this.clock < h.till ? h.n : 0; }
   // the host's clock, as well as I know it: creep towards it, so nobody's game stutters
   setClock(start, dt) { if (start !== undefined) this.aim = start; const d = this.aim - this.start; this.start += Math.abs(d) > 0.6 ? d : clamp(d, -0.03 * dt, 0.03 * dt); }
 
@@ -102,17 +109,18 @@ export class Ref {
 
   // ---------------------------------------------------------------- somebody's message, directly or passed on
   async recv(x, b, s, v, via) {
-    const at = this.clock, me = this.g.selfId; if (x === me || typeof b !== 'string' || b.length > 60000 || this.g.kicked.has(x)) return; if (this.left.has(x)) { if (via !== x && at - this.left.get(x) < 1800) return; this.left.delete(x); }   // (the last words of somebody who has left)
+    const at = this.clock, me = this.g.selfId; this.hear(); const slack = this.slack; if (x === me || typeof b !== 'string' || b.length > 60000 || this.g.kicked.has(x)) return; if (this.left.has(x)) { if (via !== x && at - this.left.get(x) < 1800) return; this.left.delete(x); }   // (the last words of somebody who has left)
     let d; try { d = unwrap(b); } catch { return; } const [, n, k0, k, acks, list] = d; if (!Array.isArray(d) || !Array.isArray(list) || !Number.isInteger(n) || !Number.isInteger(k0) || !Number.isInteger(k) || k < k0 || k - k0 > FREEZE + 240 || k0 < 0 || n < 0) return;
     const st = this.stream(x), had = st.P.get(n); if (n >= st.bad || (had && had.b === b) || (st.on && n < st.nx && !had)) return;
     if (!(await this.net.verify(x, b, s))) return this.no(this.body(via), 'forged message');
     const who = []; for (const y of Array.isArray(v) ? v.slice(0, 16) : []) if (y[0] !== x && y[0] !== me && !who.some(z => z[0] === y[0]) && await this.net.verify(y[0], 'got ' + s, y[1])) who.push(y);
     const p = { n, b, s, k0, k, acks: acks || {}, list, v: who, at }, have = st.P.get(n); if (have) { if (have.b !== b) this.twoFaced(st, p); return; }
     // late? Standing still at the start of a message is free: it is what a frozen computer says, and it gains nothing
-    let first = k; for (const [, mv, ops] of list) { let c = k0; const u = atob(String(mv)); for (let i = 0; i < u.length;) { const bits = u.charCodeAt(i + 1); if (bits < 128 && (bits & 5 || u.charCodeAt(i + 2) !== 128 || u.charCodeAt(i + 3) !== 128)) { first = Math.min(first, c); break; } c += u.charCodeAt(i); i += bits & 16 ? 10 : 8; } if (Array.isArray(ops)) for (const o of ops) if (o[1] !== 'S' && o[1] !== 'D' && o[1] !== 'V') first = Math.min(first, k0 + int(o[0])); }
-    const lateBy = at - first - 6, old = this.stale(st, p) - 12, room = this.D1 + who.length * this.HOP;
-    if (Math.max(lateBy, old) > room) { this.missed = at; return this.no(this.body(x), lateBy >= old ? 'message too late' : 'picture too old', [n, k0, k, Math.round(lateBy), Math.round(old), room, via === x ? 'direct' : via]); }
-    st.P.set(n, p); if (Math.max(lateBy, old) > this.D1 - 30 || who.length) this.job(this.push(st, p)); else this.lazy.push([st, p, at + this.D1 - 36]);
+    // (and so is the last twentieth of a second before that)
+    let first = k; for (const [, mv, ops] of list) { let c = k0, f = k; const u = atob(String(mv)); for (let i = 0; i < u.length;) { const n = u.charCodeAt(i), bits = u.charCodeAt(i + 1); if (bits < 128 && (bits & 5 || u.charCodeAt(i + 2) !== 128 || u.charCodeAt(i + 3) !== 128)) f = Math.min(f, c); else if (n > 60 && c - k0 <= 8) f = k; c += n; i += bits & 16 ? 10 : 8; } first = Math.min(first, f); if (Array.isArray(ops)) for (const o of ops) if (o[1] !== 'S' && o[1] !== 'D' && o[1] !== 'V') first = Math.min(first, k0 + int(o[0])); }
+    const lateBy = at - first - 6, old = this.stale(st, p) - 12, room = this.D1 + who.length * this.HOP, late = Math.max(lateBy, old);
+    if (late > room + slack) { this.missed = at; return this.no(this.body(x), lateBy >= old ? 'message too late' : 'picture too old', [n, k0, k, Math.round(lateBy), Math.round(old), room, via === x ? 'direct' : via]); }
+    st.P.set(n, p); if (late > room) { } else if (late > this.D1 - 30 || who.length) this.job(this.push(st, p)); else this.lazy.push([st, p, at + this.D1 - 36]);
     this.now = Math.max(this.clock, at); this.feed(st); this.now = null; if (this.dirty) this.count(); this.resolve(); this.home();
   }
   // Shooting at an old picture: how long ago did everybody else see the target move on from it? (Unless it was my own connection that was stuck.)
@@ -146,7 +154,7 @@ export class Ref {
       if (!p) {
         let i = INF; for (const n of st.P.keys()) if (n > st.nx && n < i) i = n;
         if (i === INF) { if (this.clock - st.kEnd > FREEZE + this.final + 12) this.cut(st, st.nx); return; }
-        p = st.P.get(i); if (this.clock - p.k0 <= this.final + 12) return; this.cut(st, st.nx, i); for (let j = st.nx; j < i; j++) st.fps.set(j, st.fps.get(j - 1) || 0); st.nx = i;
+        p = st.P.get(i); if (this.clock - p.k0 <= this.final + 12 + this.slack) return; this.cut(st, st.nx, i); for (let j = st.nx; j < i; j++) st.fps.set(j, st.fps.get(j - 1) || 0); st.nx = i;
       }
       if (p.k0 < st.kEnd) { this.cut(st); st.fps.set(st.nx, 1); st.nx++; continue; }
       if (p.k0 > st.kEnd) { this.cut(st); for (const t of st.bodies.values()) { t.q.push([p.k0 - st.kEnd, 128, 0, 0, 0, 0, 0]); this.pump(t); } st.kEnd = p.k0; }
@@ -179,7 +187,7 @@ export class Ref {
       while (o[0] > 0 && t.tick < max) { o[0]--; this.step(t, o[2], o[3], o[1], o[4], o[6], o[5]); } if (o[0] > 0) { this.no(t, 'clock too fast'); break; } }
     t.q.splice(0, i);
   }
-  cut(st, n, to) { this.missed = this.clock; let hit = false; for (const t of st.bodies.values()) { this.pump(t); const L = this.life(t); if (L && L.cut > st.kEnd) { L.cut = st.kEnd; hit = true; } } if (hit) { this.dirty = true; this.cuts++; } if (hit || to) { st.told = { w: st.id, k: st.kEnd, n, to, e: this.epoch }; this.net.send('cut', st.told, st.id); } }
+  cut(st, n, to) { this.missed = this.clock; st.gap = st.kEnd; let hit = false; for (const t of st.bodies.values()) { this.pump(t); const L = this.life(t); if (L && L.cut > st.kEnd) { L.cut = st.kEnd; hit = true; } } if (hit) { this.dirty = true; this.cuts++; } if (hit || to) { st.told = { w: st.id, k: st.kEnd, n, to, e: this.epoch }; this.net.send('cut', st.told, st.id); } }
 
   // Somebody says that for them my life is over. That can be true: my connection hung and they never had one of my messages
   // in time (they say which one, `n`), or I missed something myself. It can also be a lie, or a computer that thinks its
@@ -187,16 +195,17 @@ export class Ref {
   // others don't say the same, it isn't true. And where nobody else is there to ask, it may cost me a life now and then,
   // when nothing is going on, but never one after the other
   told(from, d) {
-    const me = this.body(this.g.selfId), L = this.life(me), c = this.clock, all = this.peers; if (!d || d.w !== this.g.selfId || d.e !== this.epoch || !L || L.death || !(d.k >= L.from) || !all.includes(from)) return;
+    const me = this.body(this.g.selfId), c = this.clock, all = this.peers; if (!d || d.w !== this.g.selfId || d.e !== this.epoch || !all.includes(from)) return;
+    const mine = (Number.isInteger(d.n) ? [...this.me.bodies.values()] : [me]).map(t => this.life(t)).filter(l => l && d.k >= l.from && !(l.death && l.death.tick <= d.k)), L = this.life(me); if (!mine.length) return;   // (a missing message ends the lives of my bots too)
     const n = Number.isInteger(d.n) ? d.n : null, m = n === null ? null : this.mine.find(m => m[0] === n); let q = this.claims.get(from); if (!q || c - q.last > 300 || q.k !== d.k) { if (c - d.k > this.final + 600 || (n !== null && (!m || Math.abs(m[1] - d.k) > 24))) { this.lies++; return; } this.claims.set(from, q = { first: c, k: d.k }); } q.last = c;
     const others = all.filter(z => { const y = this.claims.get(z); return !y || c - y.last > 300; }).length, alone = all.length < 2, own = c - this.missed < 1800; let ok = false;
-    if (!alone && !others) ok = true; else if (n !== null && !this.fine(n)) ok = !alone || this.spare(me, L, false); else if (alone && c - q.first > 400 && this.spare(me, L, !own)) { if (own) ok = true; else { this.act(me, ['D']); return; } }
+    if (!alone && !others) ok = true; else if (n !== null && !this.fine(n)) ok = !alone || this.spare(me, L, false); else if (alone && c - q.first > 400 && this.spare(me, L, !own)) { if (own) ok = true; else { for (const l of mine) this.act(l.t, ['D']); return; } }
     if (!ok) { this.lies++; return; }
-    const k = alone || others ? d.k : Math.max(...all.map(z => this.claims.get(z).k)); L.cut = Math.min(L.cut, Math.max(L.from, int(k))); if (n !== null) this.voids.set(n, Math.min(d.to ?? INF, this.sent)); this.count();
+    const k = alone || others ? d.k : Math.max(...all.map(z => this.claims.get(z).k)); for (const l of mine) l.cut = Math.min(l.cut, Math.max(l.from, int(k))); if (n !== null) this.voids.set(n, Math.min(d.to ?? INF, this.sent)); this.count();
   }
   // how often I give in without being sure: twice at once, then every 40 s, or whenever I haven't been fighting for a while
   spare(t, L, calmOnly) {
-    const c = this.clock, calm = c - Math.max(L.hurt, t.lastShot) > 480, b = this.budget || (this.budget = { n: 2, at: c, last: -9999 }); b.n = Math.min(2, b.n + (c - b.at) / 4800); b.at = c;
+    const c = this.clock, calm = !L || !!L.death || c - Math.max(L.hurt, t.lastShot) > 480, b = this.budget || (this.budget = { n: 2, at: c, last: -9999 }); b.n = Math.min(2, b.n + (c - b.at) / 4800); b.at = c;
     if (calmOnly ? !calm || b.n < 1 : b.n < 1 && !(calm && c - b.last > 1200)) return false; b.n = Math.max(0, b.n - 1); b.last = c; return true;
   }
   isVoid(n) { if (n < 0) return false; for (const [a, b] of this.voids) if (n >= a && n < b) return true; return false; }
@@ -243,7 +252,7 @@ export class Ref {
     if (k === 'W') { const w = o[1]; if (w !== 'knife' && !t.own.includes(w)) return this.no(t, 'locked weapon'); if (time < t.reloadUntil) t.reloadUntil = 0; t.weapon = w; t.nextShot = Math.max(t.nextShot, time + 0.22); t.bloom = 0; t.burstN = 0; return; }
     if (k === 'Z') { const w = o[1]; if (!g.plant || !Object.keys(PLANT.silencers).includes(w) || w !== t.weapon || time < t.reloadUntil - SLACK || t.tick - t.lastShot < PLANT.silencerTime * 72 - 12) return this.no(t, 'silencer without the time it takes'); t.sil = { ...t.sil, [w]: !!o[2] }; t.ws = {}; this.seen(t, 'sil', { w, on: !!o[2] }); return true; }
     if (k === 'R') { const W = this.W(t); if (W.melee || t.mag[t.weapon] >= W.mag || time < t.reloadUntil) return; t.burstN = 0; t.reloadStart = time; t.reloadBase = t.mag[t.weapon]; t.reloadUntil = time + (W.shells ? W.reloadStart + (W.mag - t.mag[t.weapon]) * W.reload + W.reloadEnd : W.reload); t.reloadW = t.weapon; return; }
-    if (k === 'K') { const v = [num(o[1]), num(o[2]), num(o[3])], key = `${o[4]} ${o[5]}`; if (hypot(...v) > 16) return this.no(t, 'pushed by nobody'); for (const i of [0, 1, 2]) t.ms.vel[i] += v[i]; t.ms.onGround = false; if (t.st !== this.me) this.check(t, () => { const b = this.booms.get(key), T = this.T.get(o[4]); if (!T || T.st.bad < INF) return true; if (!b) return null; const w = b.push.get(t.id); return b.seen.has(t.id) ? !!w && [0, 1, 2].every(i => w[i] === v[i]) && !(b.used || (b.used = new Set())).has(t.id) && !!b.used.add(t.id) : null; }, 'pushed by nobody'); return; }
+    if (k === 'K') { const v = [num(o[1]), num(o[2]), num(o[3])], key = `${o[4]} ${o[5]}`; if (hypot(...v) > 16) return this.no(t, 'pushed by nobody'); for (const i of [0, 1, 2]) t.ms.vel[i] += v[i]; t.ms.onGround = false; if (t.st !== this.me) this.check(t, () => { const b = this.booms.get(key), T = this.T.get(o[4]); if (!T || T.st.bad < INF) return true; if (!b) return Math.abs(t.tick - T.st.gap) < 900 || null; const w = b.push.get(t.id); return b.seen.has(t.id) ? !!w && [0, 1, 2].every(i => w[i] === v[i]) && !(b.used || (b.used = new Set())).has(t.id) && !!b.used.add(t.id) : null; }, 'pushed by nobody'); return; }
     if (L.afk) return this.no(t, 'in the AFK box'); if (L.quit < INF) return;
     if (k === 'F') return this.fire(t, o, L, time);
     if (k === 'H') return this.swing(t, o, L, time);
@@ -264,7 +273,7 @@ export class Ref {
   number(t) { const n = t.lastNo === t.tick ? ++t.inTick : (t.inTick = 0); t.lastNo = t.tick; return t.tick * 16 + Math.min(15, n); }
   eye(t) { const p = t.ms.pos; return [p[0], p[1] + (t.ms.crouching ? PLAYER.crouchEye : PLAYER.eye), p[2]]; }
   seen(t, kind, x) { if (t.st === this.me) this.news.push([kind, t.id, x]); else t.fx.push([t.tick, kind, x]); }   // for the screen: other people's things show up when their picture gets there
-  check(t, ask, why, more = 90) { this.checks.push({ t, L: this.life(t), tick: t.tick, end: this.clock + this.final + more, ask, why }); }
+  check(t, ask, why, more = 90) { this.checks.push({ t, L: this.life(t), tick: t.tick, end: this.ear + this.final + more, ask, why }); }
 
   known(t, L) { return t.st !== this.me || t.bot || !!L; }
   spawn(t, o, L) {
@@ -288,7 +297,7 @@ export class Ref {
     const cp = cos(pitch), d0 = [-sin(yaw) * cp, sin(pitch), -cos(yaw) * cp], n = W.pellets || 1, rays = []; this.see(t); for (let i = 0; i < n; i++) rays.push(this.trace(eye, this.jitter(d0, n > 1 ? s + W.pelletCone : s, rnd), W, w)); if (me) this.home();
     t.mag[w]--; t.nextShot = Math.max(t.nextShot + W.interval, time + W.interval * 0.5); if (t.nextShot < time) t.nextShot = time + W.interval; if (W.burst) { t.burstN++; if (t.burstN >= W.burst || t.mag[w] <= 0) { t.burstN = 0; t.nextShot = time + W.interval + W.burstDelay; } }
     t.bloom = Math.min(W.bloomMax, t.bloom + W.bloomPerShot); t.lastShot = t.tick; L.prot = Math.min(L.prot, t.tick); L.shot = true;
-    const shot = { by: t.id, no, w, W, eye, rays, view: this.views(t, o[3]), T: t.tick, born: t.tick, SL: L, pn: me ? this.sent : -1, at: this.clock, touch: new Set() };
+    const shot = { by: t.id, no, w, W, eye, rays, view: this.views(t, o[3]), T: t.tick, born: t.tick, SL: L, pn: me ? this.sent : -1, at: this.ear, touch: new Set() };
     for (const r of rays) for (const p of r.pieces) this.g.brk.refHit(p, W.damage, t.id);
     this.wait.push(shot); this.resolve(); if (me) { o[3] = o[3].filter(x => shot.touch.has(x[0])); shot.view = shot.view.filter(x => shot.touch.has(x[0])); }   // only what the shot went near has to be told
     this.seen(t, 'shot', shot); return shot;
@@ -312,17 +321,17 @@ export class Ref {
     if (time < t.nextMelee - SLACK) return this.no(t, 'swinging too fast');
     const M = this.blade(t), quick = t.weapon !== 'knife', me = t.st === this.me, yaw = num(o[1]) / YQ, pitch = num(o[2]) / PQ, cp = cos(pitch), d = [-sin(yaw) * cp, sin(pitch), -cos(yaw) * cp], eye = this.eye(t), range = M.range + (quick ? this.W(t).reach || 0 : 0);
     t.nextMelee = Math.max(t.nextMelee, time) + M.cooldown; t.nextShot = Math.max(t.nextShot, time + (quick ? 0.32 : 0)); t.reloadUntil = 0; L.prot = Math.min(L.prot, t.tick); L.shot = true;
-    const s = { swing: true, by: t.id, no: this.number(t), w: 'knife', M, eye, d, range, n: L.zombie ? 60 : M.damage, view: this.views(t, o[3]), T: t.tick, born: t.tick, SL: L, pn: me ? this.sent : -1, at: this.clock, pv: t.pv, touch: new Set() };
+    const s = { swing: true, by: t.id, no: this.number(t), w: 'knife', M, eye, d, range, n: L.zombie ? 60 : M.damage, view: this.views(t, o[3]), T: t.tick, born: t.tick, SL: L, pn: me ? this.sent : -1, at: this.ear, pv: t.pv, touch: new Set() };
     this.wait.push(s); this.resolve(); if (me) { const hit = [...s.touch][0]; o[3] = o[3].filter(x => x[0] === hit); s.view = s.view.filter(x => x[0] === hit); }
     if (!s.view.length) { this.see(t); const h = this.g.world.raycast(eye[0], eye[1], eye[2], d[0], d[1], d[2], range + 0.5); if (h && h.box.brk) this.g.brk.refHit(h.box.brk, 60, t.id); s.wall = h; if (me) this.home(); }
     this.seen(t, 'swing', s); return s;
   }
-  blast(b) { Object.assign(b, { boom: true, seen: new Set(), push: new Map(), at: this.clock, pn: b.pn ?? -1 }); this.booms.set(`${b.by} ${b.no}`, b); this.wait.push(b); this.world(b.pv); if (b.w === 'charge') this.g.brk.refBlast(b.pos, null, PLANT.blastRadius, 1500); else this.g.brk.refBlast(b.pos, b.by); this.home(); this.news.push(['boom', b.by, b]); }
+  blast(b) { Object.assign(b, { boom: true, seen: new Set(), push: new Map(), at: this.ear, pn: b.pn ?? -1 }); this.booms.set(`${b.by} ${b.no}`, b); this.wait.push(b); this.world(b.pv); if (b.w === 'charge') this.g.brk.refBlast(b.pos, null, PLANT.blastRadius, 1500); else this.g.brk.refBlast(b.pos, b.by); this.home(); this.news.push(['boom', b.by, b]); }
 
   // A shot is settled once this computer has everybody's movement up to the moment the shooter was looking at. An
   // explosion is settled for each player where they really were when it went off
   resolve() {
-    if (this.settling) return; this.settling = true; const c = this.clock, later = [];
+    if (this.settling) return; this.settling = true; const c = this.ear, later = [];
     for (const s of this.wait) {
       if (s.boom) { for (const x of this.T.values()) if (!s.seen.has(x.id) && x.tick >= s.T) { s.seen.add(x.id); this.scorch(s, x); } if (c - s.at < this.final + 420) later.push(s); continue; }
       this.without(s); if (s.view.some(([id, k, a]) => { const x = this.T.get(id); return x && x.tick < Math.max(k, a); }) && c - s.at < this.final + 60) { later.push(s); continue; } this.settle(s); this.done.push(s);
@@ -386,21 +395,22 @@ export class Ref {
   get round() { for (let i = this.win.length - 1; i >= 0; i--) if (this.win[i].m && this.win[i].a) return this.win[i].a; return 0; }   // when the last round began (0: this mode has none, or it's the first)
   held(k, team, what) { for (const w of this.win) if (w[what] && (w[what] === 'AB' || !team || w[what].includes(team)) && k >= w.a + (what === 'm' ? w.a ? 180 : 60 : 0) && k < Math.min(w.b, w.a + 2400) - 30) return true; return false; }
   hostSays(t, k, o, at = t.tick) {
-    if (k === 'Q') { const list = (Array.isArray(o[1]) ? o[1] : []).slice(0, 6), out = []; for (const [a, b, m, f] of list) { const had = this.win.find(w => w.a === a); if (!Number.isFinite(a) || (a !== 0 && !this.g.refRounds) || (!had && a !== 0 && a < at - 24) || this.noWin.has(a)) continue; let e = Number.isFinite(b) ? b : INF; if (had) e = e > had.b ? had.b : e < had.b ? Math.max(e, at - 24) : e; const w = { a, b: e, m: had ? had.m : String(m || ''), f: had ? had.f : String(f || '') }; out.push(w); if (!had && t.st !== this.me) this.probe.push([a, w.m, w.f, this.clock + 720]); } if (JSON.stringify(out) !== JSON.stringify(this.win)) { this.win = out; this.dirty = true; } }
+    if (k === 'Q') { const list = (Array.isArray(o[1]) ? o[1] : []).slice(0, 6), out = []; for (const [a, b, m, f] of list) { const had = this.win.find(w => w.a === a); if (!Number.isFinite(a) || (a !== 0 && !this.g.refRounds) || (!had && a !== 0 && a < at - 24) || this.noWin.has(a)) continue; let e = Number.isFinite(b) ? b : INF; if (had) e = e > had.b ? had.b : e < had.b ? Math.max(e, at - 24) : e; const w = { a, b: e, m: had ? had.m : String(m || ''), f: had ? had.f : String(f || '') }; out.push(w); if (!had && t.st !== this.me) this.probe.push([a, w.m, w.f, this.ear + 720]); } if (JSON.stringify(out) !== JSON.stringify(this.win)) { this.win = out; this.dirty = true; } }
     if (k === 'P') { const s = String(o[1]).slice(0, 80), l = this.pieces[this.pieces.length - 1]; if (l && l.s === s) return; if (l) l.end = at; this.pieces.push({ s }); if (this.pieces.length > 60) this.pieces.shift(); if (t.st !== this.me) this.news.push(['pieces', s, o[2], o[3]]);
-      if (l && o[2] && this.g.brk.isBarrel(o[2])) { const by = this.T.get(o[3]), B = { by: String(o[3] || ''), no: `b${o[2]}@${at}`, w: 'grenade', pos: this.g.brk.barrelAt(o[2]), T: at + 14, born: at, SL: by ? this.lifeAt(by, by.tick) : null, pv: s }; this.late.push([this.clock + 14, B, o[2]]); } }
+      if (l && o[2] && this.g.brk.isBarrel(o[2])) { const by = this.T.get(o[3]), B = { by: String(o[3] || ''), no: `b${o[2]}@${at}`, w: 'grenade', pos: this.g.brk.barrelAt(o[2]), T: at + 14, born: at, SL: by ? this.lifeAt(by, by.tick) : null, pv: s }; this.late.push([this.clock + 14, B, o[2], this.ear + 14 + this.final]); } }
     if (k === 'C') { const d = this.deeds.find(x => x.id === o[1] && x.tick === o[2] && x.kind === 1); if (!d || at - d.tick < PLANT.fuse * 120 - 90 || d.blown || this.deeds.some(x => x.kind > 1 && x.tick > d.tick && x.tick < at - this.final - 12)) return this.no(t, 'charge that was not there'); d.blown = at; this.blast({ by: '', no: `c${at}`, w: 'charge', pos: d.pos, T: at, born: at, SL: null, pv: t.pv }); }
   }
 
   // ---------------------------------------------------------------- once a frame
   update(dt) {
-    this.setClock(undefined, dt); const c = this.clock; for (const st of this.S.values()) if (st !== this.me) { this.feed(st); if (st.held.length || st.said.length) { if (this.hosts(st.id)) this.release(st); else this.tidy(st); } for (const t of st.bodies.values()) if (t.q.length) this.pump(t); }
-    this.late = this.late.filter(([at, B, id]) => { if (c < at) return true; if (this.g.isHost || this.g.brk.wasHit(id)) this.blast(B); else if (c < at + this.final) return true; return false; });
-    this.checks = this.checks.filter(q => { const r = q.ask(); if (r === true) return false; if (r !== false && c < q.end) return true; this.no(q.t, q.why); this.fouls++; if (q.L && q.tick < q.L.cut) { q.L.cut = q.tick; q.L.foul = q.why; this.dirty = true; } return false; });
+    this.setClock(undefined, dt); const c = this.clock; if (c - this.lastIn < 30 || !this.peers.length) this.ear += Math.max(0, c - this.lastUp); this.lastUp = c; this.spareT = Math.min(360, this.spareT + dt * 15);   // (`ear`: time passes only while I can hear the others)
+    for (const st of this.S.values()) if (st !== this.me) { this.feed(st); if (st.held.length || st.said.length) { if (this.hosts(st.id)) this.release(st); else this.tidy(st); } for (const t of st.bodies.values()) if (t.q.length) this.pump(t); }
+    this.late = this.late.filter(([at, B, id, end]) => { if (c < at) return true; if (this.g.isHost || this.g.brk.wasHit(id)) this.blast(B); else if (this.ear < end) return true; return false; });
+    this.checks = this.checks.filter(q => { const r = q.ask(); if (r === true) return false; if (r !== false && this.ear < q.end) return true; this.no(q.t, q.why); this.fouls++; if (q.L && q.tick < q.L.cut) { q.L.cut = q.tick; q.L.foul = q.why; this.dirty = true; } return false; });
     this.slow = this.slow.filter(([l, b]) => { if (l.death !== b) return false; if (c < b.due) return true; if (!l.quiet) { b.told = true; this.news.push(['death', l, b]); } return false; });
     // a quiet phase that belongs to nothing: it never was one
-    this.probe = this.probe.filter(([a, m, f, end]) => { const ok = this.g.refWindow(a, m, f); if (ok === true) return false; if (ok !== false && c < end) return true; this.noWin.add(a); this.win = this.win.filter(w => w.a !== a); this.dirty = true; this.g._strike('a quiet phase in the middle of a round'); return false; });
-    if (this.dirty) this.count(); this.resolve(); this.flush(); this.chase(); this.ghosts(c); if (this.booms.size > 80) for (const [k, b] of this.booms) if (c - b.at > 1800) this.booms.delete(k);
+    this.probe = this.probe.filter(([a, m, f, end]) => { const ok = this.g.refWindow(a, m, f); if (ok === true) return false; if (ok !== false && this.ear < end) return true; this.noWin.add(a); this.win = this.win.filter(w => w.a !== a); this.dirty = true; this.g._strike('a quiet phase in the middle of a round'); return false; });
+    if (this.dirty) this.count(); this.resolve(); this.flush(); this.chase(); this.ghosts(c); if (this.booms.size > 80) for (const [k, b] of this.booms) if (this.ear - b.at > 1800) this.booms.delete(k);
     this.home(); for (const st of this.S.values()) if (st !== this.me && st.on) this.playhead(st, dt, c);
   }
   // who keeps playing although they are out here? Say so again: their computer may have missed it
@@ -408,7 +418,8 @@ export class Ref {
   // which moment of the others is on this screen: as recent as their connection allows without ever running dry
   playhead(st, dt, c) { const want = c - st.lag - 8, v = st.vt; st.vt = Math.abs(want - v) > 90 ? want : v + dt * 120 * (1 + clamp((want - v) * 0.05, -0.3, 0.3)); }
   shown(t) { return t.st === this.me ? t.tick : Math.max(0, t.tick - this.look + 12, Math.min(t.tick, Math.round(t.st.vt))); }
-  targets(t) { const r = [], L = this.life(t); for (const x of this.T.values()) { const l = this.life(x); if (x === t || !l || l.death || l.afk || this.mates(L.team, l.team)) continue; const k = Math.max(l.from, this.shown(x)); r.push([x.id, k, x.tick]); } return r; }
+  // (a picture that is too old can't be hit any more: their connection hangs, or mine)
+  targets(t) { const r = [], L = this.life(t); for (const x of this.T.values()) { const l = this.life(x); if (x === t || !l || l.death || l.afk || this.mates(L.team, l.team) || t.tick - x.tick > this.D1 + 6) continue; const k = Math.max(l.from, this.shown(x)); r.push([x.id, k, x.tick]); } return r; }
 
   // ---------------------------------------------------------------- joining a match that is already running
   // Somebody who has been here all along describes where everybody is; from there on the newcomer works it out alone. The

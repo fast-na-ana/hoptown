@@ -73,6 +73,13 @@ export class Infection {
   _inRoom(q) { const z = this.cfg.generator.zone; return q[0] > z.min[0] && q[0] < z.max[0] && q[2] > z.min[2] && q[2] < z.max[2] && q[1] > z.min[1] - 0.5 && q[1] < z.max[1]; }
   _powering(dt) { let a = 0, b = 0; for (const p of this.g.players.values()) if (p.alive && !p.afk && this._inRoom(this.g.posOf(p))) { if (p.team === 'A') a++; else b++; } this.myPr = Math.min(1, (this.myPr || 0) + (a && !b ? dt / INF.hold[this.st.r] : 0)); }
   _winners(last) { return [...this.g.players.values()].filter(p => !p.afk && (last.w === 'A' ? (last.why === 'extracted' ? (last.win || []).includes(p.id) && !p.turned && this.g._was(p, this.cfg.lz[this.st.lz].pos, this.cfg.lz[this.st.lz].r + 1.5, 5) : p.team === 'A' && !p.turned) : p.side0 === 'B')).map(p => p.id); }
+  // Who starts infected is not up to the host: as many as the rules say, and always those whose turn it is (whoever started
+  // infected least often so far, everybody counts that themselves)
+  _fairDraw(times) {
+    const g = this.g, R = g.ref, n = (p) => times.get(p.id) || 0; if (g.time - (g._hostT ?? -99) < 30) return true;
+    const all = [...g.players.values()].filter(p => p.side0 && !p.afk), z = all.filter(p => p.side0 === 'B'), h = all.filter(p => p.side0 === 'A'), left = [...R.left.values()].filter(t => R.clock - t < 3600).length;
+    return z.length <= infectedCount(all.length + left) && all.every(p => p.team === p.side0 || p.turned) && (g._late || !z.some(p => h.some(q => n(p) > n(q))));
+  }
   // the host says: next stage. Is that what my own record says?
   _fits(d) {
     const g = this.g, st = this.st, was = g.time - (this._phT ?? -1e9), R = ROUNDS[d.r], last = d.last, P = (id) => g.players.get(id); if (!R) return false;
@@ -301,7 +308,7 @@ export class Infection {
     } else st.gen = null;
     if (d.ev === 'round' || (!first && d.r !== prevR && d.ph === 'pre')) this._onRound();
     else if (first && d.ph === 'pre') this._onRound(true);
-    if (d.ev === 'live' || (prevPh === 'pre' && d.ph === 'live')) this._onLive();
+    if (d.ev === 'live' || (prevPh === 'pre' && d.ph === 'live')) { if (prevPh === 'pre') { const times = new Map([...g.players.values()].map(p => [p.id, p.timesZ || 0])); g._claim(() => this._fairDraw(times), () => { }, 'who starts infected', 2); for (const p of g.players.values()) if (p.side0 === 'B') p.timesZ = (p.timesZ || 0) + 1; } this._onLive(); }
     const by = d.by && g.players.get(d.by);
     if (d.ev === 'pick' && by) this._fxPick(by);
     if (d.ev === 'drop') this._fxDrop(null, by);

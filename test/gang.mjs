@@ -28,7 +28,7 @@ const cheat = (role, bad, good, all) => {
   if (role === 'fakehost') each((R, t) => { if (n % 20 === 0) { R.act(t, ['Q', [[0, 1, 'AB', 'AB'], [Math.round(R.clock), null, '', 'AB']]]); const b = R.body(me + ':bz'); const s = g.map.spawns[0]; if (!R.life(b)) R.act(b, ['S', ...s, 0, 0, 0, 'sniper', 'pistol', 3, 0, 0]); for (const h of near()) R.act(b, ['F', 0, 0, R.targets(b), 1]); g.net.send('match', { ph: 'end', w: me, e: g._epochInfo() }); g.net.send('kick', { id: good[0] }); g.net.send('roster', { bots: [], s: {} }); } });
   // ---- dishonest hosts
   if (role === 'hostflags') each(() => { if (n % 300 === 0 && g.flags && L.team) { const t = L.team === 'A' ? 'B' : 'A'; g._setFlag(t, 'carried', g.map.flags[t], me, 'take', me); g._setFlag(t, 'home', g.map.flags[t], null, 'capture', me); g._sendMatch(); } });
-  if (role === 'hostmoney') each(() => { const P = g.plant; if (P && P.ph === 'buy') { L.money = 9000; if (n % 20 === 0) for (const i of ['rifle', 'armour', 'nade']) P.hostBuy(L, i); } });
+  if (role === 'hostmoney') each(() => { const P = g.plant; if (P && P.ph === 'buy') { L.money = 9000; if (n % 20 === 0) for (const i of ['rifle', 'armour', 'nade']) P.hostBuyRaw(L, i); } });
   if (role === 'hostrounds') each(() => { const P = g.plant, I = g.modeCtl; if (n % 500 === 0) { if (P && P.ph === 'live') P.endRound ? P.endRound(L.team, 'elim') : P._endRound(L.team, 'elim'); if (I && I.st && I.st.ph === 'live') I._endRoundWith(L.team || 'B', L.team === 'A' ? 'survived' : 'turned'); } });
   if (role === 'hostend') each(() => { if (n === 900) { L.kills = 99; g.teamScore[L.team || 'A'] = 99; g._endRound({ winner: me }); g._sendMatch(); } });
   if (role === 'hostnever') { g._endRound = () => { }; each(() => { g.match.t = 1e9; }); }

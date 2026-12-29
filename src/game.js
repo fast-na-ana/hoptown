@@ -1374,9 +1374,9 @@ export class Game {
   }
   // from now on somebody else (or I) run the match. What the last one still wanted to tell us is void
   _setHost(id) {
-    const old = this.hostId; this.hostId = id; this.hostHeard = now(); this._claims = []; this._ending = false; this._dueT = 0;
+    const old = this.hostId; this.hostId = id; this.hostHeard = now(); this._claims = []; this._ending = false; this._dueT = 0; if (old !== id) this._hostT = this.time;
     for (const p of [...this.players.values()]) { p.moving = false; if (p.isBot && p.owner !== id) this.removePlayer(p.id); }
-    if (this.ref && old !== id) this.ref.wasHost = this.unfit.has(old) || this.kicked.has(old) ? null : { id: old, at: this.ref.clock };
+    if (this.ref && old !== id) this.ref.wasHost = this.kicked.has(old) ? null : { id: old, at: this.ref.clock - (this.unfit.has(old) ? 360 : 0) };
   }
   // Two versions of the game work out different matches, so they can't play together. Whoever has the old one is told to reload
   async _otherVersion(id, d) {
