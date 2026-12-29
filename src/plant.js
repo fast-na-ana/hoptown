@@ -313,7 +313,7 @@ export class PlantMode {
   _apply(d, bad = false) {   // bad: it didn't happen like that. The round goes on as announced, but nobody gets anything for it
     const prevPh = this.ph, prevCh = this.ch.s;
     const first = !this._got; this._got = true;
-    if (d.ph !== prevPh) this._phT = this.g.time;
+    if (d.ph !== prevPh) { this._phT = this.g.time; if (!bad) this.g._phaseAt(d.ph); }
     if (first) this.score = d.sc; else if (d.ph === 'post' && prevPh !== 'post' && !bad) this._settle(d.last.w);
     this.ph = d.ph; this.t = d.t; if (!first && d.r !== this.round) { this.round = d.r; if (this._refit()) this._event('swap'); } this.round = d.r; this.atk = d.atk; this.ch = d.ch; this.targetSite = d.ts; this.last = d.last; this.planted = !!d.pl;
     this.g.match.t = d.t;

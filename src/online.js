@@ -19,7 +19,7 @@ export const online = {
   _newRef(epoch, start, d1) {
     const past = this._refPast || (this._refPast = new Map()), old = this.ref; if (old) past.set(old.epoch, { sent: old.sent, tick: old.tick });
     if (this.plant) this.plant._got = this.plant._books = false; if (this.modeCtl) this.modeCtl._got = false;
-    this.brk.resetAll(true); this._tapes = new Map(); for (const p of this.players.values()) this._recount(p); this._claims = []; this._dueT = 0; this._ending = false;
+    this.brk.resetAll(true); this._tapes = new Map(); for (const p of this.players.values()) this._recount(p); this._claims = []; this._phases = []; this._dueT = 0; this._ending = false;
     const R = this.ref = new Ref(this, epoch, start, d1, past.get(epoch)); R._pv = R.cur = R.init = this.brk.bits(); R.pieces = [{ s: R.init }];
     for (const p of this.players.values()) { if (p.ms) { p.alive = false; p.respawnAt = 0; } else { p.alive = false; p.rpos = [0, -50, 0]; } p.kitTold = false; }
     const early = this._refEarly || []; this._refEarly = []; for (const [t, d, from, at] of early) if (wall() - at < 6) this._refMail(t, d, from);
@@ -139,6 +139,9 @@ export const online = {
     if (this.plant) return this.plant.refGuns(t.id, [a, b, n, arm]); if (arm) return false; if (M.gun) return n ? false : this.modeCtl.refGuns(t.id, a || b || 'knife');
     if (M.snipers) return !b && !n && young && SCOPED.includes(a); if (M.infect && L.zombie) return !a && !b && !n; return young && PRIMARIES.includes(a) && SECONDARIES.includes(b);
   },
+  // the host's quiet phases: only between rounds (`_phases`: when a new one began, by my own record)
+  _phaseAt(ph) { const l = this._phases || (this._phases = []); l.push([this.ref ? this.ref.clock : 0, ph]); if (l.length > 12) l.shift(); },
+  refWindow(a, m, f) { if (this._late && this.time < (this._unsure || 0)) return true; if (!a) return m === 'AB' && f === 'AB'; const want = `${m} ${f}`, ph = this.plant ? { 'AB AB': 'buy' } : { 'B AB': 'pre', ' AB': 'post' }; return ph[want] ? (this._phases || []).some(([t, p]) => p === ph[want] && Math.abs(t - a) < 480) || null : false; },
   _countdown(k) { const w = this.ref.win[0]; return w ? w.a === 0 && k < w.b + 60 : k < 420; },
   // may they come (back) to life here and now? Says what is wrong, or nothing
   refMaySpawn(t, L, q) {
@@ -228,7 +231,7 @@ export const online = {
   },
   _on_death(l, d) {
     const R = this.ref, id = l.t.id, v = this.players.get(id), now = l === R.life(l.t), k = d.by && d.by !== id && d.w !== 'quit' ? this.players.get(d.by) : null, kt = d.e && d.e.SL ? d.e.SL.team : k && k.team; if (now && v && v.ms) R.act(l.t, ['D']);
-    if (d.w !== 'lag') {
+    if (d.w !== 'lag' && (d.w !== 'quit' || d.tick - l.hurt < 600)) {   // (leaving in the middle of a fight is a death, leaving a quiet place isn't)
       this._note(id, { d, t: d.tick, o: '~', kill: false, self: d.w !== 'quit' && (!d.by || d.by === id), quit: d.w === 'quit', w: d.w }); if (d.by && d.by !== id && d.w !== 'quit') this._note(d.by, { d, t: d.tick, o: id, kill: true, h: !!d.head, w: d.w, inf: this.mode === 'infect' && l.team === 'A' && kt === 'B' });
       if (d.by && this.baseMode === 'tdm' && kt && l.team && kt !== l.team) { this.teamScore[kt]++; d.ts = kt; }
     }
@@ -236,6 +239,7 @@ export const online = {
     v.diedT = this.time; if (now) { v.alive = false; v.hp = 0; v.respawnAt = this.plant ? Infinity : this.time + (this.ctl('respawnTime', v) || this.rules.respawn); if (v.blink) { v.blink.dead = true; v.blink = null; } }
     const i = R.at(l.t, d.tick), pos = i >= 0 ? [l.t.H[i + 1], l.t.H[i + 2], l.t.H[i + 3]] : [...this.posOf(v)], cash = k && k.money;
     if (d.w === 'lag') { if (this.plant) this.plant.onDeath(v, null, 'lag', pos); this.ctl('onLag', v); this.hud.feedText(v.isLocal ? 'Your connection dropped out for a moment' : `${v.name} lost connection for a moment`, '#aaa'); }
+    else if (d.w === 'quit' && d.tick - l.hurt >= 600) { if (this.plant) this.plant.onDeath(v, null, 'quit', pos); this.ctl('onLag', v); }
     else {
       this.onDeath({ v: id, k: d.w === 'quit' ? null : d.by || null, w: d.w, h: d.head ? 1 : 0, p: pos.map(r2), old: !now }); if (k && k.money !== cash) d.cash = [k, k.money - cash];
     }

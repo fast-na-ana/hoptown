@@ -289,7 +289,7 @@ export class Infection {
   _apply(d, bad = false) {   // bad: it didn't happen like that. The round goes on as announced, but nobody gets anything for it
     const g = this.g, st = this.st, prevPh = st.ph, prevR = st.r;
     const first = !this._got; this._got = true;
-    if (d.ph !== prevPh) this._phT = g.time; if (d.r !== prevR || d.ph === 'pre') this.myPr = 0;
+    if (d.ph !== prevPh) { this._phT = g.time; if (!bad) g._phaseAt(d.ph); } if (d.r !== prevR || d.ph === 'pre') this.myPr = 0;
     if (d.ph === 'pre') this.genBad = false; else if (bad && d.gen) this.genBad = true; if (first && d.gen) this.myPr = d.gen.pr; if (!first && !bad && d.ph === 'post' && prevPh !== 'post' && d.last) { d.last.win = this._winners(d.last); for (const id of d.last.win) { const p = g.players.get(id); p.mpts = (p.mpts || 0) + (d.last.pts = ROUNDS[d.r].type === 'extract' ? 2 : 1); p.rw = (p.rw || 0) + 1; } }
     st.r = d.r; st.ph = d.ph; st.t = d.t; st.lz = d.lz; st.res = d.res || []; st.last = d.last;
     g.match.t = Math.max(0, d.t);

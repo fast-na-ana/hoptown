@@ -31,7 +31,7 @@ const crc = (p) => (hash(p.join()) >>> 0) % 46656;   // a body's place in three 
 
 export class Ref {
   constructor(g, epoch, start, d1 = 90, past = null) {
-    Object.assign(this, { g, net: g.net, epoch, start, aim: start, D1: d1, HOP: Math.round(d1 * 0.46), S: new Map(), T: new Map(), E: [], wait: [], done: [], booms: new Map(), deeds: [], whys: {}, book: [], news: [], checks: [], win: [], pieces: [], late: [], slow: [], lazy: [], init: null, _pv: null, open: 0, busy: new Set(), voids: new Map(), heard: new Map(), left: new Map(), mine: [], claims: new Map(), lies: 0, pushed: 0, undone: 0, cuts: 0, desync: 0, fouls: 0, over: INF, now: null, cur: null });
+    Object.assign(this, { g, net: g.net, epoch, start, aim: start, D1: d1, HOP: Math.round(d1 * 0.46), S: new Map(), T: new Map(), E: [], wait: [], done: [], booms: new Map(), deeds: [], probe: [], noWin: new Set(), whys: {}, book: [], news: [], checks: [], win: [], pieces: [], late: [], slow: [], lazy: [], init: null, _pv: null, open: 0, busy: new Set(), voids: new Map(), heard: new Map(), left: new Map(), mine: [], claims: new Map(), lies: 0, missed: -9999, pushed: 0, undone: 0, cuts: 0, desync: 0, fouls: 0, over: INF, now: null, cur: null });
     this.look = Math.round(d1 * 0.8); this.sent = past ? past.sent : 0; this.heardTo = this.sent - 1; this.me = this.stream(g.selfId); this.me.on = true; this.me.nx = this.sent;
     this.tick = this.from = Math.max(past ? past.tick : 0, Math.floor(this.clock)); this.me.kEnd = this.tick;
   }
@@ -109,7 +109,7 @@ export class Ref {
     // late? Standing still at the start of a message is free: it is what a frozen computer says, and it gains nothing
     let first = k; for (const [, mv, ops] of list) { let c = k0; const u = atob(String(mv)); for (let i = 0; i < u.length;) { const bits = u.charCodeAt(i + 1); if (bits < 128 && (bits & 5 || u.charCodeAt(i + 2) !== 128 || u.charCodeAt(i + 3) !== 128)) { first = Math.min(first, c); break; } c += u.charCodeAt(i); i += bits & 16 ? 10 : 8; } if (Array.isArray(ops)) for (const o of ops) if (o[1] !== 'S' && o[1] !== 'D' && o[1] !== 'V') first = Math.min(first, k0 + int(o[0])); }
     const lateBy = at - first - 6, old = this.stale(st, p) - 12, room = this.D1 + who.length * this.HOP;
-    if (Math.max(lateBy, old) > room) return this.no(this.body(x), lateBy >= old ? 'message too late' : 'picture too old', [n, k0, k, Math.round(lateBy), Math.round(old), room, via === x ? 'direct' : via]);
+    if (Math.max(lateBy, old) > room) { this.missed = at; return this.no(this.body(x), lateBy >= old ? 'message too late' : 'picture too old', [n, k0, k, Math.round(lateBy), Math.round(old), room, via === x ? 'direct' : via]); }
     st.P.set(n, p); if (Math.max(lateBy, old) > this.D1 - 30 || who.length) this.job(this.push(st, p)); else this.lazy.push([st, p, at + this.D1 - 36]);
     this.now = Math.max(this.clock, at); this.feed(st); this.now = null; if (this.dirty) this.count(); this.resolve(); this.home();
   }
@@ -177,16 +177,25 @@ export class Ref {
       while (o[0] > 0 && t.tick < max) { o[0]--; this.step(t, o[2], o[3], o[1], o[4], o[6], o[5]); } if (o[0] > 0) { this.no(t, 'clock too fast'); break; } }
     t.q.splice(0, i);
   }
-  cut(st, n, to) { let hit = false; for (const t of st.bodies.values()) { this.pump(t); const L = this.life(t); if (L && L.cut > st.kEnd) { L.cut = st.kEnd; hit = true; } } if (hit) { this.dirty = true; this.cuts++; } if (hit || to) { st.told = { w: st.id, k: st.kEnd, n, to, e: this.epoch }; this.net.send('cut', st.told, st.id); } }
+  cut(st, n, to) { this.missed = this.clock; let hit = false; for (const t of st.bodies.values()) { this.pump(t); const L = this.life(t); if (L && L.cut > st.kEnd) { L.cut = st.kEnd; hit = true; } } if (hit) { this.dirty = true; this.cuts++; } if (hit || to) { st.told = { w: st.id, k: st.kEnd, n, to, e: this.epoch }; this.net.send('cut', st.told, st.id); } }
 
-  // Somebody says they never had my message, so for them that life is over. My own records know better than they do: if
-  // anybody had it in time, everybody did. Only if nobody can confirm that, or if they all say so, is it true
+  // Somebody says that for them my life is over. That can be true: my connection hung and they never had one of my messages
+  // in time (they say which one, `n`), or I missed something myself. It can also be a lie, or a computer that thinks its
+  // hacked bullets killed me. So: if one of the others signed that they had that message in time, everybody had it. If the
+  // others don't say the same, it isn't true. And where nobody else is there to ask, it may cost me a life now and then,
+  // when nothing is going on, but never one after the other
   told(from, d) {
-    const me = this.body(this.g.selfId), L = this.life(me), c = this.clock; if (!d || d.w !== this.g.selfId || d.e !== this.epoch || !L || L.death || !(d.k >= L.from)) return;
-    const o = this.claims.get(from), q = o && c - o.last < 300 ? o : { first: c }; q.last = c; this.claims.set(from, q);
-    const all = this.peers.every(z => { const y = this.claims.get(z); return y && c - y.last < 300 && c - y.first > 400; }), p = this.g.players.get(from), quick = p && p.ping < 280 && this.peers.length < 2;
-    if (!all && ((d.n !== undefined && this.fine(d.n)) || quick || c - (q.cut ?? -9999) < 1200)) { this.lies++; return; }
-    q.cut = c; L.cut = Math.min(L.cut, Math.max(L.from, int(d.k))); if (d.n >= 0) this.voids.set(d.n, Math.min(d.to ?? INF, this.sent)); this.count();
+    const me = this.body(this.g.selfId), L = this.life(me), c = this.clock, all = this.peers; if (!d || d.w !== this.g.selfId || d.e !== this.epoch || !L || L.death || !(d.k >= L.from) || !all.includes(from)) return;
+    const n = Number.isInteger(d.n) ? d.n : null, m = n === null ? null : this.mine.find(m => m[0] === n); let q = this.claims.get(from); if (!q || c - q.last > 300 || q.k !== d.k) { if (c - d.k > this.final + 600 || (n !== null && (!m || Math.abs(m[1] - d.k) > 24))) { this.lies++; return; } this.claims.set(from, q = { first: c, k: d.k }); } q.last = c;
+    const others = all.filter(z => { const y = this.claims.get(z); return !y || c - y.last > 300; }).length, alone = all.length < 2, own = c - this.missed < 1800; let ok = false;
+    if (!alone && !others) ok = true; else if (n !== null && !this.fine(n)) ok = !alone || this.spare(me, L, false); else if (alone && c - q.first > 400 && this.spare(me, L, !own)) { if (own) ok = true; else { this.act(me, ['D']); return; } }
+    if (!ok) { this.lies++; return; }
+    const k = alone || others ? d.k : Math.max(...all.map(z => this.claims.get(z).k)); L.cut = Math.min(L.cut, Math.max(L.from, int(k))); if (n !== null) this.voids.set(n, Math.min(d.to ?? INF, this.sent)); this.count();
+  }
+  // how often I give in without being sure: twice at once, then every 40 s, or whenever I haven't been fighting for a while
+  spare(t, L, calmOnly) {
+    const c = this.clock, calm = c - Math.max(L.hurt, t.lastShot) > 480, b = this.budget || (this.budget = { n: 2, at: c, last: -9999 }); b.n = Math.min(2, b.n + (c - b.at) / 4800); b.at = c;
+    if (calmOnly ? !calm || b.n < 1 : b.n < 1 && !(calm && c - b.last > 1200)) return false; b.n = Math.max(0, b.n - 1); b.last = c; return true;
   }
   isVoid(n) { if (n < 0) return false; for (const [a, b] of this.voids) if (n >= a && n < b) return true; return false; }
 
@@ -371,9 +380,9 @@ export class Ref {
   // ---------------------------------------------------------------- what the host may say: countdowns, doors and glass, the charge
   // Windows in which a team may not move ('m') or shoot ('f'). They can never start in the past, or a host could undo being shot
   get round() { for (let i = this.win.length - 1; i >= 0; i--) if (this.win[i].m && this.win[i].a) return this.win[i].a; return 0; }   // when the last round began (0: this mode has none, or it's the first)
-  held(k, team, what) { for (const w of this.win) if (w[what] && (w[what] === 'AB' || !team || w[what].includes(team)) && k >= w.a + (what === 'm' ? w.a ? 180 : 60 : 0) && k < w.b - 30) return true; return false; }
+  held(k, team, what) { for (const w of this.win) if (w[what] && (w[what] === 'AB' || !team || w[what].includes(team)) && k >= w.a + (what === 'm' ? w.a ? 180 : 60 : 0) && k < Math.min(w.b, w.a + 2400) - 30) return true; return false; }
   hostSays(t, k, o, at = t.tick) {
-    if (k === 'Q') { const list = (Array.isArray(o[1]) ? o[1] : []).slice(0, 6), out = []; for (const [a, b, m, f] of list) { const had = this.win.find(w => w.a === a); if (!Number.isFinite(a) || (a !== 0 && !this.g.refRounds) || (!had && a !== 0 && a < at - 24)) continue; let e = Number.isFinite(b) ? b : INF; if (had) e = e > had.b ? had.b : e < had.b ? Math.max(e, at - 24) : e; out.push({ a, b: e, m: String(m || ''), f: String(f || '') }); } if (JSON.stringify(out) !== JSON.stringify(this.win)) { this.win = out; this.dirty = true; } }
+    if (k === 'Q') { const list = (Array.isArray(o[1]) ? o[1] : []).slice(0, 6), out = []; for (const [a, b, m, f] of list) { const had = this.win.find(w => w.a === a); if (!Number.isFinite(a) || (a !== 0 && !this.g.refRounds) || (!had && a !== 0 && a < at - 24) || this.noWin.has(a)) continue; let e = Number.isFinite(b) ? b : INF; if (had) e = e > had.b ? had.b : e < had.b ? Math.max(e, at - 24) : e; const w = { a, b: e, m: had ? had.m : String(m || ''), f: had ? had.f : String(f || '') }; out.push(w); if (!had && t.st !== this.me) this.probe.push([a, w.m, w.f, this.clock + 720]); } if (JSON.stringify(out) !== JSON.stringify(this.win)) { this.win = out; this.dirty = true; } }
     if (k === 'P') { const s = String(o[1]).slice(0, 80), l = this.pieces[this.pieces.length - 1]; if (l && l.s === s) return; if (l) l.end = at; this.pieces.push({ s }); if (this.pieces.length > 60) this.pieces.shift(); if (t.st !== this.me) this.news.push(['pieces', s, o[2], o[3]]);
       if (l && o[2] && this.g.brk.isBarrel(o[2])) { const by = this.T.get(o[3]), B = { by: String(o[3] || ''), no: `b${o[2]}@${at}`, w: 'grenade', pos: this.g.brk.barrelAt(o[2]), T: at + 14, born: at, SL: by ? this.lifeAt(by, by.tick) : null, pv: s }; this.late.push([this.clock + 14, B, o[2]]); } }
     if (k === 'C') { const d = this.deeds.find(x => x.id === o[1] && x.tick === o[2] && x.kind === 1); if (!d || at - d.tick < PLANT.fuse * 120 - 90 || d.blown || this.deeds.some(x => x.kind > 1 && x.tick > d.tick && x.tick < at - this.final - 12)) return this.no(t, 'charge that was not there'); d.blown = at; this.blast({ by: '', no: `c${at}`, w: 'charge', pos: d.pos, T: at, born: at, SL: null, pv: t.pv }); }
@@ -385,6 +394,8 @@ export class Ref {
     this.late = this.late.filter(([at, B, id]) => { if (c < at) return true; if (this.g.isHost || this.g.brk.wasHit(id)) this.blast(B); else if (c < at + this.final) return true; return false; });
     this.checks = this.checks.filter(q => { const r = q.ask(); if (r === true) return false; if (r !== false && c < q.end) return true; this.no(q.t, q.why); this.fouls++; if (q.L && q.tick < q.L.cut) { q.L.cut = q.tick; q.L.foul = q.why; this.dirty = true; } return false; });
     this.slow = this.slow.filter(([l, b]) => { if (l.death !== b) return false; if (c < b.due) return true; if (!l.quiet) { b.told = true; this.news.push(['death', l, b]); } return false; });
+    // a quiet phase that belongs to nothing: it never was one
+    this.probe = this.probe.filter(([a, m, f, end]) => { const ok = this.g.refWindow(a, m, f); if (ok === true) return false; if (ok !== false && c < end) return true; this.noWin.add(a); this.win = this.win.filter(w => w.a !== a); this.dirty = true; this.g._strike('a quiet phase in the middle of a round'); return false; });
     if (this.dirty) this.count(); this.resolve(); this.flush(); this.chase(); this.ghosts(c); if (this.booms.size > 80) for (const [k, b] of this.booms) if (c - b.at > 1800) this.booms.delete(k);
     this.home(); for (const st of this.S.values()) if (st !== this.me && st.on) this.playhead(st, dt, c);
   }
