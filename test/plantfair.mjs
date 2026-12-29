@@ -37,14 +37,14 @@ for (const map of ['saltworks', 'sunstone']) {
 
   const s = await p.evaluate(() => {
     const L = g.local, P = g.plant, on = (w) => P.silenced(L, w), out = {}; wait(1);
-    hold('rifle'); out.before = on('rifle'); press('KeyT'); wait(0.4); out.busy = !!L.twist && !on('rifle') && !g.view.ads; wait(1.4); out.after = on('rifle') && g.W(L).suppressed && !L.twist; out.model = g.vm.models.rifle.key;
-    press('KeyT'); wait(0.4); const m = L.mag.rifle; g.input.mouseL = true; wait(0.2); g.input.mouseL = false; wait(1.5); out.fire = m > L.mag.rifle && on('rifle') && !L.twist;
-    press('KeyT'); wait(0.4); press('Digit2'); wait(1.8); out.switched = L.weapon === 'pistol' && on('rifle') && !on('pistol') && !L.twist;
+    hold('mpistol'); out.before = on('mpistol'); press('KeyT'); wait(0.4); out.busy = !!L.twist && !on('mpistol') && !g.view.ads; wait(1.4); out.after = on('mpistol') && g.W(L).suppressed && !L.twist; out.model = g.vm.models.mpistol.key;
+    press('KeyT'); wait(0.4); const m = L.mag.mpistol; g.input.mouseL = true; wait(0.2); g.input.mouseL = false; wait(1.5); out.fire = m > L.mag.mpistol && on('mpistol') && !L.twist;
+    press('KeyT'); wait(0.4); press('Digit2'); wait(1.8); out.switched = L.weapon === 'pistol' && on('mpistol') && !on('pistol') && !L.twist;
     press('KeyR'); hold('smg'); out.smg = on('smg'); press('KeyT'); wait(1.8); out.smgOff = !on('smg') && !g.W(L).suppressed;
-    hold('shotgun'); press('KeyT'); wait(0.2); out.none = !L.twist && document.getElementById('wpn-sil').style.display === 'none';
-    P._startRound(); while (P.ph !== 'live') __step(0.25); out.kept = on('rifle') && !on('smg'); out.dmg = window.__t.WEAPONS.rifle.damage; return out;
+    hold('shotgun'); press('KeyT'); wait(0.2); out.none = !L.twist && document.getElementById('wpn-sil').style.display === 'none'; hold('rifle'); press('KeyT'); wait(0.2); out.vx = !L.twist && !P.silencerInfo(L);
+    P._startRound(); while (P.ph !== 'live') __step(0.25); out.kept = on('mpistol') && !on('smg'); out.dmg = window.__t.WEAPONS.rifle.damage; return out;
   });
-  ok('T fits a silencer and takes it off again', !s.before && s.busy && s.after && s.smg && s.smgOff, s); ok('firing or switching breaks it off', s.fire && s.switched); ok('guns without one ignore the key', s.none); ok('your choice stays for the next round', s.kept);
+  ok('T fits a silencer and takes it off again', !s.before && s.busy && s.after && s.smg && s.smgOff, s); ok('firing or switching breaks it off', s.fire && s.switched); ok('guns without one ignore the key, the VX-9 too', s.none && s.vx); ok('your choice stays for the next round', s.kept);
 
   const look = await p.evaluate(() => {
     const out = { wrong: [], tags: [], seen: { A: new Set(), B: new Set() } }, skins = ['default', 'arctic', 'jungle', 'crimson', 'royal', 'nightops', 'desert', 'gold'], T = window.__t; g.local.alive = true;
@@ -76,7 +76,7 @@ for (const map of ['saltworks', 'sunstone']) {
   await until(B, () => g.players.size >= 4 && g.plant && g.plant._got); const H = (await A.evaluate(() => g.isHost)) ? A : B, C = H === A ? B : A;
   let near = 99, same = true; for (let k = 0; k < 6; k++) { await H.evaluate(() => g.plant._startRound()); await sleep(350); const at = await C.evaluate(() => [...g.players.values()].filter(q => !q.isBot || q.owner === g.selfId).length && { me: [...g.local.ms.pos], place: g.plant.places[g.selfId] }), all = await H.evaluate(() => Object.values(g.plant.places)); for (const x of all) for (const y of all) if (x !== y) near = Math.min(near, Math.hypot(x[0] - y[0], x[2] - y[2])); if (!at.place || Math.hypot(at.me[0] - at.place[0], at.me[2] - at.place[2]) > 1.2) same = false; }
   ok('online: everybody gets a place of their own from the host', near > 1 && same, { near: +near.toFixed(2) });
-  await C.evaluate(() => { g.setPanel(null); g.local.inv.primary = 'rifle'; g.plant._applyInv(g.local, true); }); await sleep(600); const id = await C.evaluate(() => g.selfId), sees = (id) => { const q = g.players.get(id); return q && g.plant.silenced(q, 'rifle') && !!q.avatar.kit.a.rifle && q.avatar.kit.m === 'knife'; };
+  await C.evaluate(() => { g.setPanel(null); g.local.inv.primary = null; g.plant._applyInv(g.local, true); }); await sleep(600); const id = await C.evaluate(() => g.selfId), sees = (id) => { const q = g.players.get(id); return q && g.plant.silenced(q, 'pistol') && !!q.avatar.kit.a.pistol && q.avatar.kit.m === 'knife'; };
   const before = await H.evaluate(sees, id); await C.evaluate(() => g.plant.toggleSilencer(g.local)); ok('online: others see your silencer', !before && await until(H, sees, id, 40), { before });
   for (const p of both) ok('online: no page errors', !p.errs.length, p.errs.slice(0, 2));
 }

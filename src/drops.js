@@ -5,7 +5,6 @@ import * as THREE from 'three';
 import { PLANT, PRIMARIES, WEAPONS } from './config.js';
 import { gunProp, finishLook } from './guns.js';
 import { gunMat, litBy, newLight, probeAt } from './pixbox.js';
-import { ringProp } from './props.js';
 
 const r2 = (v) => Math.round(v * 100) / 100;
 const slotOf = (w) => (PRIMARIES.includes(w) ? 'primary' : 'secondary');
@@ -18,7 +17,15 @@ export class Drops {
   fromBody(p, pos) {
     const v = p.inv; if (!v || (this.P.ph !== 'live' && this.P.ph !== 'planted' && this.P.ph !== 'post')) return;
     const w = v.primary || (v.secondary !== 'pistol' ? v.secondary : null); if (!w) return;
-    v[slotOf(w)] = v.primary ? null : 'pistol'; this._put(w, pos || this.g.posOf(p), null);
+    v[slotOf(w)] = v.primary ? null : 'pistol'; this._put(w, this._beside(p, pos || this.g.posOf(p)), null);
+  }
+  // a step away from where they stood, so the gun doesn't end up under the body
+  _beside(p, at) {
+    const w = this.g.world; for (const a of [-0.6, 0.6, -1.6, 1.6, 0]) {
+      const x = at[0] - Math.sin(p.yaw + a) * 0.85, z = at[2] - Math.cos(p.yaw + a) * 0.85; if (!w.lineOfSight([at[0], at[1] + 0.5, at[2]], [x, at[1] + 0.5, z], true)) continue;
+      const h = w.raycast(x, at[1] + 0.5, z, 0, -1, 0, 0.8, true); if (h && h.t > 0.2) return [x, at[1] + 0.5 - h.t, z];
+    }
+    return at;
   }
   _put(w, at, m) {
     const g = this.g, down = g.world.raycast(at[0], at[1] + 0.5, at[2], 0, -1, 0, 40); if (!down) return;   // fell off the map
@@ -70,19 +77,26 @@ export class Drops {
   clear() { this.list = []; this._draw(); this.send(); }
   dispose() { this.list = []; this._draw(); }
 
-  // They float a little above the floor and turn, with a ring under them, so you see one from across a yard.
+  // They fall out of the hand and then just lie there, flat on their side.
   _draw() {
     const on = new Set(this.list.map(o => o.k));
-    for (const [k, v] of this.vis) if (!on.has(k)) { this.g.scene.remove(v.gun, v.ring); v.ring.free(); this.vis.delete(k); }
+    for (const [k, v] of this.vis) if (!on.has(k)) { this.g.scene.remove(v.gun); this.vis.delete(k); }
     for (const o of this.list) {
       if (this.vis.has(o.k)) continue;
-      const L = newLight(); L.fin = finishLook(null); const gun = litBy(new THREE.Mesh(gunProp(o.w, PLANT.silencers[o.w] ? { muzzle: 'supp', plain: true } : null).geo, gunMat()), L), ring = ringProp(0.42, '#ffd23e', 0.07, 0.02);
-      gun.castShadow = true; ring.position.set(o.p[0], o.p[1] + 0.02, o.p[2]); ring.relight(1); probeAt(L, o.p[0], o.p[1] + 0.6, o.p[2]);
-      this.g.scene.add(gun, ring); this.vis.set(o.k, { gun, ring, at: this.g.time, o });
+      const L = newLight(); L.fin = finishLook(null); const gun = litBy(new THREE.Mesh(gunProp(o.w, PLANT.silencers[o.w] ? { muzzle: 'supp', plain: true } : null).geo, gunMat()), L);
+      gun.castShadow = true; probeAt(L, o.p[0], o.p[1] + 0.3, o.p[2]);
+      this.g.scene.add(gun); this.vis.set(o.k, { gun, at: this.g.time, to: this._rest(gun.geometry, o) });
     }
   }
+  // how this gun comes to rest: turned some way or other, on its side, along the slope if there is one
+  _rest(geo, o) {
+    if (!geo.boundingBox) geo.computeBoundingBox(); const B = geo.boundingBox, yaw = o.k * 2.4, w = this.g.world, half = (B.max.z - B.min.z) / 2 - 0.05, dx = -Math.sin(yaw) * half, dz = -Math.cos(yaw) * half;
+    const y = (x, z) => { const h = w.raycast(x, o.p[1] + 0.45, z, 0, -1, 0, 0.9); return h && h.t > 0.01 ? o.p[1] + 0.45 - h.t : o.p[1]; }, a = y(o.p[0] + dx, o.p[2] + dz), b = y(o.p[0] - dx, o.p[2] - dz);
+    const rot = new THREE.Euler(Math.atan2(a - b, half * 2), yaw, Math.PI / 2, 'YXZ'), mid = new THREE.Vector3(B.min.x, (B.min.y + B.max.y) / 2, (B.min.z + B.max.z) / 2).applyEuler(rot);
+    return { rot, pos: new THREE.Vector3(o.p[0], Math.max((a + b) / 2, o.p[1] - 0.02) + 0.005, o.p[2]).sub(mid) };
+  }
   update() {
-    if (!this.list.length && !this.vis.size) return; this._draw(); const t = this.g.time;
-    for (const v of this.vis.values()) { const a = Math.min(1, (t - v.at) / 0.35), p = v.o.p; v.gun.position.set(p[0], p[1] + 0.16 + 0.34 * a + Math.sin(t * 2.2 + v.o.k) * 0.04, p[2]); v.gun.rotation.set(0, t * 1.3 + v.o.k, 0.12); }
+    if (!this.list.length && !this.vis.size) return; this._draw();
+    for (const v of this.vis.values()) { if (v.done) continue; const a = Math.min(1, (this.g.time - v.at) / 0.3), u = 1 - a * a; v.gun.rotation.copy(v.to.rot); v.gun.rotation.z *= a; v.gun.position.copy(v.to.pos); v.gun.position.y += 0.9 * u; v.done = a >= 1; }
   }
 }
