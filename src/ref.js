@@ -304,7 +304,14 @@ export class Ref {
     if (time < t.reloadUntil) { if (!W.shells || t.reloadW !== w) { if (time < t.reloadUntil - SLACK) return this.no(t, 'shooting while reloading'); } t.reloadUntil = 0; }
     const no = this.number(t), rnd = mk(hash(this.epoch + t.id + no)), yaw = num(o[1]) / YQ, pitch = num(o[2]) / PQ, v = t.ms.vel, sp = hypot(v[0], v[2]), eye = this.eye(t), a = t.bot ? clamp(num(o[4]), 0, 1) : WEAPONS[w].scope ? (t.ads > 0.92 ? 1 : t.ads * 0.25) : t.ads;
     let s = W.spreadHip + (W.spreadAds - W.spreadHip) * a + t.bloom; if (!t.ms.onGround) s += W.airSpread * (1 - a * 0.5); else if (sp > 1) s += W.moveSpread * Math.min(1, sp / 7) * (1 - a * 0.6);
-    const cp = cos(pitch), d0 = [-sin(yaw) * cp, sin(pitch), -cos(yaw) * cp], n = W.pellets || 1, rays = []; this.see(t); for (let i = 0; i < n; i++) rays.push(this.trace(eye, this.jitter(d0, n > 1 ? s + W.pelletCone : s, rnd), W, w)); if (me) this.home();
+    const cp = cos(pitch), d0 = [-sin(yaw) * cp, sin(pitch), -cos(yaw) * cp], n = W.pellets || 1, rays = []; this.see(t);
+    // Bodies on the ground stop bullets. Where exactly one lies differs a little from screen to screen, so the shooter says how
+    // far each bullet got (o[5], in cm). That can only make a shot shorter: lying about it gives nobody a hit they didn't have
+    const said = !me && g.plant && Array.isArray(o[5]) ? o[5] : null, stops = [];
+    for (let i = 0; i < n; i++) {
+      const d = this.jitter(d0, n > 1 ? s + W.pelletCone : s, rnd); let r = this.trace(eye, d, W, w), cm = said ? int(said[i]) : 0;
+      if (me && g.plant) { const b = g.plant.bodies.ray(eye, d, r.best); cm = b ? Math.max(1, Math.round(b.t * 100)) : 0; } if (cm > 0 && cm < r.best * 100) { r = this.trace(eye, d, W, w, cm / 100); r.stop = cm / 100; } stops.push(r.stop ? cm : 0); rays.push(r);
+    } if (me) { if (stops.some(Boolean)) o[5] = stops; this.home(); }
     t.mag[w]--; t.nextShot = Math.max(t.nextShot + W.interval, time + W.interval * 0.5); if (t.nextShot < time) t.nextShot = time + W.interval; if (W.burst) { t.burstN++; if (t.burstN >= W.burst || t.mag[w] <= 0) { t.burstN = 0; t.nextShot = time + W.interval + W.burstDelay; } }
     t.bloom = Math.min(W.bloomMax, t.bloom + W.bloomPerShot); t.lastShot = t.tick; L.prot = Math.min(L.prot, t.tick); L.shot = true;
     const shot = { by: t.id, no, w, W, eye, rays, view: this.views(t, o[3]), T: t.tick, born: t.tick, SL: L, pn: me ? this.sent : -1, at: this.ear, touch: new Set() };
@@ -315,10 +322,10 @@ export class Ref {
   // who the shooter saw, at which moment of theirs (k), knowing them up to when (a)
   views(t, list) { return (Array.isArray(list) ? list.slice(0, 40) : []).filter(v => Array.isArray(v) && typeof v[0] === 'string' && v[0] !== t.id && Number.isInteger(v[1]) && Number.isInteger(v[2]) && (!(v[1] > v[2] || v[1] < v[2] - this.look || t.tick - v[2] > this.final + AHEAD || v[2] - t.tick > AHEAD) || this.no(t, 'picture too old'))); }
   // a bullet through the world: thin sheets let it through with less punch, anything else stops it
-  trace(eye, d, W, w) {
-    const keep = W.pierce ? 1 : W.pellets ? 0.35 : (W.scope || W.heavy) ? 0.75 : w === 'pistol' ? 0.45 : 0.55, lay = [], pieces = []; let from = eye, gone = 0, best = 250;
+  trace(eye, d, W, w, max = 250) {
+    const keep = W.pierce ? 1 : W.pellets ? 0.35 : (W.scope || W.heavy) ? 0.75 : w === 'pistol' ? 0.45 : 0.55, lay = [], pieces = []; let from = eye, gone = 0, best = max;
     for (let q = 0; q < 3; q++) {
-      const h = this.g.world.raycast(from[0], from[1], from[2], d[0], d[1], d[2], 250 - gone); if (!h) break; const tin = gone + h.t, b = h.box; if (b.brk) pieces.push(b.brk);
+      const h = this.g.world.raycast(from[0], from[1], from[2], d[0], d[1], d[2], max - gone); if (!h) break; const tin = gone + h.t, b = h.box; if (b.brk) pieces.push(b.brk);
       if (q < 2 && THIN[b.mat]) { const e = [eye[0] + d[0] * tin, eye[1] + d[1] * tin, eye[2] + d[2] * tin]; let ex = INF; for (let i = 0; i < 3; i++) if (Math.abs(d[i]) > 1e-6) ex = Math.min(ex, ((d[i] > 0 ? b.max[i] : b.min[i]) - e[i]) / d[i]); lay.push([tin, b.mat === 'bglass' ? 0.95 : keep]); gone = tin + Math.max(0, Math.min(ex, 1.5)) + 0.02; from = [eye[0] + d[0] * gone, eye[1] + d[1] * gone, eye[2] + d[2] * gone]; continue; }
       best = tin; break;
     } return { d, best, lay, pieces };

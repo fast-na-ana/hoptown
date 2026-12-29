@@ -118,7 +118,7 @@ export class Hud {
       <li>${kb('quickknife')} <b>quick melee</b>, one hit kills at close range</li>
       <li>${kb('primary')} primary, ${kb('sidearm')} sidearm, ${kb('knife')} melee, <kbd>RMB</kbd> aim, ${kb('reload')} reload</li>
       <li>${kb('buy')} loadout or buy menu, ${kb('use')} inspect, plant, defuse, take a gun, ${kb('drop')} drop the charge</li>
-      <li>${kb('silencer')} <b>silencer</b> on or off (Plant &amp; Defuse: VX-9, Hornet, K-12)</li>
+      <li>${kb('silencer')} <b>silencer</b> on or off (Plant &amp; Defuse: Hornet, Stinger, K-12)</li>
       <li>${kb('scores')} scores, ${kb('map')} big map. Change keys in Settings</li>
     </ul>`;
   }

@@ -654,7 +654,8 @@ export class Game {
 
   // Ray through the world. Thin plywood / drywall is shot through (up to two sheets), each sheet
   // keeping only part of the damage; anything else stops the bullet.
-  _trace(p, eye, d) {
+  // stop: how far the referee let this ray get before a body stopped it (Infinity: nobody lay in the way); left out: look for myself
+  _trace(p, eye, d, stop) {
     const W = this.W(p) || {};
     const keep = W.pierce ? 1 : W.pellets ? 0.35 : (W.scope || W.heavy) ? 0.75 : p.weapon === 'pistol' ? 0.45 : 0.55;
     const layers = [];
@@ -683,9 +684,10 @@ export class Game {
       const rb = rayBox(eye[0], eye[1], eye[2], d[0], d[1], d[2], hb.body[0], hb.body[1]);
       if (rb && rb.t < bestT) { bestT = rb.t; target = o; head = false; }
     }
+    const body = !this.plant || (stop !== undefined && !(stop < bestT)) ? null : stop ? { t: stop, on: this.plant.bodies.ray(eye, d, stop + 0.8) } : this.plant.bodies.ray(eye, d, bestT); if (body) { bestT = body.t; target = null; head = false; }   // somebody lying in the way
     let mult = 1;
     for (const l of layers) if (l.tIn < bestT) mult *= l.keep;
-    return { wh, t: bestT, target, head, mult, layers: layers.filter(l => l.tIn < bestT), eye, d, point: [eye[0] + d[0] * bestT, eye[1] + d[1] * bestT, eye[2] + d[2] * bestT] };
+    return { wh, t: bestT, target, head, body, mult, layers: layers.filter(l => l.tIn < bestT), eye, d, point: [eye[0] + d[0] * bestT, eye[1] + d[1] * bestT, eye[2] + d[2] * bestT] };
   }
 
   // Hitscan shot (or a spread of pellets). Returns {target, head, point} of the first ray.
@@ -704,7 +706,7 @@ export class Game {
     let first = null;
     for (let i = 0; i < n; i++) {
       const d = shot ? shot.rays[i].d : this._jitter(d0, n > 1 ? spread + W.pelletCone : spread);
-      const r = this._trace(p, eye, d);
+      const r = this._trace(p, eye, d, shot ? shot.rays[i].stop || Infinity : undefined);
       if (!first) first = r;
       ends.push(r.point);
       if (n > 1 && i % 2 === 0) this.effects.tracer(from, r.point, 0.6);
@@ -724,7 +726,8 @@ export class Game {
         if (r.layers.length) { r.target.wbBy = p.id; r.target.wbT = this.time; }
         const h = hits.get(r.target) || { dmg: 0, head: false, point: r.point };
         h.dmg += dmg; h.head = h.head || r.head; hits.set(r.target, h);
-      } else if (r.wh && r.wh.box.tag !== 'invisible') {
+      } else if (r.body) { this.effects.burst(r.point, 6, '#e2323f', 2.4, 0.4, null, 8, 0.06); this.plant.bodies.shot(r.body, d, n > 1 ? 0.4 : 1); }
+      else if (r.wh && r.wh.box.tag !== 'invisible') {
         this.effects.impact(r.point, r.wh.normal, r.wh.box.mat, n > 1 ? 0.5 : W.heavy || gun === 'sniper' ? 1.6 : 1);
         if (r.wh.box.brk) this.brk.hit(r.wh.box, W.damage, p.id, !!shot);
         else if (r.wh.box.tag !== 'angled') this.effects.hole(r.point, r.wh.normal, gun === 'sniper' || W.heavy ? 1.5 : gun === 'pistol' ? 0.85 : n > 1 ? 0.6 : 1);
@@ -1110,6 +1113,7 @@ export class Game {
     if (!this.kcDriving) this.effects.explosion(pos);      // a replay shows its own
     sfx.boom(pos);
     if (!this.ref) this.brk.blast(pos, GRENADE.radius, 260, ownerId);
+    if (this.plant) this.plant.bodies.blast(pos, GRENADE.radius, 9);
     if (this.local.alive) {
       const lp = this.local.ms.pos;
       const d = Math.hypot(lp[0] - pos[0], lp[1] + 1 - pos[1], lp[2] - pos[2]);
@@ -1688,6 +1692,7 @@ export class Game {
       p.avatar.noTag = foe; p.avatar.tagThrough(!!this.plant && !foe);   // Plant & Defuse: a name over the head means a teammate
       p.avatar.update(dt, { pos, yaw: p.yaw, pitch: p.pitch, vel, crouched: this.crouchOf(p), airborne: air, sliding: p.ms ? p.ms.sliding : p.rs, alive: p.alive, weapon: p.weapon, hp: p.hp,
         reload: p.ms && p.alive && this.time < p.reloadUntil ? 1 - (p.reloadUntil - this.time) / (p.reloadDur || 2) : 0, protect: !p.afk && this.time < p.protectUntil, zombie: this.ctl('isZombie', p), ground: this._groundY });
+      if (!p.alive && this.plant && this.plant.bodies.covers(p.id)) p.avatar.root.visible = false;   // their body lies there instead
     }
 
     this.killcam.record();
@@ -1819,6 +1824,7 @@ export class Game {
       B.add(q.x, c.g, q.z, q.y - c.g);
     }
     if (this.killcam.localAv && this.killcam.localAv.root.visible) { const q = this.killcam.localAv.root.position, y = this._groundY(q.x, q.y, q.z); B.add(q.x, y, q.z, q.y - y); }
+    if (this.plant) this.plant.bodies.shadows(B, this._groundY);
     B.end();
   }
 
@@ -1869,7 +1875,7 @@ export class Game {
       blink: blinkActive ? 'active' : L.blinks <= 0 ? 'used' : L.blinkCd > 0 ? 'cooldown' : 'ready', blinkPct: L.blinkCd / BLINK.cooldown, blinkCd: L.blinkCd,
       knifeReady: this.time >= L.nextMelee, knifeSub: this.ctl('meleeDamage', L) ? 'Claws · 2 hits turn' : 'One-hit melee', noNades: !!this.ctl('noNades', L),
     });
-    const low = L.alive && L.hp < 20;
+    const over = this.match.phase === 'end' || (this.plant && this.plant.ph === 'post') || !!this.ctl('noDamage'), low = L.alive && L.hp < 20 && !over;   // nothing can hurt you any more
     h.setLowHealth(low);
     if (low && this.time - (this._heartT || 0) > 1.1) { this._heartT = this.time; sfx.heart(); }
     h.setStreak(L.streak);

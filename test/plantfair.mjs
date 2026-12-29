@@ -37,14 +37,14 @@ for (const map of ['saltworks', 'sunstone']) {
 
   const s = await p.evaluate(() => {
     const L = g.local, P = g.plant, on = (w) => P.silenced(L, w), out = {}; wait(1);
-    hold('rifle'); out.before = on('rifle'); press('KeyT'); wait(0.4); out.busy = !!L.twist && !on('rifle') && !g.view.ads; wait(1.4); out.after = on('rifle') && g.W(L).suppressed && !L.twist; out.model = g.vm.models.rifle.key;
-    press('KeyT'); wait(0.4); const m = L.mag.rifle; g.input.mouseL = true; wait(0.2); g.input.mouseL = false; wait(1.5); out.fire = m > L.mag.rifle && on('rifle') && !L.twist;
-    press('KeyT'); wait(0.4); press('Digit2'); wait(1.8); out.switched = L.weapon === 'pistol' && on('rifle') && !on('pistol') && !L.twist;
+    hold('mpistol'); out.before = on('mpistol'); press('KeyT'); wait(0.4); out.busy = !!L.twist && !on('mpistol') && !g.view.ads; wait(1.4); out.after = on('mpistol') && g.W(L).suppressed && !L.twist; out.model = g.vm.models.mpistol.key;
+    press('KeyT'); wait(0.4); const m = L.mag.mpistol; g.input.mouseL = true; wait(0.2); g.input.mouseL = false; wait(1.5); out.fire = m > L.mag.mpistol && on('mpistol') && !L.twist;
+    press('KeyT'); wait(0.4); press('Digit2'); wait(1.8); out.switched = L.weapon === 'pistol' && on('mpistol') && !on('pistol') && !L.twist;
     press('KeyR'); hold('smg'); out.smg = on('smg'); press('KeyT'); wait(1.8); out.smgOff = !on('smg') && !g.W(L).suppressed;
-    hold('shotgun'); press('KeyT'); wait(0.2); out.none = !L.twist && document.getElementById('wpn-sil').style.display === 'none';
-    P._startRound(); while (P.ph !== 'live') __step(0.25); out.kept = on('rifle') && !on('smg'); out.dmg = window.__t.WEAPONS.rifle.damage; return out;
+    hold('shotgun'); press('KeyT'); wait(0.2); out.none = !L.twist && document.getElementById('wpn-sil').style.display === 'none'; hold('rifle'); press('KeyT'); wait(0.2); out.vx = !L.twist && !P.silencerInfo(L);
+    P._startRound(); while (P.ph !== 'live') __step(0.25); out.kept = on('mpistol') && !on('smg'); out.dmg = window.__t.WEAPONS.rifle.damage; return out;
   });
-  ok('T fits a silencer and takes it off again', !s.before && s.busy && s.after && s.smg && s.smgOff, s); ok('firing or switching breaks it off', s.fire && s.switched); ok('guns without one ignore the key', s.none); ok('your choice stays for the next round', s.kept);
+  ok('T fits a silencer and takes it off again', !s.before && s.busy && s.after && s.smg && s.smgOff, s); ok('firing or switching breaks it off', s.fire && s.switched); ok('guns without one ignore the key, the VX-9 too', s.none && s.vx); ok('your choice stays for the next round', s.kept);
 
   const look = await p.evaluate(() => {
     const out = { wrong: [], tags: [], seen: { A: new Set(), B: new Set() } }, skins = ['default', 'arctic', 'jungle', 'crimson', 'royal', 'nightops', 'desert', 'gold'], T = window.__t; g.local.alive = true;

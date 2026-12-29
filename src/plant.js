@@ -12,6 +12,7 @@ import { buyHtml, ITEM_ICONS } from './panels.js';
 import { siteProp, chargeProp } from './props.js';
 import { THROW } from './utility.js';
 import { Drops } from './drops.js';
+import { Bodies } from './bodies.js';
 import { Tactics } from './tactics.js';
 import { gunProp } from './guns.js';
 
@@ -37,7 +38,7 @@ export class PlantMode {
     this.targetSite = 'A'; this.spec = null; this.beepT = 0; this.joinedLate = false; this.places = {};
     this.lone = {}; this.asks = new Map(); this.askT = new Map(); this.asked = new Set(); this.askAt = 0; this.camAt = 0; this.tickS = 0; this.gifts = []; this.gave = []; this.paid = []; this.keep = {}; this.endK = 0;
     for (const p of game.players.values()) this.initPlayer(p);
-    this._buildVisuals(); this.drops = new Drops(this); this.tac = new Tactics(this);
+    this._buildVisuals(); this.drops = new Drops(this); this.bodies = new Bodies(this); this.tac = new Tactics(this);
   }
 
   // ---------------------------------------------------------------- helpers
@@ -110,7 +111,7 @@ export class PlantMode {
     const c = this.chargeMesh = chargeProp(); c.visible = false; this.group.add(c);
   }
 
-  dispose() { this.g.util.clear(); this.drops.dispose(); if (this.group) { this.g.scene.remove(this.group); for (const c of this.group.children) c.free(); } }
+  dispose() { this.g.util.clear(); this.drops.dispose(); this.bodies.clear(); if (this.group) { this.g.scene.remove(this.group); for (const c of this.group.children) c.free(); } }
 
   // ---------------------------------------------------------------- host: match + rounds
   resetMatch() {
@@ -491,7 +492,7 @@ export class PlantMode {
     const g = this.g;
     this.hold = null; this.spec = null; this._phT = g.time; this.camAt = 0; this.tickS = 0; this.solo = null; if (!g.isHost) this.asks.clear();
     for (const pr of g.projectiles) pr.dead = true;
-    g.effects.clearHoles(); g.util.clear(); g.hud.roundCard(null);
+    g.effects.clearHoles(); g.util.clear(); this.bodies.clear(); g.hud.roundCard(null);
     for (const p of g.players.values()) {
       if (!p.inv) this.initPlayer(p);
       if (g.simulatedHere(p) && !p.afk && p.team) { const at = this.places[p.id]; g.spawn(p, Array.isArray(at) && at.length === 3 && at.every(Number.isFinite) ? at : null); this._applyInv(p, true); }
@@ -553,7 +554,7 @@ export class PlantMode {
     const g = this.g; if (!c) return;
     g.effects.explosion([c[0], c[1] + 0.5, c[2]], true);
     sfx.bigBoom(c);
-    g.view.shake = 1; if (g.ref) return; g.brk.blast(c, PLANT.blastRadius, 1500);
+    g.view.shake = 1; this.bodies.blast(c, PLANT.blastRadius, 13); if (g.ref) return; g.brk.blast(c, PLANT.blastRadius, 1500);
     for (const p of g.players.values()) {
       if (!p.alive) continue;
       const pp = g.posOf(p), d = Math.hypot(pp[0] - c[0], pp[1] + 1 - c[1], pp[2] - c[2]);
@@ -570,6 +571,7 @@ export class PlantMode {
     if (k && k.team !== v.team) { k.rk = (k.rk || 0) + 1; if (head) k.rh = (k.rh || 0) + 1; }
     this.drops.fromBody(v, pos); this._checkLast(v.team);
     if (k && k.team && v.team && k.team !== v.team && (this.ph === 'live' || this.ph === 'planted' || (this.ph === 'post' && tick <= this.endK))) { this._earn(k, weapon === 'knife' ? PLANT.knifeKill : PLANT.kill); this.econDirty = true; }
+    if (this.ph !== 'buy' && !v.alive) this.bodies.add(v, k, pos, weapon);
     if (g.isHost) {
       this.tac.onDeath(v, k, pos);
       if (this.ch.s === 'carried' && this.ch.c === v.id) {
@@ -654,7 +656,7 @@ export class PlantMode {
   update(dt) {
     const g = this.g;
     for (const p of g.players.values()) if (p.twist) this._twisting(p);
-    this._tense(dt); this.drops.update(dt);
+    this._tense(dt); this.drops.update(dt); this.bodies.update(dt);
     if (!g.isHost && g.match.phase === 'play') this.t -= dt;
     // charge mesh + beeping
     const cp = this.chargePos();

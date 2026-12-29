@@ -134,6 +134,7 @@ export class Killcam {
     g.hud.killcamSlow(slow); g.effects.bullets.rate = slow ? SLOW : 1;
     if (A.pt >= A.t1) { this.stop(); return false; }
     const [a, b, k] = this._frameAt(A.pt);
+    const lying = g.plant && g.plant.bodies; if (lying) lying.replay(A);
     for (const p of g.players.values()) {
       const av = this._avatarFor(p);
       if (!av) continue;
@@ -141,7 +142,7 @@ export class Killcam {
       if (!st) { av.root.visible = false; continue; }
       if (N && p.id === A.kill.victim && !st.alive && !av.dead) av.hurt(N.boom.pos);   // thrown away from the blast
       st.zombie = g.ctl('isZombie', p); st.ground = g._groundY;
-      av.update(dt * (slow ? SLOW : 1), st);
+      av.update(dt * (slow ? SLOW : 1), st); if (lying && !st.alive && lying.covers(p.id)) av.root.visible = false;
     }
     // replay the shots fired in this slice of time
     for (const s of this.shots) {

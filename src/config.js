@@ -195,7 +195,7 @@ export const PLANT = {
   blinks: 1,         // blink discs per round
   // Everybody fights with the same standard guns: no unlocked parts, and the plain knife. These guns have a silencer that
   // anyone can screw on or off at any time; true = the gun comes with it on. Quiet, no flash or tracer, 15% less range.
-  silencers: { smg: true, rifle: false, pistol: false }, silencerTime: 1.4,
+  silencers: { smg: true, mpistol: false, pistol: false }, silencerTime: 1.4,
 };
 
 export const STREAKS = {
