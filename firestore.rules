@@ -1,0 +1,52 @@
+rules_version = '2';
+
+// Hoptown accounts. Everything that is not allowed here is refused.
+//   usernames/{key}  who owns a name. The key is the name with lookalikes folded together (see src/username.js)
+//   profiles/{uid}   what other players can see: the username and the public keys of the player's devices
+//   saves/{uid}      progress, only for its owner
+service cloud.firestore {
+  match /databases/{db}/documents {
+
+    // signed in with Google, as this account
+    function me(uid) {
+      return request.auth != null && request.auth.uid == uid
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+    function nameOk(n) { return n is string && n.size() >= 3 && n.size() <= 16 && n.matches('[A-Za-z0-9]+(_[A-Za-z0-9]+)*'); }
+    // the same steps in the same order as nameKey() in src/username.js
+    function nameKey(n) { return n.lower().replace('0', 'o').replace('[1i]', 'l').replace('rn', 'm').replace('vv', 'w'); }
+    // up to five public keys, one per device: 65 bytes each, written as 87 characters
+    function keysOk(k) { return k is list && k.size() <= 5 && (k.size() == 0 || k.join(',').matches('B[A-Za-z0-9_-]{86}(,B[A-Za-z0-9_-]{86}){0,4}')); }
+    function profileOk(p) { return p.keys().hasOnly(['name', 'keys']) && p.keys().hasAll(['name', 'keys']) && nameOk(p.name) && keysOk(p.keys); }
+
+    // A name can only be taken while nobody has it, together with the profile that carries it.
+    match /usernames/{key} {
+      allow get: if request.auth != null;
+      allow create: if me(request.resource.data.uid) && request.resource.data.keys().hasOnly(['uid'])
+        && nameKey(getAfter(/databases/$(db)/documents/profiles/$(request.auth.uid)).data.name) == key;
+      allow delete: if me(resource.data.uid) && !existsAfter(/databases/$(db)/documents/profiles/$(request.auth.uid));
+    }
+
+    // Open to guests as well, because they check the other players in a match too. One at a time, never as a list.
+    match /profiles/{uid} {
+      allow get: if true;
+      allow create: if me(uid) && profileOk(request.resource.data)
+        && getAfter(/databases/$(db)/documents/usernames/$(nameKey(request.resource.data.name))).data.uid == uid;
+      allow update: if me(uid) && profileOk(request.resource.data) && request.resource.data.name == resource.data.name;
+      allow delete: if me(uid) && !existsAfter(/databases/$(db)/documents/usernames/$(nameKey(resource.data.name)));
+    }
+
+    // At most one save every 10 seconds per account, so nobody can use up the free writes on their own by accident.
+    match /saves/{uid} {
+      function saveOk() {
+        let s = request.resource.data;
+        return s.keys().hasOnly(['data', 'at']) && s.data is string && s.data.size() <= 20000 && s.at == request.time
+          && existsAfter(/databases/$(db)/documents/profiles/$(uid));
+      }
+      allow get: if me(uid);
+      allow create: if me(uid) && saveOk();
+      allow update: if me(uid) && saveOk() && request.time > resource.data.at + duration.value(10, 's');
+      allow delete: if me(uid);
+    }
+  }
+}
