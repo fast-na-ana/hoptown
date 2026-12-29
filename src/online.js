@@ -112,18 +112,18 @@ export const online = {
   _refSpawn(p, spot) {
     const R = this.ref, t = R.body(p.id), l = this.ownedWeapons(p), kit = p.isLocal && !p.kitTold ? packKit(this.finish, this.melee_, this.local.att) : 0; p.kitTold = true; p.ms = t.ms;
     const [a, b] = [l.find(w => PRIMARIES.includes(w)) || 0, l.find(w => SECONDARIES.includes(w)) || 0], none = this.ctl('noNades', p);
-    R.act(t, ['S', spot[0], spot[1], spot[2], (p.afk ? 1 : 0) | (this.ctl('isZombie', p) ? 2 : 0), (this.teams && p.team) || 0, this.modeCtl && this.modeCtl.st ? this.modeCtl.st.r : 0, a, b, none ? 0 : this.plant && p.inv ? p.inv.nades : GRENADE.max, this.plant && p.inv ? p.inv.armour : 0, kit]); p.ms = t.ms; this._mirror(p);
+    R.act(t, ['S', spot[0], spot[1], spot[2], (p.afk ? 1 : 0) | (this.ctl('isZombie', p) ? 2 : 0), (this.teams && p.team) || 0, this.modeCtl && this.modeCtl.st ? this.modeCtl.st.r : 0, a, b, none ? 0 : this.plant && p.inv ? p.inv.nades : GRENADE.max, this.plant && p.inv ? p.inv.armour : 0, kit, this.plant ? Object.keys(PLANT.silencers).reduce((m, w, i) => m | (this.plant.silenced(p, w) ? 1 << i : 0), 0) : 0]); p.ms = t.ms; this._mirror(p);
   },
   _refGuns(p) { const l = this.ownedWeapons(p); return [l.find(w => PRIMARIES.includes(w)) || 0, l.find(w => SECONDARIES.includes(w)) || 0]; },
   _refRearm(p, w) { const [a, b] = this._refGuns(p); return this._act(p, ['L', a, b, w || a || b || 'knife', this.plant && p.inv ? p.inv.nades : 0, this.plant && p.inv ? p.inv.armour : 0]); },
   _refPace(p) { const t = this.ref.T.get(p.id), L = t && this.ref.life(t); if (!L || !p.alive) return; const m = Math.min(1, (this.ctl('speedMul', p) || 1) / L.pace); if (Math.abs(m - (L.said || 1)) > 0.001) { L.said = m; this.ref.act(t, ['U', m]); } },
   _refFire(p, yaw, pitch, adsAmt, muzzle) {
-    const R = this.ref, t = R.body(p.id), W = this.W(p); if (W.shells && this.time < p.reloadUntil && p.isLocal) this.vm.cancelReload();
+    this._stopTwist(p); const R = this.ref, t = R.body(p.id), W = this.W(p); if (W.shells && this.time < p.reloadUntil && p.isLocal) this.vm.cancelReload();
     const s = R.act(t, ['F', 0, 0, []].map((x, i) => i === 1 ? yawQ(yaw + (p.isBot ? this._wobble(p) : 0)) : i === 2 ? pitchQ(pitch + (p.isBot ? this._wobble(p) : 0)) : i === 3 ? R.targets(t) : x).concat(p.isBot ? [r2(adsAmt)] : []));
     this._mirror(p); if (!s) return { target: null }; s.muzzle = muzzle; p.firedSinceSpawn = true; this._refNews(); if (p.mag[p.weapon] <= 0) this.reload(p); return { target: null };
   },
   _wobble(p) { const W = this.W(p), s = (W.spreadHip * 0.8 + p.bloom) * ((p.spreadMul || 1) - 1) + (p.spreadAdd || 0); return (Math.random() + Math.random() - 1) * s; },   // how badly this bot aims
-  _refMelee(p, yaw, pitch) { const R = this.ref, t = R.body(p.id); if (this.time < p.reloadUntil && p.isLocal) this.vm.cancelReload(); const s = R.act(t, ['H', yawQ(yaw), pitchQ(pitch), R.targets(t)]); this._mirror(p); if (!s) return false; this._refNews(); return true; },
+  _refMelee(p, yaw, pitch) { this._stopTwist(p); const R = this.ref, t = R.body(p.id); if (this.time < p.reloadUntil && p.isLocal) this.vm.cancelReload(); const s = R.act(t, ['H', yawQ(yaw), pitchQ(pitch), R.targets(t)]); this._mirror(p); if (!s) return false; this._refNews(); return true; },
   _refThrow(p, yaw, pitch) { if (!this._act(p, ['G', yawQ(yaw), pitchQ(pitch)])) return; if (this.plant && p.inv) p.inv.nades = p.nades; if (p.isLocal) this.vm.throwItem('nade'); sfx.throw(p.isLocal ? null : p.ms.pos); this._refNews(); },
   _refBlink(p, yaw, pitch) { if (!this._act(p, ['B', yawQ(yaw), pitchQ(pitch)])) return; if (p.isLocal) this.vm.throwItem('blink'); sfx.throw(null); this._refNews(); },
   _refTeleport(p) { const r = this._act(p, ['T']); if (p.blink) { p.blink.dead = true; p.blink = null; } if (!r) return; if (!r.from) { if (p.isLocal) this.hud.notice('No room to blink there'); return; } p.prevPos = [...p.ms.pos]; this._refNews(); },
@@ -143,10 +143,16 @@ export const online = {
   _phaseAt(ph) { const l = this._phases || (this._phases = []); l.push([this.ref ? this.ref.clock : 0, ph]); if (l.length > 12) l.shift(); },
   refWindow(a, m, f) { if (this._late && this.time < (this._unsure || 0)) return true; if (!a) return m === 'AB' && f === 'AB'; const want = `${m} ${f}`, ph = this.plant ? { 'AB AB': 'buy' } : { 'B AB': 'pre', ' AB': 'post' }; return ph[want] ? (this._phases || []).some(([t, p]) => p === ph[want] && Math.abs(t - a) < 480) || null : false; },
   _countdown(k) { const w = this.ref.win[0]; return w ? w.a === 0 && k < w.b + 60 : k < 420; },
+  // where this life may begin: at a spawn point, or right next to one if it's crowded, and never inside a wall
+  refSpots(q) { const S = this.map; return q.afk ? S.afkSpawns || S.spawns : this.plant ? [...S.plant.attack, ...S.plant.defend] : MODES[this.mode].infect ? this.modeCtl.refSpots(q) : !this.teams ? S.spawns : (q.team && S.teamSpawns[q.team]) || []; },
+  spotOk(q) {
+    const R = this.ref, p = q.pos, level = (s) => p[1] - s[1] > -0.4 && p[1] - s[1] < 1.9, spots = this.refSpots(q); if (!p.every(Number.isFinite)) return false;
+    return R.bare(() => !this.world.overlaps([p[0] - 0.35, p[1] + 0.05, p[2] - 0.35], [p[0] + 0.35, p[1] + PLAYER.height - 0.05, p[2] + 0.35]) && spots.some(s => level(s) && ((Math.abs(s[0] - p[0]) < 0.6 && Math.abs(s[2] - p[2]) < 0.6) || (Math.hypot(s[0] - p[0], s[2] - p[2]) < 3.4 && this.world.lineOfSight([s[0], s[1] + 1, s[2]], [p[0], s[1] + 1, p[2]])))));
+  },
+  _spawnAs(p, pos) { return { pos, afk: !!p.afk, zombie: !!this.ctl('isZombie', p), team: (this.teams && p.team) || null }; },
   // may they come (back) to life here and now? Says what is wrong, or nothing
   refMaySpawn(t, L, q) {
-    const M = MODES[this.mode], S = this.map, k = t.tick, spots = q.afk ? S.afkSpawns || S.spawns : this.plant ? [...S.plant.attack, ...S.plant.defend] : M.infect ? this.modeCtl.refSpots(q) : !this.teams ? S.spawns : (q.team && S.teamSpawns[q.team]) || [];
-    if (!spots.some(s => Math.abs(s[0] - q.pos[0]) < 0.6 && Math.abs(s[2] - q.pos[2]) < 0.6 && q.pos[1] - s[1] > -0.4 && q.pos[1] - s[1] < 1.9)) return 'not a spawn point';
+    const M = MODES[this.mode], k = t.tick; if (!this.spotOk(q)) return 'not a spawn point';
     if (q.zombie !== !!(M.infect && q.team === 'B')) return 'not infected'; if (!this.plant && !M.gun && !this.refGuns(t, q, [...q.guns, M.snipers ? q.nades : 0, q.arm], true)) return 'locked weapon';
     if (!L || q.afk || this.refRounds || this._countdown(k) || this._backInTime(t, L, q)) return null; return 'respawned too early';
   },
@@ -155,6 +161,7 @@ export const online = {
     const r = [], k = t.tick, R = this.ref; if (q.afk) return r;
     if (this.teams) r.push([() => { const p = this.players.get(t.id); return (p && p.team === q.team) || null; }, 'on the wrong team', 600]); else if (t.bot) r.push([() => this.players.has(t.id) || null, 'hidden bot', 600]);
     if (this.plant || MODES[this.mode].gun) r.push([() => this.refGuns(t, L, [...q.guns, q.nades, q.arm], true) || null, 'locked weapon', 360]);
+    if (this.plant) r.push([() => this.plant.refSide(q) || null, 'on the wrong side', 360]);
     if (this.plant && !this._countdown(k)) r.push([() => (k < R.round + (PLANT.buyTime + 2) * 120 && this._newLife(k, L)) || null, 'one life a round', 240]);
     if (MODES[this.mode].infect) { r.push([() => this.modeCtl.st.r === q.lvl || null, 'wrong round', 360]); if (L && !this._countdown(k) && !(this._backInTime(t, L, q) && (q.zombie || L.afk))) r.push([() => this._newLife(k, L), 'respawned too early', 240]); }
     return r;
@@ -227,7 +234,7 @@ export const online = {
   },
   _on_spawn(id, L) {
     let p = this.players.get(id); if (!p && !id.includes(':') && !this.kicked.has(id)) p = this.addPlayer(id, { name: '...', color: '#cccccc', owner: id }); if (!p || p.ms) return;
-    p.alive = true; p.rpos = [...L.t.ms.pos]; p.yaw = Math.atan2(p.rpos[0], p.rpos[2]); p.afk = L.afk; if (this.teams && L.team && p.team !== L.team && !p.team) this.setTeam(p, L.team);
+    p.alive = true; p.rpos = [...L.t.ms.pos]; p.yaw = Math.atan2(p.rpos[0], p.rpos[2]); p.afk = L.afk; if (this.plant && L.t.sil) for (const w in L.t.sil) this.plant.setSilencer(p, w, L.t.sil[w]); if (this.teams && L.team && p.team !== L.team && !p.team) this.setTeam(p, L.team);
   },
   _on_death(l, d) {
     const R = this.ref, id = l.t.id, v = this.players.get(id), now = l === R.life(l.t), k = d.by && d.by !== id && d.w !== 'quit' ? this.players.get(d.by) : null, kt = d.e && d.e.SL ? d.e.SL.team : k && k.team; if (now && v && v.ms) R.act(l.t, ['D']);
@@ -249,11 +256,12 @@ export const online = {
   _on_hit(e) {
     const v = this.players.get(e.x.id), a = this.players.get(e.by); if (!v) return; const pos = this.posOf(v), L = this.local; v.lastHurt = this.time; if (e.wall) { v.wbBy = e.by; v.wbT = this.time; }
     if (a === L && v !== L) { this.hud.hitmarker(e.head, e.kill); sfx.hit(e.head); if (this.settings.dmgNums !== false) this.hud.damage(v.id, Math.min(e.took, Math.max(1, e.had)), e.head, e.kill); }
-    if (v !== L) { this.effects.blood(e.point || [pos[0], pos[1] + 1.1, pos[2]], v.color); if (v.avatar) v.avatar.hurt(a ? this.posOf(a) : pos); }
+    if (v !== L) { this.effects.blood(e.point || [pos[0], pos[1] + 1.1, pos[2]], this.fxColor(v)); if (v.avatar) v.avatar.hurt(a ? this.posOf(a) : pos); }
     if (e.w === 'knife' && a) { const kind = this.meleeIcon(a); sfx.stab(a.isLocal ? null : pos, kind); if (a.isLocal) this.vm.meleeHit(true); }
     if (v === L) { sfx.hurt(); const f = e.s && e.s.boom ? e.s.pos : a && this.posOf(a); if (f && a !== v) this.hud.damageFrom(-(Math.atan2(f[0] - pos[0], f[2] - pos[2]) - (this.view.yaw + Math.PI))); this.hud.hurt(e.took); this.view.shake = Math.min(0.5, this.view.shake + e.took / 200); }
     if (v.isBot && v.ms) { const b = this.bots.find(x => x.p === v); if (b) b.onHurt(e.by); }
   },
+  _on_sil(id, { w, on }) { const p = this.players.get(id); if (p && this.plant) this.plant.setSilencer(p, w, on); },
   _on_shot(id, s) { const p = this.players.get(id); if (p) this.fire(p, 0, 0, 0, p.ms ? s.muzzle : null, s); },
   _on_swing(id, s) {
     const p = this.players.get(id); if (!p) return; const kind = this.meleeIcon(p), at = p.isLocal ? null : this.posOf(p); sfx.swing(at, kind); if (!p.isLocal && p.avatar) p.avatar.melee(); this.killcam.swing(p.id);
@@ -261,12 +269,12 @@ export const online = {
   },
   // thrown things fly on this screen by the same rules; somebody else's first catch up with the time they needed to get here
   _refProp(p, x, kind) {
-    const pr = this.spawnProjectile({ id: `${p.id} ${x.no}`, kind, owner: p.id, pos: [...x.pos], vel: [...x.vel], fuse: kind === 'nade' ? GRENADE.fuse + 0.6 : BLINK.life, auth: false, color: kind === 'blink' ? p.color : undefined });
+    const pr = this.spawnProjectile({ id: `${p.id} ${x.no}`, kind, owner: p.id, pos: [...x.pos], vel: [...x.vel], fuse: kind === 'nade' ? GRENADE.fuse + 0.6 : BLINK.life, auth: false, color: kind === 'blink' ? this.fxColor(p) : undefined });
     if (!p.ms) { for (let i = Math.min(120, Math.floor(this.ref.clock) - x.T); i > 0 && !pr.dead; i--) this._stepProjectile(pr, SIM_DT); sfx.throw(this.posOf(p)); } else if (p.isLocal) { pr.hideT = kind === 'nade' ? 0.1 : 0.08; pr.mesh.visible = false; } return pr;
   },
   _on_nade(id, x) { const p = this.players.get(id); if (!p) return; this._refProp(p, x, 'nade'); if (this.plant && this.isHost && !p.ms && p.inv) p.inv.nades = Math.max(0, p.inv.nades - 1); },
   _on_disc(id, x) { const p = this.players.get(id); if (p) p.blink = this._refProp(p, x, 'blink'); },
-  _on_blink(id, { from, to }) { const p = this.players.get(id); if (!p) return; if (p.blink) { p.blink.dead = true; p.blink = null; } this.effects.ring([from[0], from[1] + 1, from[2]], p.color); this.effects.ring([to[0], to[1] + 1, to[2]], p.color, !p.isLocal); sfx.blink(p.isLocal ? null : to); },
+  _on_blink(id, { from, to }) { const p = this.players.get(id); if (!p) return; if (p.blink) { p.blink.dead = true; p.blink = null; } this.effects.ring([from[0], from[1] + 1, from[2]], this.fxColor(p)); this.effects.ring([to[0], to[1] + 1, to[2]], this.fxColor(p), !p.isLocal); sfx.blink(p.isLocal ? null : to); },
   _on_boom(by, b) { const id = `${b.by} ${b.no}`; for (const pr of this.projectiles) if (pr.id === id) pr.dead = true; if (b.w !== 'charge') this.explode(b.pos, b.by, 'grenade', id); else if (this.plant) this.plant._blast(b.pos); },
   _on_knock(id, v, by, no) { const t = this.ref.T.get(id); if (t && this.ref.alive(t)) this.ref.act(t, ['K', v[0], v[1], v[2], by, no]); },
   _on_pieces(s, id, by) { this.brk.refSet(s, id, by); this.ref.setPieces(s); },

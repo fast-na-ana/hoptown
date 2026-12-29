@@ -5,7 +5,7 @@
 // travels over it. Both hands are solved onto the gun, so any gun in any pose is actually being held.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { skinById, finishById } from './cosmetics.js';
+import { lookById, finishById } from './cosmetics.js';
 import { pixMat, boneDepthMat, rgb } from './gfx.js';
 import { boxGeo, gunMat, litBy, newLight, probeAt, CLOTH, PLATE, GLOW, VISOR, METAL, PLAIN, CAMO, TINTED, lift, gloveOf } from './pixbox.js';
 import { gunProp, finishLook, farBeam } from './guns.js';
@@ -68,7 +68,7 @@ function bodyGeo(sk) {
   for (const x of [-0.075, 0.075]) add(EYES, sk.infected ? 0.085 : 0.065, sk.infected ? 0.06 : 0.09, 0.014, V, GLOW, x, 0, -0.236);
   if (sk.infected) add(HEAD, 0.2, 0.04, 0.02, '#f3ecd2', PLAIN, 0, 0.105, -0.245);   // teeth
   // helmet decorations
-  const k = sk.topper || 'antenna0', gold = '#ffc83d', GL = G || T, gk = G ? GLOW : PLATE;
+  const k = sk.topper || 'antenna0', gold = sk.trim || '#ffc83d', GL = G || T, gk = G ? GLOW : PLATE;
   if (k === 'antenna0') { add(TOP, 0.04, 0.17, 0.04, D, METAL, 0.13, 0.08, 0.08); add(TOP, 0.06, 0.05, 0.06, T, PLATE, 0.13, 0.18, 0.08); }
   else if (k === 'antenna') { add(TOP, 0.03, 0.27, 0.03, D, METAL, 0.12, 0.13, 0.06); add(TOP, 0.08, 0.08, 0.08, GL, gk, 0.12, 0.3, 0.06); }
   else if (k === 'cap') { add(HEAD, 0.46, 0.09, 0.46, D, CLOTH, 0, 0.45, 0); add(HEAD, 0.4, 0.03, 0.18, D, CLOTH, 0, 0.42, -0.31); add(HEAD, 0.14, 0.06, 0.02, T, PLATE, 0, 0.455, -0.235); }
@@ -76,13 +76,13 @@ function bodyGeo(sk) {
   else if (k === 'fin') { add(HEAD, 0.06, 0.13, 0.36, T, PLATE, 0, 0.49, 0.03); add(HEAD, 0.06, 0.07, 0.2, T, PLATE, 0, 0.58, 0.09); }
   else if (k === 'mohawk') for (let i = 0; i < 5; i++) add(TOP, 0.07, 0.12 + (i % 2) * 0.05, 0.065, GL, gk, 0, 0.055 + (i % 2) * 0.025, -0.16 + i * 0.08);
   else if (k === 'horns') for (const s of [-1, 1]) { add(HEAD, 0.14, 0.09, 0.09, '#efe6cf', PLATE, s * 0.27, 0.36, 0); add(HEAD, 0.08, 0.16, 0.08, '#efe6cf', PLATE, s * 0.33, 0.45, 0); add(HEAD, 0.05, 0.1, 0.05, '#fff8e6', PLATE, s * 0.33, 0.57, 0); }
-  else if (k === 'halo') for (const [w, d, x, z] of [[0.36, 0.05, 0, -0.16], [0.36, 0.05, 0, 0.16], [0.05, 0.27, -0.155, 0], [0.05, 0.27, 0.155, 0]]) add(TOP, w, 0.045, d, G || '#ffe680', GLOW, x, 0.15, z);
-  else if (k === 'crown') { add(HEAD, 0.4, 0.07, 0.4, gold, METAL, 0, 0.465, 0); for (const x of [-0.17, 0, 0.17]) for (const z of [-0.17, 0, 0.17]) if (x || z) add(HEAD, 0.06, 0.09, 0.06, gold, METAL, x, 0.54, z); add(HEAD, 0.06, 0.05, 0.02, '#ff4a5e', GLOW, 0, 0.465, -0.205); }
+  else if (k === 'halo') for (const [w, d, x, z] of [[0.36, 0.05, 0, -0.16], [0.36, 0.05, 0, 0.16], [0.05, 0.27, -0.155, 0], [0.05, 0.27, 0.155, 0]]) add(TOP, w, 0.045, d, G || sk.trim || '#ffe680', GLOW, x, 0.15, z);
+  else if (k === 'crown') { add(HEAD, 0.4, 0.07, 0.4, gold, METAL, 0, 0.465, 0); for (const x of [-0.17, 0, 0.17]) for (const z of [-0.17, 0, 0.17]) if (x || z) add(HEAD, 0.06, 0.09, 0.06, gold, METAL, x, 0.54, z); add(HEAD, 0.06, 0.05, 0.02, sk.trim ? '#ffffff' : '#ff4a5e', GLOW, 0, 0.465, -0.205); }
   // skin patterns
   if (sk.pattern === 'stripe') {
     for (const s of [-1, 1]) { add(TORSO, 0.012, 0.34, 0.05, GL, GLOW, s * 0.254, 0.27, -0.05); add(HEAD, 0.012, 0.05, 0.3, GL, GLOW, s * 0.214, 0.345, 0); }
     for (const i of [0, 1]) { const s = i ? 1 : -1; add(SHIN[i], 0.012, 0.2, 0.035, GL, GLOW, s * 0.08, -0.12, 0); add(UPARM[i], 0.012, 0.14, 0.035, GL, GLOW, s * 0.076, -0.18, 0); }
-  } else if (sk.pattern === 'hazard') for (let i = 0; i < 5; i++) add(TORSO, 0.056, 0.05, 0.012, i % 2 ? '#22242c' : '#ffd60a', PLAIN, -0.112 + i * 0.056, 0.245, -0.203);
+  } else if (sk.pattern === 'hazard') for (let i = 0; i < 5; i++) add(TORSO, 0.056, 0.05, 0.012, i % 2 ? '#22242c' : sk.trim || '#ffd60a', PLAIN, -0.112 + i * 0.056, 0.245, -0.203);
   const g = mergeGeometries(parts, false); for (const q of parts) q.dispose();
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 1.9); g.userData.shared = true;
   bodies.set(sk.id, g); return g;
@@ -160,8 +160,8 @@ const _np = [], KNIFE_TIME = 0.34;
 export class Avatar {
   // kit = what the weapons look like: { f: finish, m: melee weapon, a: { gun: attachments } } (kit.js)
   constructor(color, name, skinId = 'default', kit = null) {
-    this.color = color; this.kit = kit || PLAIN_KIT;
-    const sk = this.skin = skinId === 'infected' ? INFECTED : skinById(skinId);
+    this.color = color; this.kit = kit || PLAIN_KIT; this.noTag = false;   // noTag: an enemy whose name you don't get to see
+    const sk = this.skin = skinId === 'infected' ? INFECTED : lookById(skinId);
     if (!bodyMat) { bodyMat = pixMat({ detail: true, vcol: true, live: true, bones: BONES }); depthMat = boneDepthMat(BONES); }
     const L = this.L = newLight(); L.tint.copy(rgb(color)); L.bones = this.bones = new Float32Array(BONES * 16);
     for (let i = 0; i < BONES; i++) for (const k of [0, 5, 10, 15]) this.bones[i * 16 + k] = 1;
@@ -187,6 +187,9 @@ export class Avatar {
     this.root.remove(this.tag); this.tag.material.map.dispose(); this.tag.material.dispose();
     this.tag = makeNameTag(name, color); this.tag.position.y = 2.12; this.root.add(this.tag); this.color = color; this.L.tint.copy(rgb(color));
   }
+
+  // a teammate's name shows through walls, so you always know where they are
+  tagThrough(on) { const m = this.tag.material; if (m.depthTest === !on) return; m.depthTest = !on; m.needsUpdate = true; this.tag.renderOrder = on ? 6 : 0; }
 
   shoot() { this.kickV += 5.5; }
   get blade() { return this.skin.infected ? 'claws' : this.kit.m; }
@@ -227,6 +230,7 @@ export class Avatar {
     if (dead) this.deadT += dt;
     this.root.visible = !dead || this.deadT < 1.7;
     if (!this.root.visible) return;
+    this.tag.visible = !dead && !this.noTag;
     if (st.hp !== undefined) { if (this.hp !== null && st.hp < this.hp - 0.5 && this.hurtT <= 0 && this.t - (this.hitAt || -9) > 0.25) this.hurt(); this.hp = st.hp; }
     if (this.hurtT > 0) this.hitAt = this.t;
 

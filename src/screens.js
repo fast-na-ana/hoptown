@@ -13,6 +13,8 @@ import { make } from './props.js';
 import { PLATE, GLOW } from './pixbox.js';
 import { thumb, thumbsReady, buildThumbs } from './thumbs.js';
 import { ICONS } from './hud.js';
+import { account } from './account.js';
+import { accountHtml, onAccountClick } from './signin.js';
 import { renderArmory, wireArmory, mountArmory, stopArmory } from './armory.js';
 
 const $ = (id) => document.getElementById(id);
@@ -30,6 +32,7 @@ export function initScreens(opts) {
   ctx = opts;
   paintChip();
   profile.onChange(() => { paintChip(); if (current === 'locker') refreshLocker(); else if (current) render(); });
+  account.onChange(() => { paintChip(); if (current === 'profile') render(); });
   document.querySelectorAll('[data-screen]').forEach(b => b.addEventListener('click', () => open(b.dataset.screen)));
   $('screen').addEventListener('click', onClick);
   $('screen').addEventListener('input', onInput);
@@ -160,7 +163,7 @@ class SkinPreview {
       m.g.traverse(o => { if (o.isMesh && !o.userData.beam) { o.geometry.computeBoundingBox(); bx.union(t.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld)); } });
       const c = bx.getCenter(new THREE.Vector3()), z = bx.getSize(new THREE.Vector3()), k = 1.72 / Math.max(z.z, z.y * 1.6, 0.3); this.gun = new THREE.Group(); m.g.position.copy(c).multiplyScalar(-1); const w = new THREE.Group(); w.scale.setScalar(k); w.add(m.g); this.gun.add(w); this.gun.position.set(0, 1.05, 0); this.scene.add(this.gun);
     } else {
-      this.av = new Avatar(color, '', peek || profile.skin, readKit(packKit(fin, lo.melee, profile.d.equip.att))); this.av.tag.visible = false; this.av.noBeam = true; this.scene.add(this.av.root);
+      this.av = new Avatar(color, '', peek || profile.skin, readKit(packKit(fin, lo.melee, profile.d.equip.att))); this.av.noTag = this.av.noBeam = true; this.scene.add(this.av.root);
       this.av.update(0.016, { pos: [0, 0, 0], yaw: this.yaw, pitch: -0.05, vel: [0, 0, 0], crouched: false, airborne: false, sliding: false, alive: true, weapon: this.held });
     }
   }
@@ -170,7 +173,7 @@ class SkinPreview {
     if (w && h && (this.canvas.width !== Math.floor(w * this.renderer.getPixelRatio()) || this.canvas.height !== Math.floor(h * this.renderer.getPixelRatio()))) { this.renderer.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); }
     if (this.drag === null) this.yaw += dt * 0.5;
     this.stand.rotation.y = this.yaw;
-    if (this.av) { this.av.tag.visible = false; this.av.update(dt, { pos: [0, 0, 0], yaw: this.yaw, pitch: -0.05, vel: [0, 0, 0], crouched: false, airborne: false, sliding: false, alive: true, weapon: this.held }); }
+    if (this.av) { this.av.update(dt, { pos: [0, 0, 0], yaw: this.yaw, pitch: -0.05, vel: [0, 0, 0], crouched: false, airborne: false, sliding: false, alive: true, weapon: this.held }); }
     if (this.gun) { this.gun.rotation.set(Math.sin(now / 1500) * 0.05, this.yaw + Math.PI / 2, 0); this.gun.position.y = 1.05 + Math.sin(now / 900) * 0.02; VML.uProbe.value.set(1, 1, 0, 1); VML.uNRot.value.identity(); VML.uFlash.value.set(0, 0, 0); }
     this.renderer.render(this.scene, this.cam);
   }
@@ -203,12 +206,13 @@ function profileHtml() {
       </div>
       <div class="pf-card acct">
         <h3>Account</h3>
-        <p class="mono hint">Playing as a <b>guest</b>. Your progress is saved in this browser. Cloud accounts are coming soon. Until then, back up with a save code.</p>
-        <button type="button" class="btn sm" disabled title="Coming soon">Sign in (coming soon)</button>
+        ${accountHtml()}
         <div class="pf-row"><button type="button" class="btn sm" data-act="export">Copy save code</button><button type="button" class="btn sm" data-act="import">Load save code</button></div>
         <textarea id="pf-code" class="mono" rows="3" placeholder="Paste a save code here, then load it" spellcheck="false"></textarea>
         <p class="mono hint" id="pf-msg"></p>
         <button type="button" class="btn sm danger" data-act="reset">Reset progress</button>
+        ${account.uid ? '<button type="button" class="btn sm danger" data-acct="delete">Delete account</button>' : ''}
+        ${account.available ? '<p class="hint"><a href="privacy.html" target="_blank" rel="noopener">What is stored, and who can see it</a></p>' : ''}
       </div>
     </div>
     <div class="pf-main">
@@ -231,6 +235,7 @@ function onClick(e) {
     if (!locked) { profile.equip(eq.dataset.eq, id); profile.markSeen([eq.dataset.eq + ':' + id]); } else refreshLocker();
     setView(v); return;
   }
+  if (onAccountClick(e)) return;
   const act = t.closest('[data-act]');
   if (act) {
     const msg = $('pf-msg');
@@ -238,9 +243,9 @@ function onClick(e) {
       const code = profile.exportCode(); $('pf-code').value = code;
       navigator.clipboard && navigator.clipboard.writeText(code).then(() => { msg.textContent = 'Save code copied. Keep it somewhere safe.'; }, () => { msg.textContent = 'Copy the code above.'; });
     } else if (act.dataset.act === 'import') {
-      try { profile.importCode($('pf-code').value); msg.textContent = 'Save loaded.'; } catch (err) { msg.textContent = 'That is not a valid save code.'; }
+      try { const code = $('pf-code').value; if (profile.codeXp(code) < profile.d.xp && !confirm('This save code has less progress than you have now. Replace it anyway?')) return; profile.importCode(code); $('pf-msg').textContent = 'Save loaded.'; } catch (err) { msg.textContent = 'That is not a valid save code.'; }
     } else if (act.dataset.act === 'reset') {
-      if (confirm('Reset ALL progress (levels, stats, unlocks)? This cannot be undone.')) profile.reset();
+      if (confirm(`Reset ALL progress (levels, stats, unlocks)${account.uid ? ' in your account, on every device' : ''}? This cannot be undone.`)) profile.reset();
     }
   }
 }

@@ -21,6 +21,8 @@ import { gfxProfile, pixelRatio, gpuInfo, probeGpu } from './gfx.js';
 import { detectDevice } from './device.js';
 import { TouchControls } from './touch.js';
 import { watchView } from './view.js';
+import * as accounts from './account.js';
+import { initSignin } from './signin.js';
 import { initScreens, paintChip, close as closeScreen, warmThumbs } from './screens.js';
 
 const $ = (id) => document.getElementById(id);
@@ -68,6 +70,7 @@ window.__hoptown = { get game() { return game; } };
 // ---------------------------------------------------------------- menu
 function randName() { return ['Hopper', 'Strafe', 'Glide', 'Swift', 'Flick', 'Dash', 'Zip', 'Vault'][Math.floor(Math.random() * 8)] + Math.floor(Math.random() * 90 + 10); }
 $('name').value = store.get('name', randName());
+initSignin($('name'));   // signed in: the username is the callsign and can't be typed over
 let color = store.get('color', COLORS[1]);
 const sw = $('swatches');
 COLORS.forEach(c => {
@@ -319,7 +322,7 @@ profile.onChange(() => { loadout = validLoadout(loadout); paintLoadout(); if (ga
 
 function commonOpts() {
   const name = ($('name').value || 'Player').trim().slice(0, 16) || 'Player';
-  store.set('name', name);
+  if (!$('name').readOnly) store.set('name', name);
   store.set('bots', +$('bots').value);
   store.set('difficulty', DIFFICULTIES[diffIdx]);
   return { name, color, settings, skin: profile.skin, finish: profile.finish, att: profile.d.equip.att, bots: +$('bots').value, difficulty: DIFFICULTIES[diffIdx], map: selMap, mode: selMode, platform: DEVICE.kind === 'pc' ? 'p' : 'm', mapVote: store.get('mapVote', true), rules: rulesFor(selMode), loadout: { ...loadout }, onLoadout: (lo) => setMenuLoadout(lo),
@@ -676,6 +679,7 @@ if (params.has('test')) {
   window.__THREE = THREE;
   window.__start = (mode) => start(mode); window.__pause = openPause;
   window.__preview = preview;
+  window.__acct = accounts;
   window.__mods = { stepMovement, makeMoveState, emptyInput };
   window.__t = { GUNS, WEAPONS, MELEE, SLOTS, attachmentsFor, effectiveWeapon, ICONS, profile, xpForLevel, finishNow: () => finishNow };
 }

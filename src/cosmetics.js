@@ -27,6 +27,25 @@ export const SKINS = [
 ];
 export const skinById = (id) => SKINS.find(s => s.id === id) || SKINS[0];
 
+// Plant & Defuse dresses both sides in their team's colour from head to toe, so you can tell friend from enemy across the
+// map. Every skin keeps its shape, its pattern and which parts are lighter or darker, but all of it is repainted in shades
+// of one colour. The id of such a skin is 'crimson@A': the skin, then the team.
+const TEAM_HUE = { A: 2, B: 212 };   // red, blue
+const toHsl = (hex) => { const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255), hi = Math.max(r, g, b), lo = Math.min(r, g, b), d = hi - lo; return { h: d ? 60 * (hi === r ? ((g - b) / d + 6) % 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4) : 0, l: (hi + lo) / 2 }; };
+const fromHsl = (h, s, l) => { const a = s * Math.min(l, 1 - l), f = (n) => { const k = (n + h / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); }; return `#${f(0)}${f(8)}${f(4)}`; };
+const teamSkins = new Map();
+export function teamSkin(id, team) {
+  const key = `${id}@${team}`; if (teamSkins.has(key)) return teamSkins.get(key);
+  // the skin's own colours only decide how light each part is, plus a few degrees of hue, always inside the team's range
+  const sk = skinById(id), base = TEAM_HUE[team], shift = (toHsl(sk.suit).h / 360 - 0.5) * 12;
+  const shade = (hex, from, to, sat) => fromHsl((base + shift + 360) % 360, sat, from + (to - from) * toHsl(hex).l);
+  const out = { ...sk, id: key, team, suit: shade(sk.suit, 0.36, 0.6, 0.78), dark: shade(sk.dark, 0.2, 0.36, 0.62), joint: shade(sk.joint, 0.28, 0.72, 0.6), glove: shade(sk.dark, 0.16, 0.3, 0.5), visor: '#ffffff', trim: fromHsl(base, 0.9, 0.78) };
+  if (sk.glow) out.glow = fromHsl(base, 1, 0.74);
+  teamSkins.set(key, out); return out;
+}
+// any skin id an avatar can be given, plain or in team colours
+export const lookById = (id) => { const [sk, team] = String(id).split('@'); return TEAM_HUE[team] ? teamSkin(sk, team) : skinById(sk); };
+
 // Weapon finishes: on your guns and your melee weapon, for everyone to see. tex: procedural pattern for the polymer parts.
 export const FINISHES = [
   { id: 'factory', name: 'Factory', rarity: 'common', poly: '#1b1e24', metal: '#3c434e', unlock: { level: 1 } },

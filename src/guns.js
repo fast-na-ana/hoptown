@@ -16,7 +16,7 @@ import { cleanAtt, attOf } from './attachments.js';
 export const VML = { uProbe: { value: new THREE.Vector4(1, 1, 0, 1) }, uNRot: { value: new THREE.Matrix3() }, uFlash: { value: new THREE.Vector3() }, uBlast: { value: new THREE.Vector4() } };
 const vm = (o = {}) => { const m = pixMat({ detail: true, vcol: true, noShadow: true, noFog: true, ...o }); Object.assign(m.uniforms, VML); return m; };
 const FACTORY = { poly: '#3d4553', metal: '#737e93' }, ARMS = { sleeve: '#56657f', glove: '#c98d52' };
-const VM = { rest: vm(), poly: vm({ finish: true, color: FACTORY.poly }), metal: vm({ finish: true, color: FACTORY.metal }), sleeve: vm({ color: ARMS.sleeve }), glove: vm({ color: ARMS.glove }), lens: vm({ opacity: 0.13, noDepth: true }) };
+const VM = { rest: vm(), poly: vm({ finish: true, color: FACTORY.poly }), metal: vm({ finish: true, color: FACTORY.metal }), sleeve: vm({ color: ARMS.sleeve }), glove: vm({ color: ARMS.glove }), accent: vm(), lens: vm({ opacity: 0.13, noDepth: true }) };
 const beams = {};
 export const beamMat = (c = '#ff4a3a') => beams[c] || (beams[c] = new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
 
@@ -55,6 +55,8 @@ export function applyFinish(f) {
     u.uEmis.value = plain ? 0 : f.tex === 'magma' ? 0.45 : f.shiny ? 0.3 : f.glow && k === 'poly' ? 0.25 : 0;
   }
 }
+// the coloured stripes on your own guns and sleeves
+export function applyAccent(c) { VM.accent.uniforms.uColor.value.copy(rgb(c)); }
 // sleeves and gloves follow your character skin
 export function applySkinArms(sk) {
   VM.sleeve.uniforms.uColor.value.copy(rgb(sk ? lift(sk.suit, 0.32) : ARMS.sleeve)); VM.glove.uniforms.uColor.value.copy(rgb(sk ? gloveOf(sk) : ARMS.glove));
@@ -121,7 +123,9 @@ function bake(g, into) {   // hand the finished pieces to the gun itself, so the
   into.remove(g);
 }
 // { slot: { id, look } } for what is fitted
-function fitOf(gun, att) { const F = {}, a = cleanAtt(gun, att); for (const s in a) { const k = attOf(gun, a[s]); F[s] = { id: k.id, look: k.look }; } return F; }
+// att.plain: the ordinary black silencer instead of the gun's own fancy one (Plant & Defuse, where everybody's guns are the same)
+const PLAIN_SUPP = ['can', 'dark', 'grey'];
+function fitOf(gun, att) { const F = {}, a = cleanAtt(gun, att); for (const s in a) { const k = attOf(gun, a[s]); F[s] = { id: k.id, look: att.plain && k.id === 'supp' ? PLAIN_SUPP : k.look }; } return F; }
 const ownBrake = (F) => !F.muzzle || F.muzzle.id === 'spike';     // does the gun keep its own muzzle brake?
 const under = (F) => !!F.grip && F.grip.id !== 'laser';           // something hanging under the handguard?
 // A = where things go on this gun: by/bz barrel start, L its length, bare = barrel end without a brake, side / under / sight / mag / stock / core
@@ -694,13 +698,14 @@ const BUILDERS = { rifle: buildRifle, sniper: buildSniper, pistol: buildPistol, 
   burst: buildBurst, dmr: buildDmr, lmg: buildLmg, autosg: buildAutosg, brute: buildBrute, mpistol: buildMpistol };
 export const GUN_IDS = Object.keys(BUILDERS);
 
-const fits = (id, att) => { const a = BUILDERS[id] ? cleanAtt(id, att) : {}; return Object.values(a).join(); };   // which parts are on, as a short key
+const fits = (id, att) => { const a = BUILDERS[id] ? cleanAtt(id, att) : {}; return Object.values(a).join() + (att && att.plain ? '*' : ''); };   // which parts are on, as a short key
 export const fitKey = fits;
 
 // where the off hand has to travel in a reload: from its grip to the magazine and to the charging handle
 const _bx = new THREE.Box3();
-function reach(m) {
+function reach(m, supp) {
   const h = m.left && m.left.children[0]; if (!h) return m; m.g.updateMatrixWorld(true); const bx = _bx;
+  m.toMuzzle = m.muzzle.position.clone().sub(h.position); m.toMuzzle.y -= 0.028; m.toMuzzle.z += supp ? 0.12 : -0.05;   // around the silencer: the one that's on, or the one about to go on
   if (m.mag) { bx.setFromObject(m.mag); m.toMag = new THREE.Vector3((bx.min.x + bx.max.x) / 2 - 0.012, bx.min.y + (bx.max.y - bx.min.y) * 0.3, (bx.min.z + bx.max.z) / 2 + 0.005).sub(h.position); }
   const c = m.charge || (m.slide && m.slide.children.length ? m.slide : null); if (!c) return m;
   bx.setFromObject(c); m.toHandle = new THREE.Vector3((bx.min.x + bx.max.x) / 2 - (m.charge ? 0.012 : 0), Math.min(bx.max.y, 0.1) + 0.012, bx.max.z - 0.01);
@@ -708,7 +713,7 @@ function reach(m) {
   m.toHandle.sub(h.position); return m;
 }
 // one gun as you hold it, with these attachments, merged down to a few meshes
-export function firstPersonGun(id, att, P) { TPX = 88; PROP = false; BEAM = 4; const m = reach(BUILDERS[id](P, fitOf(id, att))); mergeByMaterial(m.g); m.key = fits(id, att); return m; }
+export function firstPersonGun(id, att, P) { TPX = 88; PROP = false; BEAM = 4; const F = fitOf(id, att), m = reach(BUILDERS[id](P, F), !!F.muzzle && F.muzzle.id === 'supp'); mergeByMaterial(m.g); m.key = fits(id, att); return m; }
 // lasers on other players: a thicker beam that fades out over a few metres
 const farMats = {}; let farGeo = null;
 export function farBeam(c) {
@@ -717,7 +722,7 @@ export function farBeam(c) {
 }
 // everything the view model needs: guns with their attachments, what you fight with up close, the throwing hand
 export function firstPersonSet(accent, att = null) {
-  const P = palette(accent), models = {};
+  const P = palette(accent), models = {}; P.accent = P.cuff = { m: VM.accent, c: accent, k: PLATE }; applyAccent(accent);
   for (const k of GUN_IDS) models[k] = firstPersonGun(k, att && att[k], P);
   models.knife = buildKnife(P); models.katana = buildKatana(P); models.sticks = buildSticks(P); models.claws = buildClaws(P); for (const k of ['knife', 'katana', 'sticks', 'claws']) mergeByMaterial(models[k].g);
   const rig = buildThrowRig(P); mergeByMaterial(rig.g);

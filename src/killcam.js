@@ -114,7 +114,7 @@ export class Killcam {
   _avatarFor(p) {
     const g = this.g;
     if (!p.isLocal) return p.avatar;
-    const col = g.displayColor(p), kit = g.kitOf(p), key = col + g.skinOf(p) + (g._kitSent || '');
+    const col = g.displayColor(p), kit = g.kitOf(p), key = col + g.skinOf(p) + JSON.stringify(kit);
     if (!this.localAv || this.localAvKey !== key) {
       if (this.localAv) this.localAv.dispose(g.scene);
       this.localAv = new Avatar(col, p.name, g.skinOf(p), kit); this.localAvKey = key;

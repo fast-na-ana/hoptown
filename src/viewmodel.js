@@ -128,7 +128,7 @@ export class ViewModel {
   // fit a gun with these attachments (rebuilds it, and only when something changed)
   setAttachments(id, att) {
     const m = this.models[id]; if (!m || !GUN_IDS.includes(id) || m.key === fitKey(id, att)) return;
-    if (id === this.current && this.action && this.action !== 'equip') { this.action = null; this._resetParts(); }
+    if (id === this.current && this.action && this.action !== 'equip' && this.action !== 'twist') { this.action = null; this._resetParts(); }
     const n = firstPersonGun(id, att, this.P); this.holder.remove(m.g); m.g.traverse(o => { if (o.isMesh) o.geometry.dispose(); });
     this._adopt(id, n, m.g.visible);
   }
@@ -153,6 +153,9 @@ export class ViewModel {
   startReload(dur, shells = 0, W = null) { if (this.current !== 'knife') { this.reloadShells = shells; this.reloadW = W; this._start('reload', dur); } }
   bolt(dur) { if (this.current === 'sniper') this._start('bolt', dur); }
   cancelReload() { if (this.action === 'reload' || this.action === 'inspect') { this.action = null; this._resetParts(); } }
+  // screw a silencer on or off: the gun comes in and the off hand works at the muzzle
+  twist(dur) { this._start('twist', dur); }
+  cancelTwist() { if (this.action === 'twist') { this.action = null; this._resetParts(); } }
   slash() { this._swing('slash'); }
   // a new swing: the next cut of the combo, and whether it lands (decided the moment you click)
   _swing(action) {
@@ -179,7 +182,7 @@ export class ViewModel {
     this.time += dt;
     const id = this.action === 'quick' ? 'knife' : this.current;
     const m = this.models[id === 'knife' ? this.blade : id];
-    const canAds = id !== 'knife' && this.action !== 'reload';
+    const canAds = id !== 'knife' && this.action !== 'reload' && this.action !== 'twist';
     if (ads && this.action === 'inspect') { this.action = null; this._resetParts(); }
     this.ads += (((ads && canAds) ? 1 : 0) - this.ads) * damp(16, dt);
     const A = this.ads;
@@ -233,6 +236,10 @@ export class ViewModel {
         rx += back * 0.05; rz -= back * 0.06; pos.y -= back * 0.01;
         if (k > 0.4 && !this._shellOut) { this._shellOut = true; this._ejectShell(true); }
         if (k < 0.4) this._shellOut = false;
+      } else if (this.action === 'twist') {
+        const h = smooth(0, 0.2, k) * (1 - smooth(0.8, 1, k)), at = smooth(0.06, 0.24, k) * (1 - smooth(0.74, 0.92, k)), wring = Math.sin(smooth(0.22, 0.74, k) * Math.PI * 6);
+        pos.x -= h * 0.075; pos.y += h * 0.035; pos.z += h * 0.1; rx += h * 0.16; ry += h * 0.62; rz += h * (0.1 + wring * 0.05);
+        if (m.toMuzzle) { const H = m.leftHome, M = m.toMuzzle; m.left.position.set(H.x + (M.x + wring * 0.006) * at, H.y + (M.y + wring * 0.004) * at, H.z + M.z * at); }
       } else if (this.action === 'inspect') {
         this._inspectAnim(id, m, k, pos, (a, b, c) => { rx += a; ry += b; rz += c; });
       } else if (this.action === 'stab') {

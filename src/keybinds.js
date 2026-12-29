@@ -17,6 +17,7 @@ export const ACTIONS = [
   { id: 'use', label: 'Inspect · plant · defuse', code: 'KeyF', def: ['KeyF'] },
   { id: 'buy', label: 'Buy menu / loadout', code: 'KeyB', def: ['KeyB'] },
   { id: 'drop', label: 'Drop the charge', code: 'KeyX', def: ['KeyX'] },
+  { id: 'silencer', label: 'Silencer on or off', code: 'KeyT', def: ['KeyT'] },
   { id: 'scores', label: 'Scoreboard', code: 'Tab', def: ['Tab'] },
   { id: 'map', label: 'Big map', code: 'KeyM', def: ['KeyM'] },
   { id: 'help', label: 'Help overlay', code: 'KeyH', def: ['KeyH'] },

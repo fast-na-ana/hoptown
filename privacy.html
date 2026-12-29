@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy — Hoptown</title>
+<meta name="description" content="What Hoptown stores about you, who can see it and how to delete it.">
+<meta name="theme-color" content="#0b0e13">
+<style>
+@font-face { font-family: 'Rubik'; src: url(fonts/rubik.woff2) format('woff2'); font-weight: 300 900; font-display: swap; }
+body { margin: 0; background: #0d1016; color: #eef2f8; font: 500 1rem/1.6 'Rubik', system-ui, sans-serif; }
+main { max-width: 44rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+h1 { font-size: 2.1rem; font-weight: 900; margin: 0 0 .5rem; } h2 { font-size: 1.25rem; font-weight: 800; margin: 2.2rem 0 .5rem; }
+p, li { color: #b9c3d4; } b { color: #eef2f8; } a { color: #ffd60a; } ul { padding-left: 1.2rem; } li { margin: .35rem 0; }
+.t { overflow-x: auto; } table { width: 100%; border-collapse: collapse; } th, td { text-align: left; vertical-align: top; padding: .6rem .8rem .6rem 0; border-bottom: 1px solid #28303f; color: #b9c3d4; } th { color: #eef2f8; }
+</style>
+</head>
+<body>
+<main>
+<p><a href="./">Back to the game</a></p>
+<h1>Privacy</h1>
+<p>Short version: you can play without an account. If you sign in, other players see your username and never your email address, Google name or photo. There are no ads and no tracking.</p>
+
+<h2>Playing as a guest</h2>
+<p>Your callsign, settings and progress are stored in your own browser. Nothing is stored in a database. Clearing your browser data deletes them. When you play online with somebody who has an account, your browser may look up their username in the game's database at Google.</p>
+
+<h2>Playing with an account</h2>
+<p>Accounts use Firebase, a service by Google. This is what is stored:</p>
+<div class="t"><table>
+<tr><th>What</th><th>Who can see it</th></tr>
+<tr><td>Your username, a random account number, and the public keys that show others a match message really came from you</td><td>Everybody</td></tr>
+<tr><td>Your progress: level, stats, unlocks and what you have equipped</td><td>You, and the owner of the game. Other players see your level's effects in a match, such as your character skin and weapon</td></tr>
+<tr><td>Your login: email address, Google name and photo, your Google account ID, and when you signed up and last signed in</td><td>You, and the owner of the game. The game never shows it to other players</td></tr>
+</table></div>
+<p>The game never gets your Google password. Google also handles technical data such as your IP address when you sign in. See <a href="https://firebase.google.com/support/privacy" rel="noopener">privacy and security in Firebase</a>.</p>
+<p>In your browser, the game also keeps your login, a copy of your progress and a private key that can't be copied out of it. Signing out removes them. If your latest progress couldn't be saved online, the copy stays until you sign in again.</p>
+
+<h2>Online matches</h2>
+<p>There is no game server: the browsers of the players in a match connect to each other, helped by public relay services. As with any direct connection, the other players' computers and those services can technically see your IP address. This is the same with and without an account.</p>
+
+<h2>Deleting your account</h2>
+<p>Open <b>Profile</b> in the game and press <b>Delete account</b>. That deletes your username, your progress and your login right away. Google can keep backup copies for a limited time. Somebody else can then take your username.</p>
+
+<h2>Questions</h2>
+<p>Hoptown is made by Abdullah Saeed. Ask on <a href="https://github.com/fast-na-ana/hoptown/issues" rel="noopener">the project's GitHub page</a>. Anybody can read what you write there, so leave out private details.</p>
+</main>
+</body>
+</html>

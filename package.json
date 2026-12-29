@@ -12,9 +12,13 @@
     "@trystero-p2p/mqtt": "^0.27.0",
     "@trystero-p2p/torrent": "^0.27.0",
     "esbuild": "^0.28.2",
+    "firebase": "^13.5.1",
     "puppeteer-core": "^25.18.1",
     "three": "^0.170.0",
     "trystero": "^0.27.0"
   },
-  "private": true
+  "private": true,
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0"
+  }
 }

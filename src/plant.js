@@ -2,6 +2,7 @@
 // One life per round, money between rounds, sides swap at half time. The host is authoritative
 // for the round state, the charge and everyone's money / inventory; clients mirror it. Online they don't take its word for
 // it: who planted, defused or died is in the signed record (ref.js), and everybody keeps the books on everybody's money.
+// Everybody is equal here: the same standard guns and knife for all, whatever they have unlocked or picked elsewhere.
 import * as THREE from 'three';
 import { PLANT, WEAPONS, PRIMARIES } from './config.js';
 import { TEAMS, other } from './modes.js';
@@ -9,12 +10,16 @@ import { sfx } from './audio.js';
 import { ICONS } from './hud.js';
 import { buyHtml, ITEM_ICONS } from './panels.js';
 import { siteProp, chargeProp } from './props.js';
+import { gunProp } from './guns.js';
 
 const r2 = (v) => Math.round(v * 100) / 100;
 const BUY = [
   ...['mpistol', 'hcannon', 'smg', 'autosg', 'shotgun', 'burst', 'rifle', 'brute', 'lmg', 'dmr', 'sniper'].map(id => ({ id, kind: 'gun' })),
   { id: 'armour', name: 'Armour' }, { id: 'nade', name: 'Frag grenade' }, { id: 'kit', name: 'Defuse kit' },
 ];
+// one fixed object per gun: effectiveWeapon remembers its answer by object
+const SILENCED = Object.fromEntries(Object.keys(PLANT.silencers).map(w => [w, { muzzle: 'supp', plain: true }]));
+const kits = new Map();
 
 export class PlantMode {
   constructor(game) {
@@ -24,13 +29,14 @@ export class PlantMode {
     this.score = { A: 0, B: 0 }; this.atk = 'A'; this.loss = { A: 0, B: 0 };
     this.ch = { s: 'none', c: null, p: null, site: null };
     this.planted = false; this.last = null; this.hold = null; this.lastSend = -9; this.econDirty = false;
-    this.targetSite = 'A'; this.spec = null; this.beepT = 0; this.joinedLate = false;
+    this.targetSite = 'A'; this.spec = null; this.beepT = 0; this.joinedLate = false; this.places = {};
     for (const p of game.players.values()) this.initPlayer(p);
     this._buildVisuals();
   }
 
   // ---------------------------------------------------------------- helpers
   get frozen() { return this.ph === 'buy'; }
+  get underWay() { return this.g.match.phase === 'play' && (this.ph === 'live' || this.ph === 'planted' || this.ph === 'post'); }
   get def() { return other(this.atk); }
   get half() { return Math.max(1, this.g.rules.limit - 1); }
   roleOf(p) { return p.team === this.atk ? 'attack' : 'defend'; }
@@ -54,6 +60,40 @@ export class PlantMode {
     return null;
   }
   holdTime(p, kind) { return kind === 'plant' ? PLANT.plantTime : (p.inv && p.inv.kit ? PLANT.kitDefuseTime : PLANT.defuseTime); }
+
+  // ---------------------------------------------------------------- standard guns
+  // Which silencers are on is each player's own choice and stays that way from round to round.
+  silenced(p, w) { return w in SILENCED && (p.sil && w in p.sil ? p.sil[w] : PLANT.silencers[w]); }
+  partsOn(p, w) { return this.silenced(p, w) ? SILENCED[w] : null; }
+  // what somebody's weapons look like: only the weapon finish is their own
+  kitOf(p, own) {
+    const on = Object.keys(SILENCED).filter(w => this.silenced(p, w)), key = own.f + on;
+    if (!kits.has(key)) kits.set(key, { f: own.f, m: 'knife', a: Object.fromEntries(on.map(w => [w, SILENCED[w]])) });
+    return kits.get(key);
+  }
+  setSilencer(p, w, on) {
+    if (!(w in SILENCED) || this.silenced(p, w) === on) return;
+    p.sil = { ...p.sil, [w]: on };
+    if (p.avatar) p.avatar.setKit(this.g.kitOf(p));
+    if (p.isLocal) this.g.refreshAttachments();
+  }
+  // Takes a moment. Firing, throwing or changing weapon breaks it off.
+  toggleSilencer(p) {
+    const g = this.g, w = p.weapon, T = PLANT.silencerTime;
+    if (!p.alive || p.twist || !(w in SILENCED) || g.time < p.reloadUntil || g.match.phase === 'end') return;
+    p.twist = { w, on: !this.silenced(p, w), at: g.time + T * 0.6, end: g.time + T };
+    if (p.isLocal) { g.vm.twist(T); sfx.twist(p.twist.on, T); }
+  }
+  _twisting(p) {
+    const t = p.twist, g = this.g; if (!t) return;
+    if (!p.alive || p.weapon !== t.w) { g._stopTwist(p); return; }
+    if (g.time >= t.at && this.silenced(p, t.w) !== t.on) { if (g.ref && p.ms) g._act(p, ['Z', t.w, t.on ? 1 : 0]); this.setSilencer(p, t.w, t.on); }
+    if (g.time >= t.end) p.twist = null;
+  }
+  // for the line under the weapon name: null when the gun in your hands doesn't take one
+  silencerInfo(p) { return p.weapon in SILENCED ? { on: this.silenced(p, p.weapon), busy: !!p.twist } : null; }
+  // build the silenced guns ahead of time, so nobody's first look at one costs a frame
+  prewarm(later = false) { const go = () => { for (const w in SILENCED) { gunProp(w); gunProp(w, SILENCED[w]); } }; if (later) setTimeout(go, 400); else go(); }
 
   // ---------------------------------------------------------------- visuals
   _buildVisuals() {
@@ -105,6 +145,7 @@ export class PlantMode {
     this.planted = false; this.last = null;
     g.brk.resetAll();      // doors open, panels + glass whole again
     this.ph = 'buy'; this.t = PLANT.buyTime;
+    this.places = Object.fromEntries([...g.startPlaces()].map(([id, s]) => [id, s.map(r2)]));   // the host gives everybody their own place
     this._send('round'); for (const b of g.bots) this._botBuy(b); this._sendEcon();   // in this order: the others clear out last round's things first
     this._onRound();
   }
@@ -137,6 +178,8 @@ export class PlantMode {
     const d = this._deed(1); if ((kind !== 2 && kind !== 3) || !d || d.blown) return null;
     return Math.hypot(pos[0] - d.pos[0], pos[1] - d.pos[1], pos[2] - d.pos[2]) < PLANT.defuseRange + 0.3 && still > ((kind === 3 ? PLANT.kitDefuseTime : PLANT.defuseTime) - 0.4) * 120 && d.site;
   }
+  // attackers start at one end, defenders at the other
+  refSide(q) { const far = (l) => Math.min(...l.map(s => Math.hypot(s[0] - q.pos[0], s[2] - q.pos[2]))); return !!q.team && (q.team === this.atk) === far(this.cfg.attack) < far(this.cfg.defend); }
   refKit(id) { const p = this.g.players.get(id); return (p && p.owned && p.owned.some(o => o.kit)) || null; }
   // what somebody owned within the last seconds, by the books
   _own(p) { const g = this.g, i = p.inv; if (!g.ref || !i) return; const l = p.owned || (p.owned = []); l.push({ t: g.time, a: i.primary || null, b: i.secondary || null, n: i.nades, arm: i.armour, kit: i.kit }); while (l.length > 1 && (l.length > 12 || g.time - l[1].t > 8)) l.shift(); }
@@ -296,7 +339,7 @@ export class PlantMode {
   _send(ev = null, by = null) {
     const g = this.g; this.lastSend = g.time;
     if (!g.net) return;
-    g.net.send('pl', { ph: this.ph, t: r2(this.t), r: this.round, sc: this.score, atk: this.atk, ch: this.ch, ts: this.targetSite, last: this.last, pl: this.planted ? 1 : 0, ev, by });
+    g.net.send('pl', { ph: this.ph, t: r2(this.t), r: this.round, sc: this.score, atk: this.atk, ch: this.ch, ts: this.targetSite, last: this.last, pl: this.planted ? 1 : 0, at: this.ph === 'buy' ? this.places : undefined, ev, by });
   }
   _sendEcon() {
     const g = this.g; this.econDirty = false; this._econT = g.time;
@@ -315,7 +358,7 @@ export class PlantMode {
     const first = !this._got; this._got = true;
     if (d.ph !== prevPh) { this._phT = this.g.time; if (!bad) this.g._phaseAt(d.ph); }
     if (first) this.score = d.sc; else if (d.ph === 'post' && prevPh !== 'post' && !bad) this._settle(d.last.w);
-    this.ph = d.ph; this.t = d.t; if (!first && d.r !== this.round) { this.round = d.r; if (this._refit()) this._event('swap'); } this.round = d.r; this.atk = d.atk; this.ch = d.ch; this.targetSite = d.ts; this.last = d.last; this.planted = !!d.pl;
+    this.ph = d.ph; this.t = d.t; if (!first && d.r !== this.round) { this.round = d.r; if (this._refit()) this._event('swap'); } this.round = d.r; this.atk = d.atk; this.ch = d.ch; this.targetSite = d.ts; this.last = d.last; this.planted = !!d.pl; this.places = d.at || {};
     this.g.match.t = d.t;
     if (first && d.ph !== 'buy') { this.joinedLate = true; for (const p of this.g.players.values()) if (this.g.simulatedHere(p)) { p.alive = false; p.respawnAt = Infinity; } }
     if (d.ev === 'round' || (d.ph === 'buy' && prevPh !== 'buy')) this._onRound();
@@ -349,7 +392,7 @@ export class PlantMode {
     g.effects.clearHoles();
     for (const p of g.players.values()) {
       if (!p.inv) this.initPlayer(p);
-      if (g.simulatedHere(p) && !p.afk && p.team) { g.spawn(p); this._applyInv(p, true); }
+      if (g.simulatedHere(p) && !p.afk && p.team) { const at = this.places[p.id]; g.spawn(p, Array.isArray(at) && at.length === 3 && at.every(Number.isFinite) ? at : null); this._applyInv(p, true); }
     }
     this.joinedLate = false;
     const L = g.local;
@@ -470,6 +513,7 @@ export class PlantMode {
 
   update(dt) {
     const g = this.g;
+    for (const p of g.players.values()) if (p.twist) this._twisting(p);
     if (!g.isHost && g.match.phase === 'play') this.t -= dt;
     // charge mesh + beeping
     const cp = this.chargePos();
@@ -498,7 +542,7 @@ export class PlantMode {
       const name = it.kind === 'gun' ? WEAPONS[it.id].name : it.name;
       const icon = it.kind === 'gun' ? ICONS[it.id] : ITEM_ICONS[it.id];
       let owned = false, off = (p.money ?? 0) < price, sub = '';
-      if (it.kind === 'gun') owned = inv.primary === it.id || inv.secondary === it.id;
+      if (it.kind === 'gun') { owned = inv.primary === it.id || inv.secondary === it.id; if (it.id in PLANT.silencers) sub = PLANT.silencers[it.id] ? 'silenced' : 'fits silencer'; }
       if (it.id === 'armour') owned = inv.armour >= 100;
       if (it.id === 'nade') { owned = inv.nades >= PLANT.maxNades; sub = `${inv.nades || 0}/${PLANT.maxNades}`; }
       if (it.id === 'kit') { owned = !!inv.kit; if (p.team !== this.def) { off = true; sub = 'defenders only'; } }
