@@ -159,6 +159,7 @@ Add `?local=1` to the URL to test multiplayer between tabs of the same browser w
 ```
 npm run serve &
 node test/migrate.mjs
+node test/rounds.mjs     # Plant & Defuse: every round ends and the next one begins
 ```
 
 The account tests also need Java 21 and the Firebase emulators:

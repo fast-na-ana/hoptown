@@ -307,10 +307,10 @@ export class Ref {
     const cp = cos(pitch), d0 = [-sin(yaw) * cp, sin(pitch), -cos(yaw) * cp], n = W.pellets || 1, rays = []; this.see(t);
     // Bodies on the ground stop bullets. Where exactly one lies differs a little from screen to screen, so the shooter says how
     // far each bullet got (o[5], in cm). That can only make a shot shorter: lying about it gives nobody a hit they didn't have
-    const said = !me && g.plant && Array.isArray(o[5]) ? o[5] : null, stops = [];
+    const said = !me && this.g.plant && Array.isArray(o[5]) ? o[5] : null, stops = [];
     for (let i = 0; i < n; i++) {
       const d = this.jitter(d0, n > 1 ? s + W.pelletCone : s, rnd); let r = this.trace(eye, d, W, w), cm = said ? int(said[i]) : 0;
-      if (me && g.plant) { const b = g.plant.bodies.ray(eye, d, r.best); cm = b ? Math.max(1, Math.round(b.t * 100)) : 0; } if (cm > 0 && cm < r.best * 100) { r = this.trace(eye, d, W, w, cm / 100); r.stop = cm / 100; } stops.push(r.stop ? cm : 0); rays.push(r);
+      if (me && this.g.plant) { const b = this.g.plant.bodies.ray(eye, d, r.best); cm = b ? Math.max(1, Math.round(b.t * 100)) : 0; } if (cm > 0 && cm < r.best * 100) { r = this.trace(eye, d, W, w, cm / 100); r.stop = cm / 100; } stops.push(r.stop ? cm : 0); rays.push(r);
     } if (me) { if (stops.some(Boolean)) o[5] = stops; this.home(); }
     t.mag[w]--; t.nextShot = Math.max(t.nextShot + W.interval, time + W.interval * 0.5); if (t.nextShot < time) t.nextShot = time + W.interval; if (W.burst) { t.burstN++; if (t.burstN >= W.burst || t.mag[w] <= 0) { t.burstN = 0; t.nextShot = time + W.interval + W.burstDelay; } }
     t.bloom = Math.min(W.bloomMax, t.bloom + W.bloomPerShot); t.lastShot = t.tick; L.prot = Math.min(L.prot, t.tick); L.shot = true;

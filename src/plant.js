@@ -168,7 +168,7 @@ export class PlantMode {
 
   _endRound(w, why) {
     if (this.ph === 'post') return;
-    this._settle(w); this.last = { w, why, ...this._starOf(w, why) }; this.endK = g.ref ? g.ref.tick : 0;
+    this._settle(w); this.last = { w, why, ...this._starOf(w, why) }; this.endK = this.g.ref ? this.g.ref.tick : 0;
     this.ph = 'post'; this.t = PLANT.post + (this._replays() ? PLANT.replay : 0);
     this._sendEcon(); this._send('end');
     this._onEnd();
