@@ -121,11 +121,11 @@ class Relay {
     for (const b of this.brokers) if (b.up) { try { b.c.publish(this.topic, s, { qos: 0 }); } catch { } }
   }
   _recv(buf) {
-    let m; try { m = JSON.parse(typeof buf === 'string' ? buf : new TextDecoder().decode(buf)); } catch { return; }
+    let m, s; try { s = typeof buf === 'string' ? buf : new TextDecoder().decode(buf); m = JSON.parse(s); } catch { return; }
     if (!m || !m.f || m.f === this.net.selfId) return;
-    const k = m.f + ':' + m.q;                         // the same message arrives once per broker
-    if (this.seenA.has(k) || this.seenB.has(k)) return;
-    this.seenA.add(k); if (this.seenA.size > 3000) { this.seenB = this.seenA; this.seenA = new Set(); }
+    // the same message arrives once per broker. (Compared as a whole: by its number alone, a stranger could use up somebody's next one)
+    if (this.seenA.has(s) || this.seenB.has(s)) return;
+    this.seenA.add(s); if (this.seenA.size > 1500) { this.seenB = this.seenA; this.seenA = new Set(); }
     this.net._onRelay(m);
   }
   stop() { for (const b of this.brokers) { try { b.c.end(true); } catch { } } }

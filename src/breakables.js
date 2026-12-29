@@ -71,12 +71,11 @@ export class Breakables {
   }
 
   // ---------------------------------------------------------------- interaction
-  switchNear(p) {
+  switchNear(p, pos = this.g.posOf(p), more = 0) {
     if (!p.alive) return null;
-    const pos = this.g.posOf(p);
     for (const b of this.list) {
       if (b.kind !== 'door' || b.state === 'broken') continue;
-      for (const s of b.switches || []) if (Math.hypot(pos[0] - s[0], pos[2] - s[2]) < 1.7 && Math.abs(pos[1] - s[1]) < 1.5) return b;
+      for (const s of b.switches || []) if (Math.hypot(pos[0] - s[0], pos[2] - s[2]) < 1.7 + more && Math.abs(pos[1] - s[1]) < 1.5) return b;
     }
     return null;
   }

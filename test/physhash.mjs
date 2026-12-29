@@ -11,7 +11,7 @@ for (const [pi, port] of ports.entries()) {
   out[key] = await p.evaluate(async () => {
     const R = {};
     const h = (o) => { const seen = new WeakSet(); const s = JSON.stringify(o, (k, v) => { if (v && typeof v === 'object') { if (v.isObject3D || v.isMaterial) return undefined; if (seen.has(v)) return '~'; seen.add(v); } return typeof v === 'number' ? Math.round(v * 1e4) / 1e4 : v; }); let x = 2166136261; for (let i = 0; i < s.length; i++) x = Math.imul(x ^ s.charCodeAt(i), 16777619); return (x >>> 0).toString(16) + ':' + s.length; };
-    for (const map of ['maple', 'sunstone', 'drill', 'saltworks', 'hollowpines']) {
+    for (const map of ['maple', 'sunstone', 'drill', 'saltworks', 'hollowpines', 'frostline']) {
       document.getElementById('bots').value = 0;
       const mode = map === 'hollowpines' ? 'infect' : 'ffa'; document.querySelector(`#mode-seg [data-m="${mode}"]`).click();
       const card = document.querySelector(`[data-map="${map}"]`); if (card) card.click();

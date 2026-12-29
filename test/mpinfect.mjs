@@ -1,64 +1,10 @@
-// Infection v2 over the local transport: host + client. Rounds, team flips, parts and points must sync.
-import puppeteer from 'puppeteer-core';
-const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', protocolTimeout: 900000, args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const errs = [];
-async function open(name) {
-  const p = await b.newPage(); await p.setViewport({ width: 900, height: 560 });
-  p.on('pageerror', e => errs.push(name + ': ' + e.message + ' ' + (e.stack || '').split('\n')[1]));
-  await p.goto('http://localhost:8123/index.html?test&local=1&nopreview', { waitUntil: 'load' });
-  await p.evaluate((n) => { document.getElementById('name').value = n; document.getElementById('room').value = 'INFV2'; document.getElementById('bots').value = 3;
-    document.querySelector('#mode-seg [data-m="infect"]').click(); }, name);
-  await p.evaluate(() => window.__start('online'));
-  return p;
-}
-const H = await open('Hana');
-await new Promise(r => setTimeout(r, 1500));
-const C = await open('Cleo');
-await new Promise(r => setTimeout(r, 6000));
-const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-const st = (p) => p.evaluate(() => { const g = window.__hoptown.game, I = g.modeCtl; return {
-  host: g.isHost, map: g.mapId, mode: g.mode, phase: g.match.phase, r: I.st.r, ph: I.st.ph, t: Math.round(I.st.t),
-  teams: [...g.players.values()].map(p => `${p.name}:${p.team}/${p.side0 || '-'}:${p.mpts || 0}`).sort().join(' '),
-  gen: I.st.gen ? I.st.gen.parts.map(q => q.s).join(',') + ' d' + I.st.gen.d : null, card: (document.getElementById('objcard').innerText || '').replace(/\s+/g, ' ').slice(0, 60) }; });
-const host = (await st(H)).host ? H : C, cli = host === H ? C : H;
-await host.evaluate(() => { const g = window.__hoptown.game; for (const bt of g.bots) bt.think = () => { bt.target = null; bt.path = []; }; window.__speed = 4; });
-await cli.evaluate(() => { window.__speed = 4; });
-// wait for round 1 live on the host
-await host.evaluate(async () => { const g = window.__hoptown.game, I = g.modeCtl; const t0 = performance.now(); while (!(I.st.ph === 'live') && performance.now() - t0 < 60000) await new Promise(r => setTimeout(r, 50)); });
-await sleep(1500);
-const h1 = await st(host), c1 = await st(cli);
-console.log('R1 host', JSON.stringify(h1)); console.log('R1 cli ', JSON.stringify(c1));
-const c = {};
-c.sameMap = h1.map === 'hollowpines' && c1.map === 'hollowpines';
-c.roundSync = c1.r === 0 && c1.ph === 'live';
-c.teamsSync = h1.teams.replace(/:\d+/g, '') === c1.teams.replace(/:\d+/g, '');
-// host turns the client's player (if a survivor) via an infected bot, else turns a survivor bot
-const turned = await host.evaluate(async () => {
-  const g = window.__hoptown.game, all = [...g.players.values()];
-  const z = all.find(p => p.team === 'B'), v = all.find(p => p.team === 'A' && !p.isLocal && !p.isBot) || all.find(p => p.team === 'A' && p.isBot);
-  g.kill(v, z.id, 'knife'); return v.name;
-});
-await sleep(1500);
-const c2 = await st(cli);
-c.turnSync = c2.teams.includes(`${turned}:B/A`);
-// jump to round 3 and move a survivor bot onto a part
-await host.evaluate(async () => { const g = window.__hoptown.game, I = g.modeCtl; I._startRound(2); const t0 = performance.now(); while (I.st.ph !== 'live' && performance.now() - t0 < 30000) await new Promise(r => setTimeout(r, 50));
-  const s = [...g.players.values()].find(p => p.team === 'A' && p.isBot) || [...g.players.values()].find(p => p.team === 'A');
-  const q = I.st.gen.parts[0]; s.ms.pos = [q.pos[0], q.pos[1] + 0.05, q.pos[2]]; s.ms.vel = [0, 0, 0];
-  const t1 = performance.now(); while (q.s !== 'carried' && performance.now() - t1 < 5000) await new Promise(r => setTimeout(r, 30)); });
-await sleep(1800);
-const h3 = await st(host), c3 = await st(cli);
-console.log('R3 host', JSON.stringify(h3)); console.log('R3 cli ', JSON.stringify(c3));
-c.round3 = c3.r === 2 && c3.ph === 'live';
-c.partSync = h3.gen && c3.gen && h3.gen.startsWith('carried') && c3.gen.startsWith('carried');
-c.cardCli = /generator/i.test(c3.card);
-// round 3 ends by timeout -> infected win; the points reach the client
-await host.evaluate(async () => { const I = window.__hoptown.game.modeCtl; I.st.t = 0.2; const t0 = performance.now(); while (I.st.ph !== 'post' && performance.now() - t0 < 8000) await new Promise(r => setTimeout(r, 30)); });
-await sleep(1500);
-const h4 = await st(host), c4 = await st(cli);
-console.log('end host', h4.teams); console.log('end cli ', c4.teams);
-c.pointsSync = h4.teams === c4.teams && /:1/.test(h4.teams);
-c.postSync = c4.ph === 'post';
-console.log(JSON.stringify(c), Object.values(c).every(Boolean) ? 'PASS' : 'FAIL');
-console.log('ERR', [...new Set(errs)].slice(0, 8));
-await b.close();
+// Infection online with real players: same rounds, teams, parts and points for everybody.   node test/mpinfect.mjs
+import { Match } from './match-lib.mjs';
+let bad = 0; const ok = (what, x, more = '') => { if (!x) bad++; console.log(x ? 'ok  ' : 'FAIL', what, typeof more === 'string' ? more : JSON.stringify(more)); };
+const m = await Match.start({ names: ['Ann', 'Bob', 'Cem', 'Dee'], map: 'hollowpines', mode: 'infect', bots: 1, lag: [40, 60, 80, 50], goals: 2 }); for (let i = 0; i < 100 && !(await m.all(() => !!(g.modeCtl && g.modeCtl.st))).every(Boolean); i++) await m.step(2);
+await m.all(() => { const I = g.modeCtl, o = I._startRound.bind(I), f = I._fits.bind(I); I._startRound = (i) => o(i || 2); I._fits = (d) => (d.ph === 'pre' && d.r === 2 && I.st.r < 2) || f(d); });   // straight to the generator round
+const st = () => m.all(() => { const s = g.modeCtl.st; return [s.r, s.ph, s.res.join(''), s.gen ? s.gen.d + ' in' : '-', [...g.players.values()].map(p => p.name + p.team + (p.mpts || 0)).sort().join(' ')].join(' | '); }), same = (l) => new Set(l).size === 1;
+ok('the match starts', await m.ready()); await m.step(20); let s = await st(); ok('the same round and the same teams for everybody, two of five infected', same(s) && /^2 \|/.test(s[0]) && (s[0].match(/[a-z]B0/g) || []).length === 2, s[0]);
+await m.pilots(); const parts = new Set(); let done = false; for (let i = 0; i < 520 && !done; i++) { await m.step(4); s = await st(); if (same(s)) parts.add(s[0].split(' | ')[3]); done = s.every(x => / post /.test(x)); }
+ok('parts are carried in one after the other, the same for everybody', ['0 in', '1 in', '2 in', '3 in'].every(x => parts.has(x)), [...parts]); await m.step(10); s = await st(); ok('the generator runs: the survivors get their point, everywhere', done && same(s) && /\| A \|/.test(s[0]) && (s[0].match(/A1/g) || []).length === 3, s[0]);
+await m.step(160); s = await st(); ok('the next round starts for everybody', same(s) && /^3 \| (pre|live)/.test(s[0]), s[0]); ok('no errors', !m.log.length, m.log); console.log(bad ? bad + ' FAILED' : 'ALL PASS'); await m.close(); process.exit(bad ? 1 : 0);

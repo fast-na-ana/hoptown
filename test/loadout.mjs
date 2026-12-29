@@ -70,7 +70,7 @@ const save = (p, o) => p.evaluate((o) => { const d = JSON.parse(localStorage.get
   const see = (p, name) => p.evaluate((n) => { const o = [...g.players.values()].find(x => x.name === n && !x.isBot); if (!o || !o.avatar) return null; const a = o.avatar; return { kit: JSON.parse(JSON.stringify(a.kit)), gun: a.showing, fin: a.gl.fin.tex ? 'textured' : 'plain', beam: !!(a.beam && a.beam.visible), two: !!(a.gun2 && a.gun2.visible) }; }, name);
   const a1 = await see(B, 'Ann'), b1 = await see(A, 'Bob');
   ok('Bob sees Ann\'s tiger rifle with five parts and a laser', a1 && a1.kit.f === 'tiger' && a1.fin === 'textured' && a1.beam && Object.keys(a1.kit.a.rifle || {}).length === 5 && a1.kit.m === 'katana', a1); ok('Ann sees Bob\'s plain SMG and sticks', b1 && b1.kit.f === 'factory' && b1.kit.m === 'sticks' && !b1.beam, b1);
-  await A.evaluate(() => { g.local.weapon = 'knife'; g.vm.setWeapon('knife', true); }); await B.evaluate(() => { g.local.weapon = 'knife'; g.vm.setWeapon('knife', true); }); await both(1.5);
+  for (const p of [A, B]) await p.evaluate(() => g.switchWeapon(g.local, 'knife')); await both(1.5);
   const a2 = await see(B, 'Ann'), b2 = await see(A, 'Bob'); ok('...and what each has in hand', a2.gun === 'knife' && b2.gun === 'knife' && b2.two && !a2.two && !a2.beam, { a2: a2.gun, b2 });
   await A.evaluate(() => { g.setMelee('knife'); g.local.att = { rifle: { sight: 'zoom' } }; g.refreshAttachments(); g.local.weapon = 'rifle'; }); await both(5); const a3 = await see(B, 'Ann');
   ok('changes arrive during the match', a3.kit.m === 'knife' && JSON.stringify(a3.kit.a) === '{"rifle":{"sight":"zoom"}}' && !a3.beam, a3);
@@ -82,11 +82,7 @@ const save = (p, o) => p.evaluate((o) => { const d = JSON.parse(localStorage.get
   const xs = await B.evaluate(() => { const p = [...g.players.values()].find(q => q.id === g.hostId); g.input.down && g.input.down.add('Tab'); return { color: p.color, name: p.name.length, imgs: document.querySelectorAll('#hud img').length, run: window.__pwned || 0, next: g.vote.next, kl: String(g.match.killLimit) }; });
   ok('markup from another player stays harmless', xs.color === '#cccccc' && xs.name <= 16 && !xs.imgs && !xs.run && xs.next === null && !/[<>"]/.test(xs.kl), xs); await A.evaluate(() => { g.lastHello = 0; g.net.send('hello', g._hello(true)); g._sendMatch(); }); await both(0.6);
   const back = await B.evaluate(() => [...g.players.values()].find(q => q.id === g.hostId).name); ok('...and the real name comes back', back === 'Ann', back);
-  // melee kill: feed icon and replay
-  await A.evaluate(() => { g.setBotCount(0); }); await both(4); const kill = await B.evaluate(() => { while (g.match.phase !== 'play') return g.match.phase; return 'play'; }); if (kill !== 'play') await both(3);
-  await A.evaluate(() => { g.setMelee('katana'); g.local.weapon = 'knife'; g.match.phase = 'play'; }); await B.evaluate(() => { g.match.phase = 'play'; g.local.protectUntil = 0; }); await both(3.4);
-  await A.evaluate(() => { const L = g.local, o = [...g.players.values()].find(x => x.name === 'Bob'); const q = g.posOf(o), a = Math.random() * 6; L.ms.pos = [q[0] + Math.sin(a) * 1.2, q[1], q[2] + Math.cos(a) * 1.2]; L.nextMelee = 0; g.melee(L, a, 0); }); await both(0.4);
-  const f = await B.evaluate(() => ({ dead: !g.local.alive, feed: document.getElementById('killfeed').innerHTML.includes(window.__t.ICONS.katana.match(/ d="([^"]+)/)[1]), html: document.getElementById('killfeed').innerHTML.slice(0, 600), taped: g.killcam.shots.some(s => s.swing) })); ok('a katana kill shows a katana in the feed and is on the replay tape', f.dead && f.feed && f.taped, f);
+  // (a melee kill, its feed icon and replay: mp.mjs)
   ok('no page errors', A.errs.length + B.errs.length === 0, [...A.errs, ...B.errs]); await A.close(); await B.close();
 }
 

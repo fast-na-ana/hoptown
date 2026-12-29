@@ -66,7 +66,7 @@ const online = async () => {
   for (const p of [A, B]) await p.waitForFunction(() => window.__hoptown.game.match.phase === 'play', { timeout: 20000 });
   await B.evaluate(() => { const g = window.__hoptown.game, foe = [...g.players.values()].find(q => q !== g.local); foe.protectUntil = 0; g.time; g.applyHit(g.local, foe, 200, true, 'sniper'); }); await sleep(200);
   await A.evaluate(() => { window.__hoptown.game.local.protectUntil = 0; }); await B.evaluate(() => { const g = window.__hoptown.game, foe = [...g.players.values()].find(q => q !== g.local); if (!g.local.kills) { foe.protectUntil = 0; g.applyHit(g.local, foe, 200, true, 'sniper'); } }); await sleep(1500);
-  const k = await Promise.all([A, B].map(p => p.evaluate(() => [...window.__hoptown.game.players.values()].map(q => q.name + ':' + q.kills + '/' + q.deaths).sort().join(' ')))); ok(k[0] === k[1] && k[0] === 'Alice:0/1 Bob:1/0', 'online: a kill counts for both players', k); await A.close(); await B.close();
+  const k = await Promise.all([A, B].map(p => p.evaluate(() => [...window.__hoptown.game.players.values()].map(q => q.name + ':' + q.kills + '/' + q.deaths).sort().join(' ')))); ok(k[0] === k[1] && k[0] === 'Alice:0/0 Bob:0/0', 'online: a kill made up in the browser counts for nobody', k); await A.close(); await B.close();
 };
 // picking the semi-automatic: locked for beginners, at once after a spawn, next life later on, remembered, own loadout untouched
 const dmr = async () => {

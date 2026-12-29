@@ -68,10 +68,24 @@ flowchart LR
 - **Redundant signalling.** Peers find each other through several independent public signalling networks at once (Nostr relays, MQTT brokers, BitTorrent trackers) using [Trystero](https://github.com/dmotz/trystero). Whichever introduces two players first wins, and links fail over between networks.
 - **Relay fallback.** On restrictive networks the direct WebRTC connection can fail (UDP blocked, client isolation, no NAT hairpinning). Every player also joins a room topic on public MQTT brokers over secure WebSockets, and any peer without a working direct link has its traffic relayed through them. Latency is slightly higher, but the match still connects.
 - **One identity per peer.** Each player has an app-level id, learnt in a small handshake on every link, so the game sees one peer however many links it has to them.
-- **Host-authoritative state.** One player's browser is the host. It owns the match and round state, the bots, and everyone's money and inventory; the others mirror it.
+- **Everybody is the referee.** Nobody sends "I hit you for 90" or "I have 500 health", only which buttons they press and where they aim. Every computer works out the rest by itself. See [Match checks](#match-checks).
+- **The host keeps the clock.** One player's browser is the host. It starts rounds, moves the bots, and announces money, flags, the charge and the end of a match; the others check those announcements against what they saw themselves.
 - **Host election without synchronised clocks.** The player who has been hosting longest wins (ties go to the lower id). Hosts broadcast their hosting *age* rather than a timestamp, so clocks on different machines never need to agree. A newcomer never takes over an existing room, and two rooms that formed separately merge automatically once their players can see each other.
 - **Phones make poor hosts.** Switching apps freezes a phone's browser, so a hosting phone hands the match over the moment it goes to the background, passes it to a PC between rounds if one is there, and never grabs it back. PCs are also preferred when a new host is picked.
 - **Host migration.** If the host leaves or goes silent, the lowest remaining id takes over, rebuilds the bots and re-syncs everyone. The match keeps going.
+
+## Match checks
+
+There is no server to ask who is telling the truth, so every player's computer checks everybody else (`src/ref.js`, `src/online.js`).
+
+- **Buttons, not results.** Players send their buttons and aim, 120 steps a second, bundled and signed. Every computer runs the same movement, shots, spread, damage, health, ammo and reload times for every player. Changing your damage, health, speed, perks or position in the browser only changes your own picture.
+- **No votes, so a gang can't outvote you.** A signed message is either there or it isn't, and nobody can write one for somebody else. This works however many cheaters there are: with one honest player among them, that player's game still follows the rules.
+- **Everybody gets the same news.** Players pass on each other's messages and sign that they arrived in time. This is the signed-message solution to the Byzantine Generals problem: a message counts for everybody or for nobody. Telling two players different things is proof of lying, and all the others see it.
+- **Late is late.** A message has about 0.75 s to arrive (1.25 s if somebody plays through a relay). Holding messages back, or pulling the plug to dodge a bullet, costs that life and counts as a kill. A short hang of your own connection or computer is recognised and forgiven.
+- **The host's word is checked too.** Money, flags, charge, teams, rounds and the final whistle have to match what the others saw. A false announcement earns nobody anything, and a host who keeps making them is replaced.
+- **What it can't stop:** a program that aims for somebody but presses only allowed buttons, small delays within the limit above, a liar who now and then sends you back to spawn when nobody else is there to back you up (that life then counts for nobody), and a host who is a nuisance (kicking people, restarting, changing the map).
+
+`node test/gang.mjs <mode> <map> <roles>` plays a match against cheaters and compares what the honest players see, for example `node test/gang.mjs tdm maple speed,fly,heal`. `node test/match.mjs <mode> <map> [players] [bots]` does the same with honest players on good and bad connections (`BAD=1`, `BAD=2`, `RELAY=1`).
 
 ## Accounts
 

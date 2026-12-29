@@ -1335,7 +1335,8 @@ export class Game {
       if (from === this.hostId && !this.isHost) this._flagClaim(plain(d));
     });
     net.on('ist', (d, from) => { if (from === this.hostId && !this.isHost && this.modeCtl && this.modeCtl.onState) this.modeCtl.onState(d); });
-    net.on('brksw', (d, from) => { const p = this.players.get(from), b = p && this.brk.switchNear(p); if (this.isHost && b && b.id === d.id) this.brk.hostToggle(b.id); });
+    net.on('brksw', (d, from) => { const p = this.players.get(from), t = this.ref && this.ref.T.get(from), b = p && this.brk.switchNear(p, t ? t.ms.pos : undefined, 1.2);   // (they are a step further than what I know)
+      if (this.isHost && b && b.id === d.id) this.brk.hostToggle(b.id); });
     net.on('pl', (d, from) => { if (from === this.hostId && this.plant && !this.isHost) this.plant.onNet(plain(d)); });
     net.on('pinv', (d, from) => { if (from === this.hostId && this.plant && !this.isHost) this.plant.onEcon(plain(d)); });
     net.on('buy', (d, from) => { if (this.isHost && this.plant) this.plant.hostBuy(this.players.get(from), d.i); });

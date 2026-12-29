@@ -1,55 +1,26 @@
-import puppeteer from 'puppeteer-core';
-const b = await puppeteer.launch({executablePath:'/usr/bin/google-chrome',headless:'new',args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-const errs = [];
-async function open(name) {
-  const p = await b.newPage(); await p.setViewport({width:960,height:540});
-  p.on('pageerror', e => errs.push(name+': '+e.message)); p.on('console', m => { if (m.type()==='error') errs.push(name+': '+m.text()); });
-  await p.goto('http://localhost:8123/index.html?test&local=1', {waitUntil:'load'});
-  await p.evaluate((n) => { document.getElementById('name').value = n; document.getElementById('room').value = 'T1'; document.getElementById('bots').value = 2; }, name);
-  return p;
-}
-const A = await open('Alice');
-await A.evaluate(() => window.__start('online'));
-await new Promise(r=>setTimeout(r,1500));
-const B = await open('Bob');
-await B.evaluate(() => window.__start('online'));
-await new Promise(r=>setTimeout(r,6000));
-const snap = async (p) => p.evaluate(() => { const g = window.__hoptown.game; return { self: g.selfId, host: g.hostId, isHost: g.isHost, phase: g.match.phase, round: g.match.round, t: +g.match.t.toFixed(1), players: [...g.players.values()].map(p => `${p.name}${p.isBot?'(bot)':''}${p.ms?'*':''} a=${p.alive} k${p.kills}d${p.deaths} @${g.posOf(p).map(v=>v.toFixed(0)).join(',')}`) }; });
-console.log('A', JSON.stringify(await snap(A)));
-console.log('B', JSON.stringify(await snap(B)));
-// B shoots A directly: place them, aim and fire from B
-const r = await B.evaluate(async () => {
-  const g = window.__hoptown.game; const L = g.local;
-  const wait = async (sec) => { const t0 = g.time; while (g.time - t0 < sec) await new Promise(r=>setTimeout(r,16)); };
-  while (g.match.phase !== 'play') await wait(0.1);
-  const A = [...g.players.values()].find(p => p.name === 'Alice');
-  return { aliceSeenAt: g.posOf(A).map(v=>+v.toFixed(1)), aliceAlive: A.alive };
+// Two players online, shooting for real: a fresh spawn is protected until they shoot, hit markers, a kill counts the same for
+// both, damage made up in the browser's console does nothing, and when the host leaves the other one carries on.   node test/mp.mjs
+import { Match } from './match-lib.mjs';
+let bad = 0; const ok = (what, x, more = '') => { if (!x) bad++; console.log(x ? 'ok  ' : 'FAIL', what, typeof more === 'string' ? more : JSON.stringify(more)); };
+const m = await Match.start({ names: ['Ann', 'Bob'], map: 'drill', mode: 'ffa', lag: [40, 60] }); await m.ready(); await m.endless();
+const A = (f, a) => m.P[0].evaluate(f, a), B = (f, a) => m.P[1].evaluate(f, a);
+await m.all(() => {
+  g.forceInput = true; g.settings.killcam = false; const S = g.map.spawns, see = (a, b) => g.world.lineOfSight([a[0], a[1] + 1.5, a[2]], [b[0], b[1] + 1.2, b[2]]); let pair = null;
+  for (const a of S) for (const b of S) { const d = Math.hypot(a[0] - b[0], a[2] - b[2]); if (d > 6 && d < 22 && Math.abs(a[1] - b[1]) < 0.5 && see(a, b) && (!pair || d < pair[2])) pair = [a, b, d]; }
+  window.spot = pair[g.local.name === 'Ann' ? 0 : 1]; const o = g.spawn.bind(g); g.spawn = (p, at) => o(p, p === g.local ? window.spot : at); window.marks = []; const h = g.hud.hitmarker.bind(g.hud); g.hud.hitmarker = (x, k) => { window.marks.push(!!k); h(x, k); };
+  window.foe = () => [...g.players.values()].find(p => p !== g.local); window.die = () => g.ref.act(g.ref.body(g.selfId), ['D']);
+  window.shoot = () => { const L = g.local, e = g.eyeOf(L), q = g.posOf(window.foe()); g.fire(L, Math.atan2(-(q[0] - e[0]), -(q[2] - e[2])), Math.atan2(q[1] + 1 - e[1], Math.hypot(q[0] - e[0], q[2] - e[2])), 1, e); };
 });
-console.log('B view of Alice', JSON.stringify(r));
-// Teleport Alice to fixed spot on her client, freeze her, then let Bob shoot
-await A.evaluate(() => { const g = window.__hoptown.game; g.local.ms.pos = [0,0,6]; g.local.protectUntil = 0; for (const b of g.bots) { b.think=()=>{}; b.step=()=>{}; b.p.ms.pos=[25,0,-20]; } });
-await new Promise(r=>setTimeout(r,800));
-const r2 = await B.evaluate(async () => {
-  const g = window.__hoptown.game; const L = g.local;
-  const wait = async (sec) => { const t0 = g.time; while (g.time - t0 < sec) await new Promise(r=>setTimeout(r,16)); };
-  g.forceInput = true;
-  const A = [...g.players.values()].find(p => p.name === 'Alice');
-  L.ms.pos = [0,0,16]; L.protectUntil = 0;
-  const aim = () => { const e = g.eyeOf(L); const t = g.posOf(A); const dx=t[0]-e[0], dy=t[1]+1.0-e[1], dz=t[2]-e[2]; g.view.yaw=Math.atan2(-dx,-dz); g.view.pitch=Math.atan2(dy,Math.hypot(dx,dz)); g.view.recoil=0; g.view.recoilYaw=0; };
-  g.input.mouseR = true; await wait(0.3);
-  for (let i=0;i<300 && A.alive;i++){ aim(); g.input.mouseL = true; await wait(0.01); }
-  g.input.mouseL = false;
-  await wait(0.5);
-  return { bobKills: L.kills, aliceDeaths: A.deaths, aliceAlive: A.alive };
-});
-console.log('after shooting', JSON.stringify(r2));
-await new Promise(r=>setTimeout(r,1000));
-console.log('A', JSON.stringify(await snap(A)));
-await A.screenshot({path:'test/shots/mpA.png'});
-await B.screenshot({path:'test/shots/mpB.png'});
-// host migration: close A (host?) and see B take over
-await A.close();
-await new Promise(r=>setTimeout(r,6000));
-console.log('B after A left', JSON.stringify(await snap(B)));
-console.log('ERR', errs.filter(e=>!e.includes('404')).slice(0,10));
-await b.close();
+const look = () => m.all(() => { const o = window.foe(); return { me: Math.round(g.local.hp), foe: Math.round(o.hp), foeUp: o.alive, up: g.local.alive, marks: window.marks.splice(0), sheet: [...g.players.values()].map(p => `${p.name} ${p.kills}/${p.deaths}`).sort().join(' ') }; });
+await A(() => window.die()); await m.step(80); await B(() => window.die()); await m.step(20); await B(() => window.foe()); for (let i = 0; i < 80; i++) { if (await B(() => g.local.alive && g.time < g.local.protectUntil)) break; await m.step(1); }
+await m.step(6); await A(() => window.shoot()); await m.step(12); let r = await look(); ok('no marker and no damage on a freshly spawned player', r[0].foeUp && !r[0].marks.length && r[1].me === 100, r);
+await B(() => window.shoot()); await m.step(12); await A(() => window.shoot()); await m.step(12); r = await look(); ok('once they shoot they can be hit, and both see the same health', r[0].marks.join() === 'false' && r[1].me < 100 && r[0].foe === r[1].me, r);
+const before = r[1].me; await A(() => { for (let i = 0; i < 5; i++) try { g.applyHit(g.local, window.foe(), 200, true, 'sniper'); } catch { } }); await m.step(12); await B(() => { g.local.hp = 5000; }); await m.step(6); r = await look(); ok('damage and health made up in the console do nothing', r[1].up && r[1].me >= before && r[1].me <= 100 && r[1].sheet === 'Ann 0/0 Bob 0/0' && r[0].foe <= 100, r);
+for (let i = 0; i < 40 && (await B(() => g.local.alive)); i++) { await A(() => window.shoot()); await m.step(3); } await m.step(20); r = await look(); ok('a kill counts for both, and shows as one', r[0].sheet === 'Ann 1/0 Bob 0/1' && r[1].sheet === r[0].sheet && r[0].marks.filter(Boolean).length === 1, r);
+// a katana: Ann runs up to Bob and swings
+await A(() => { g.setMelee('katana'); g.switchWeapon(g.local, 'knife'); }); for (let i = 0; i < 60 && !(await B(() => g.local.alive && g.time > g.local.protectUntil)); i++) await m.step(4);
+for (let i = 0; i < 90 && (await B(() => g.local.alive)); i++) { await A(() => { const L = g.local, q = g.posOf(window.foe()), e = g.eyeOf(L), yaw = Math.atan2(-(q[0] - e[0]), -(q[2] - e[2])); g.view.yaw = yaw; g.view.pitch = 0; const far = Math.hypot(q[0] - e[0], q[2] - e[2]) > 1.4; g.input.keys[far ? 'add' : 'delete']('KeyW'); if (!far) g.melee(L, yaw, 0); }); await m.step(2); }
+await A(() => g.input.keys.delete('KeyW')); await m.step(16); r = await m.all(() => ({ feed: document.getElementById('killfeed').innerHTML.includes(window.__t.ICONS.katana.match(/ d="([^"]+)/)[1]), taped: g.killcam.shots.some(s => s.swing), sheet: [...g.players.values()].map(p => `${p.name} ${p.kills}/${p.deaths}`).sort().join(' ') }));
+ok('a katana kill counts for both, shows a katana in the feed and is on the replay tape', r.every(x => x.feed && x.taped && x.sheet === 'Ann 2/0 Bob 0/2'), r);
+await m.leave(0); await m.step(60); r = await B(() => [g.isHost, g.players.size, g.match.phase, g.local.name, g.local.deaths].join(' ')); ok('the host leaves: the other one runs the match and keeps the score', r === 'true 1 play Bob 2', r);
+ok('no errors', !m.log.length, m.log); console.log(bad ? bad + ' FAILED' : 'ALL PASS'); await m.close(); process.exit(bad ? 1 : 0);

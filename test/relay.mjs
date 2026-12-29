@@ -1,34 +1,32 @@
-// relay fallback: WebRTC disabled (?nop2p) — two players on a local MQTT broker must still share one
-// room: one host, state + events flowing, lowercase code typed by the joiner
+// Relay fallback: WebRTC disabled (?nop2p), two players who only reach each other through an MQTT broker (a small local one)
+// still share one room: one host, movement, shots and kills. And a stranger on the same broker can't speak for them.
+//   node test/relay.mjs
 import puppeteer from 'puppeteer-core';
-const b = await puppeteer.launch({executablePath:'/usr/bin/google-chrome',headless:'new',protocolTimeout:600000,args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-const errs = [];
-const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-async function open(name, code, map) {
-  const p = await b.newPage(); await p.setViewport({width:1280,height:720});
-  p.on('pageerror', e => errs.push(name + ': ' + e.message + ' ' + (e.stack || '').split('\n')[1]));
-  await p.goto('http://localhost:8123/index.html?test&nopreview&nop2p&relay=' + encodeURIComponent('ws://localhost:9001'), {waitUntil:'load'});
-  await p.evaluate((n, code, map) => { document.getElementById('name').value = n; const r = document.getElementById('room'); r.value = code; r.dispatchEvent(new Event('input')); document.getElementById('bots').value = 1;
-    document.querySelector('#mode-seg [data-m="tdm"]').click(); document.querySelector(`#map-sel [data-map="${map}"]`).click(); }, name, code, map);
-  await p.evaluate(() => window.__start('online'));
-  await p.evaluate(() => { const g = window.__hoptown.game; g.forceInput = true; g.helpShown = false; g.helpUntil = Infinity; });
-  return p;
-}
-const st = (p) => p.evaluate(() => { const g = window.__hoptown.game; const h = g.players.get(g.hostId);
-  return { me: g.local.name, room: g.roomCode, host: g.isHost, hostName: h ? h.name : '?', map: g.mapId, players: [...g.players.values()].map(q => q.name + (q.isBot ? '(b)' : '')).join(','), info: g.net.info() }; });
-const A = await open('Alice', 'RELAY7', 'saltworks');
-await sleep(2500);
-const B = await open('Bob', 'relay7', 'maple');      // lowercase on purpose
-await sleep(6000);
-const sa = await st(A), sb = await st(B);
-console.log('A', JSON.stringify(sa)); console.log('B', JSON.stringify(sb));
-// movement + a kill event across the relay
-const moved = await A.evaluate(async () => { const g = window.__hoptown.game; g.local.ms.pos = [10, 0, 40]; await new Promise(r => setTimeout(r, 1500)); return g.local.ms.pos.map(v => +v.toFixed(1)); });
-const seen = await B.evaluate(() => { const g = window.__hoptown.game; const a = [...g.players.values()].find(p => p.name === 'Alice'); const s = a && a.snaps[a.snaps.length - 1]; return s ? s.p : null; });
-console.log('A at', JSON.stringify(moved), 'B sees A at', JSON.stringify(seen));
-await B.evaluate(() => { const g = window.__hoptown.game; g.forceInput = false; document.dispatchEvent(new Event('pointerlockchange')); });
-await sleep(1200);
-await B.screenshot({ path: 'test/shots/relay_pause.png' });
-console.log('B status:', await B.evaluate(() => document.getElementById('net-status').textContent + ' | ' + document.getElementById('plist').innerText.replace(/\s+/g, ' ')));
-console.log('ERR', [...new Set(errs)].slice(0, 8));
-await b.close();
+import mqtt from 'mqtt';
+import { broker } from './broker.mjs';
+let bad = 0; const ok = (what, x, more = '') => { if (!x) bad++; console.log(x ? 'ok  ' : 'FAIL', what, typeof more === 'string' ? more : JSON.stringify(more)); }, sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const PORT = 9001, hub = broker(PORT), errs = [], tap = [], spy = mqtt.connect(`ws://localhost:${PORT}`); spy.on('connect', () => spy.subscribe('hoptown/#')); spy.on('message', (t, b) => { tap.push([t, b.toString()]); if (tap.length > 4000) tap.shift(); });
+const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', protocolTimeout: 600000, args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
+const open = async (name, code, map) => {
+  const p = await b.newPage(); await p.setViewport({ width: 320, height: 180 }); p.on('pageerror', e => errs.push(name + ': ' + e.message));
+  await p.goto(`http://localhost:8123/index.html?test&nopreview&nop2p&relay=${encodeURIComponent(`ws://localhost:${PORT}`)}`, { waitUntil: 'load' });
+  await p.evaluate(async (n, code, map) => { document.getElementById('name').value = n; const r = document.getElementById('room'); r.value = code; r.dispatchEvent(new Event('input')); document.getElementById('bots').value = 0; document.querySelector('#mode-seg [data-m="ffa"]').click(); document.querySelector(`#map-sel [data-map="${map}"]`).click(); await window.__start('online');
+    window.g = window.__hoptown.game; g.forceInput = true; g.helpShown = false; g.helpUntil = Infinity; g.settings.killcam = false; window.foe = () => [...g.players.values()].find(p => p !== g.local); }, name, code, map); return p;
+};
+const A = await open('Alice', 'RELAY7', 'drill'); await sleep(1500); const B = await open('Bob', 'relay7', 'maple');   // lowercase on purpose
+const both = (f, a) => Promise.all([A, B].map(p => p.evaluate(f, a))), until = async (f, s = 25) => { for (let i = 0; i < s * 5; i++) { if ((await both(f)).every(Boolean)) return true; await sleep(200); } return false; };
+ok('they meet and play', await until(() => g.players.size === 2 && g.match.phase === 'play' && g.ref && g.local.alive && foe().alive)); let s = await both(() => ({ me: g.local.name, room: g.roomCode, host: g.isHost, map: g.mapId, net: g.net.info() }));
+ok('one room, one host, the same map, all of it relayed', s[0].room === 'RELAY7' && s[1].room === 'RELAY7' && s[0].host !== s[1].host && s[0].map === s[1].map && s.every(x => x.net.relayed === 1 && x.net.direct === 0), s.map(x => [x.me, x.host, x.map, x.net.brokers, x.net.relayed]));
+await A.evaluate(() => { g.input.keys.add('KeyW'); }); await sleep(1500); await A.evaluate(() => { g.input.keys.delete('KeyW'); }); await sleep(1200); const at = [await A.evaluate(() => g.local.ms.pos.map(v => +v.toFixed(2))), await B.evaluate(() => g.posOf(foe()).map(v => +v.toFixed(2)))]; ok('Bob sees Alice where she walked', Math.hypot(at[0][0] - at[1][0], at[0][2] - at[1][2]) < 0.3, at);
+// the stranger: plays recorded messages back, makes some up in the host's name, and uses up the next numbers
+const id = await A.evaluate(() => [g.selfId, g.hostId]), topic = tap.find(x => x[1].includes(id[0]))[0], before = await both(() => [g.match.round, g.mapId, g.ref.epoch, g.players.size].join(' ')); const old = tap.slice(0, 600).filter(x => x[0] === topic); for (const x of old) spy.publish(topic, x[1] + ' ');
+for (const t of ['restart', 'kick', 'match', 'host']) for (const x of id) spy.publish(topic, JSON.stringify({ t, d: { mp: 'maple', mo: 'tdm', id: id[0], age: 9999 }, f: x, q: 900000 })); const top = Math.max(...tap.map(x => JSON.parse(x[1])).filter(m => m.f === id[0]).map(m => m.q)); for (let i = 0; i < 400; i++) spy.publish(topic, JSON.stringify({ t: 'in', d: { b: 'x', s: 'x' }, f: id[0], q: top + i })); await sleep(2500);
+const after = await both(() => [g.match.round, g.mapId, g.ref.epoch, g.players.size].join(' ')); ok(`a stranger (${old.length} messages played back, others made up) changes nothing`, before.join() === after.join() && before[0] === before[1], after);
+const say = await both(() => { const f = foe(), B = g.ref.body(f.id); return { up: g.local.alive, foe: f.alive, hp: [Math.round(g.local.hp), Math.round(f.hp)], deaths: [...g.players.values()].map(p => p.name + p.deaths).sort().join() }; }); ok('...and nobody lost a life over it', say.every(x => x.up && x.foe) && say[0].deaths === say[1].deaths && /Alice0,Bob0/.test(say[0].deaths), say);
+// both step to a place where they see each other, and Alice shoots until Bob is down
+await both(() => { const S = g.map.spawns, see = (a, b) => g.world.lineOfSight([a[0], a[1] + 1.5, a[2]], [b[0], b[1] + 1.2, b[2]]); let q = null; for (const a of S) for (const b of S) { const d = Math.hypot(a[0] - b[0], a[2] - b[2]); if (d > 6 && d < 22 && Math.abs(a[1] - b[1]) < 0.5 && see(a, b) && (!q || d < q[2])) q = [a, b, d]; }
+  const o = g.spawn.bind(g), spot = q[g.local.name === 'Alice' ? 0 : 1]; g.spawn = (p, at) => o(p, p === g.local ? spot : at); g.ref.act(g.ref.body(g.selfId), ['D']); }); await sleep(5500);
+for (let i = 0; i < 40 && (await A.evaluate(() => foe().alive)); i++) { await A.evaluate(() => { const L = g.local, e = g.eyeOf(L), q = g.posOf(foe()); g.fire(L, Math.atan2(-(q[0] - e[0]), -(q[2] - e[2])), Math.atan2(q[1] + 1 - e[1], Math.hypot(q[0] - e[0], q[2] - e[2])), 1, e); }); await sleep(150); }
+await sleep(1200); s = await both(() => [...g.players.values()].map(p => `${p.name} ${p.kills}/${p.deaths}`).sort().join(' ')); ok('a kill counts for both', s[0] === s[1] && s[0] === 'Alice 1/0 Bob 0/1', s);
+const n0 = hub.stats.bytes; await sleep(4000); ok(`traffic: ${((hub.stats.bytes - n0) / 4 / 2 / 1000).toFixed(1)} KB/s per player`, hub.stats.bytes - n0 < 4 * 2 * 60000); ok('no errors', !errs.length, [...new Set(errs)].slice(0, 5));
+console.log(bad ? bad + ' FAILED' : 'ALL PASS'); await b.close(); spy.end(true); hub.close(); process.exit(bad ? 1 : 0);

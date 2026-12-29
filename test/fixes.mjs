@@ -50,15 +50,6 @@ ok('  a hit and a kill still show', r.markHit.join() === 'false' && r.markKill.j
 ok('  no kill marker when armour saves them', r.armour.alive && r.armour.marks.join() === 'false', r.armour);
 await p.close();
 
-// online: a fresh spawn is known to be protected on the other side too, until they shoot
-const room = 'FIX' + Math.floor(Math.random() * 1e6), pages = [];
-for (let i = 0; i < 2; i++) { const q = await open(`${U}&local=1&room=${room}`); pages.push(q); await q.evaluate(async (room) => { document.getElementById('bots').value = 0; document.getElementById('room').value = room; await window.__start('online'); window.__hoptown.game.forceInput = true; }, room); }
-const [A, B] = pages; const G = (q, f, a) => q.evaluate(`(${f})(window.__hoptown.game, ${JSON.stringify(a)})`);
-for (let i = 0; i < 60 && !(await G(A, g => g.players.size === 2 && g.match.phase === 'play')); i++) await sleep(250);
-await A.bringToFront(); await G(B, g => { g.spawn(g.local); }); await sleep(150);
-const probe = (g) => { const o = [...g.players.values()].find(x => !x.isLocal); const m = []; const h = g.hud.hitmarker; g.hud.hitmarker = (a, k) => m.push(k); const send = g.net.send; g.net.send = () => {}; g.applyHit(g.local, o, 10, false, 'rifle'); g.net.send = send; g.hud.hitmarker = h; return m.length; };
-r = await G(A, probe); ok('online: no marker on a freshly spawned player', r === 0, r);
-await G(B, g => { g.fire(g.local, 0, 0, 0, g.eyeOf(g.local)); }); await sleep(200);
-r = await G(A, probe); ok('online: marker is back once they shoot', r === 1, r);
+// (online: spawn protection, hit markers and kills are in mp.mjs)
 ok('no errors', !errs.length, errs);
 console.log(bad ? bad + ' FAILED' : 'ALL PASS'); await b.close(); process.exit(bad ? 1 : 0);

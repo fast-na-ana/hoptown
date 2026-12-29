@@ -1,33 +1,13 @@
-// online sync of blast doors / glass / panels on Saltworks (BroadcastChannel transport)
-import puppeteer from 'puppeteer-core';
-const b = await puppeteer.launch({executablePath:'/usr/bin/google-chrome',headless:'new',protocolTimeout:600000,args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-const errs = [];
-async function open(name) {
-  const p = await b.newPage(); await p.setViewport({width:640,height:360});
-  p.on('pageerror', e => errs.push(name + ': ' + e.message + ' ' + (e.stack || '').split('\n')[1]));
-  await p.goto('http://localhost:8123/index.html?test&local=1&nopreview', {waitUntil:'load'});
-  await p.evaluate((n) => { document.getElementById('name').value = n; document.getElementById('room').value = 'BRKS'; document.getElementById('bots').value = 0;
-    document.querySelector('#mode-seg [data-m="tdm"]').click(); document.querySelector('#map-sel [data-map="saltworks"]').click(); }, name);
-  await p.evaluate(() => window.__start('online'));
-  await p.evaluate(() => { const g = window.__hoptown.game; g.forceInput = true; g.helpShown = false; g.helpUntil = Infinity; window.__wait = async (s) => { const t0 = g.time; while (g.time - t0 < s) await new Promise(r=>setTimeout(r,16)); }; });
-  return p;
-}
-const A = await open('Alice');
-await new Promise(r => setTimeout(r, 1500));
-const B = await open('Bob');
-await new Promise(r => setTimeout(r, 3000));
-const st = (p) => p.evaluate(() => { const g = window.__hoptown.game; return { host: g.isHost, map: g.mapId, brk: g.brk.list.map(b => `${b.id}:${b.state}:${b.hp}`).join(' ') }; });
-const sA = await st(A); const H = sA.host ? A : B, C = sA.host ? B : A;
-console.log('host', JSON.stringify(await st(H))); console.log('client', JSON.stringify(await st(C)));
-// client closes door A from its switch
-await C.evaluate(async () => { const g = window.__hoptown.game, L = g.local; L.protectUntil = 1e9; L.ms.pos = [24.0, 0, -13.4]; L.ms.vel = [0,0,0]; await window.__wait(0.3); g.brk.useSwitch(L); await window.__wait(1.2); });
-console.log('after client switch: host', (await st(H)).brk, '| client', (await st(C)).brk);
-// client shoots the glass from mid
-await C.evaluate(async () => { const g = window.__hoptown.game, L = g.local; L.ms.pos = [11, -0.75, -8]; L.ms.vel = [0,0,0]; await window.__wait(0.3);
-  g.view.yaw = 0; g.view.pitch = Math.atan2(1.6 + 0.75 - 1.6, 6.7); L.ammo = 30; g.input.mouseL = true; await window.__wait(0.15); g.input.mouseL = false; await window.__wait(1.0); });
-console.log('after client shot: host', (await st(H)).brk, '| client', (await st(C)).brk);
-// a third player joins late and must receive the current state
-const D = await open('Dana'); await new Promise(r => setTimeout(r, 3000));
-console.log('late joiner', (await st(D)).brk);
-console.log('ERR', [...new Set(errs)].slice(0, 8));
-await b.close();
+// Blast doors, glass and panels on Saltworks are the same for everybody. The guest walks to a switch, shuts the door, shoots the
+// window; somebody who joins later sees it all.   node test/mpbrk.mjs
+import { Match } from './match-lib.mjs';
+let bad = 0; const ok = (what, x, more = '') => { if (!x) bad++; console.log(x ? 'ok  ' : 'FAIL', what, typeof more === 'string' ? more : JSON.stringify(more)); };
+const m = await Match.start({ names: ['Ann', 'Bob'], map: 'saltworks', mode: 'ffa', lag: [40, 60], goals: 2 }); await m.ready(); await m.endless(); await m.pilots(); await m.P[0].evaluate(() => { window.__rest = true; });
+const st = async () => (await m.all(() => g.brk.list.map(b => `${b.id}:${b.state}`).join(' '))), B = (f, a) => m.P[1].evaluate(f, a); let s = await st(); ok('both start with the same doors', s[0] === s[1] && /doorA:open/.test(s[0]), s[0]);
+const at = await B(() => { const N = g.map.nav.nodes; for (const n of N) { const keep = g.local.ms.pos; g.local.ms.pos = [...n.p]; const sw = g.brk.switchNear(g.local); g.local.ms.pos = keep; if (sw) return { p: n.p, id: sw.id }; } return null; });
+if (!at) ok('a switch near the paths', false); else { ok(`the guest walks to the switch of ${at.id}`, await m.walk(1, at.p)); await B(() => { g.input.pressed.add('KeyF'); }); await m.step(50); s = await st(); ok('...and shuts it, for both', s[0] === s[1] && s[0].includes(`${at.id}:closed`), s); }
+const glass = await B(() => { const w = g.brk.list.find(b => /glass|window/.test(b.id + b.kind)), x = w.boxes[0], c = [0, 1, 2].map(i => (x.min[i] + x.max[i]) / 2); let best = null; for (const n of g.map.nav.nodes) { const e = [n.p[0], n.p[1] + 1.6, n.p[2]], d = [c[0] - e[0], c[1] - e[1], c[2] - e[2]], l = Math.hypot(...d), h = g.world.raycast(...e, d[0] / l, d[1] / l, d[2] / l, l + 1); if (h && h.box.brk && l > 3 && (!best || l < best.l)) best = { l, p: n.p, c, id: w.id }; } return best; });
+ok(`the guest walks to a place from where they see the ${glass.id}`, await m.walk(1, glass.p)); await B(() => { window.__rest = true; }); await B(() => { g.switchWeapon(g.local, 'rifle'); }); await m.step(20);
+for (let i = 0; i < 6; i++) { await B((c) => { const L = g.local, e = g.eyeOf(L), d = [c[0] - e[0], c[1] - e[1], c[2] - e[2]]; g.fire(L, Math.atan2(-d[0], -d[2]), Math.atan2(d[1], Math.hypot(d[0], d[2])), 1, e); }, glass.c); await m.step(4); } await m.step(20); s = await st();
+ok('...and shoots it, for both', s[0] === s[1] && !s[0].includes(`${glass.id}:intact`), s); await B(() => { for (const b of g.brk.list) if (/panel/.test(b.id)) b.hp = 0; }); await m.step(10); s = await st(); ok('a panel broken in the console stays whole for the others', /panelA:intact/.test(s[0]), s[0]);
+await m.join('Cem'); await m.ready(3, null, 0); await m.step(30); s = await st(); ok('somebody who joins later sees the same', s[2] === s[0], s[2]); ok('no errors', !m.log.length, m.log); console.log(bad ? bad + ' FAILED' : 'ALL PASS'); await m.close(); process.exit(bad ? 1 : 0);
