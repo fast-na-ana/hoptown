@@ -65,7 +65,7 @@ export class Minimap {
 
   _spot() {
     const g = this.g, L = g.local;
-    if (!L.alive) return;
+    if (!L.alive || g.util.blind(L) > 0.5) return;
     const eye = g.eyeOf(L);
     const fx = -Math.sin(g.view.yaw), fz = -Math.cos(g.view.yaw);
     for (const o of g.players.values()) {
@@ -75,7 +75,7 @@ export class Minimap {
       if (dist > 90) continue;
       if (dist > 4 && (dx * fx + dz * fz) / dist < 0.5) continue;        // outside ~60° view cone
       const chest = [op[0], op[1] + 1.2, op[2]];
-      if (g.world.lineOfSight(eye, chest) || g.world.lineOfSight(eye, [op[0], op[1] + 1.7, op[2]])) this.spotted.set(o.id, g.time + 1.0);
+      if (g.sees(eye, chest) || g.sees(eye, [op[0], op[1] + 1.7, op[2]])) this.spotted.set(o.id, g.time + 1.0);
     }
   }
 

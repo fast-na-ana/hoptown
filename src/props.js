@@ -86,9 +86,9 @@ export function siteProp(s, color = '#ffd23e') {
 }
 
 // ------------------------------------------------------------------ throwables in flight
-const spare = { nade: [], blink: [] };
+const spare = { nade: [], smoke: [], flash: [], blink: [] };
 export function throwProp(kind, color) {
-  const k = kind === 'nade' ? 'nade' : 'blink', m = spare[k].pop() || (() => { const L = newLight(), x = litBy(new THREE.Mesh(throwGeo(k), propMat()), L); x.L = L; x.castShadow = true; return x; })();
+  const k = kind in spare ? kind : 'nade', m = spare[k].pop() || (() => { const L = newLight(), x = litBy(new THREE.Mesh(throwGeo(k), propMat()), L); x.L = L; x.castShadow = true; return x; })();
   m.L.tint.copy(rgb(color || '#7ff8ff')); m.L.flash.set(0, 0, 0); m.rotation.set(0, 0, 0); m.visible = true;
   m.free = () => { if (spare[k].length < 8) spare[k].push(m); };
   return m;

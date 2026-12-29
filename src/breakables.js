@@ -34,19 +34,18 @@ export class Breakables {
   get solidCount() { return this.list.filter(b => this.isSolid(b)).length; }
   isSolid(b) { return b.kind === 'door' ? b.state === 'closed' : b.state === 'intact'; }
 
-  // nav edges that pass through a door are skipped by bots while that door is shut
+  // nav edges that pass through a door, a wall panel or a window are skipped by bots while it is shut or whole
   _linkNav() {
     const nav = this.g.map.nav; if (!nav) return;
     for (const n of nav.nodes) n.blk = null;
     for (const b of this.list) {
-      if (b.kind !== 'door') continue;
       const mn = b.min, mx = b.max;
       nav.nodes.forEach((n, i) => {
         for (const j of n.links) {
           const a = n.p, c = nav.nodes[j].p;
           // segment vs door box (slab test in XZ at waist height)
-          let t0 = 0, t1 = 1, ok = true;
-          for (const ax of [0, 2]) {
+          let t0 = 0, t1 = 1, ok = Math.max(a[1], c[1]) < mx[1] && Math.max(a[1], c[1]) + 1.7 > mn[1];
+          for (const ax of ok ? [0, 2] : []) {
             const d = c[ax] - a[ax];
             if (Math.abs(d) < 1e-6) { if (a[ax] < mn[ax] - 0.3 || a[ax] > mx[ax] + 0.3) { ok = false; break; } continue; }
             let u0 = (mn[ax] - 0.3 - a[ax]) / d, u1 = (mx[ax] + 0.3 - a[ax]) / d;

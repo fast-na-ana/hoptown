@@ -8,9 +8,11 @@ export async function browser() { return puppeteer.launch({ executablePath: '/us
 const pilot = () => {
   const g = window.g, L = g.local, K = g.input.keys, st = { t: 0, off: 0, thr: 0 }, r = Math.random, tog = (k, on) => on ? K.add(k) : K.delete(k), press = (k) => g.input.pressed.add(k);
   g.forceInput = true; g.settings.aimMode = 'hold'; g.settings.killcam = false;
+  // Plant & Defuse: spends money on this and that, now and then for a teammate
+  const shop = () => { const P = g.plant; if (!P || P.ph !== 'buy' || !L.inv || r() > 0.02) return; const mates = [...g.players.values()].filter(p => p !== L && p.team === L.team), q = r() < 0.3 && mates.length ? mates[Math.floor(r() * mates.length)] : null, l = P.buyItems(L, q || L).map((x, i) => [x, i]).filter(([x]) => !x.off && !x.dis); if (l.length) P.buy(L, l[Math.floor(r() * l.length)][1], q ? q.id : null); };
   window.__pilot = () => {
-    if (!L.alive || window.__rest) { K.clear(); g.input.mouseL = g.input.mouseR = g.input.clickL = false; return; }
-    if (--st.t <= 0) { st.t = 15 + r() * 45; tog('KeyW', r() < 0.8); tog('KeyS', r() < 0.08); tog('KeyA', r() < 0.4); tog('KeyD', r() < 0.4); tog('ShiftLeft', r() < 0.15); st.off = (r() - 0.5) * 2.4; g.input.mouseR = r() < 0.35; if (r() < 0.12) press('KeyR'); if (r() < 0.1) press(['Digit1', 'Digit2', 'Digit3'][Math.floor(r() * 3)]); if (r() < 0.1) press('KeyE'); if (r() < 0.05) press('KeyF'); if (r() < 0.12) press('KeyG'); if (r() < 0.08) press('KeyT'); }
+    if (!L.alive || window.__rest) { K.clear(); g.input.mouseL = g.input.mouseR = g.input.clickL = false; return; } shop();
+    if (--st.t <= 0) { st.t = 15 + r() * 45; tog('KeyW', r() < 0.8); tog('KeyS', r() < 0.08); tog('KeyA', r() < 0.4); tog('KeyD', r() < 0.4); tog('ShiftLeft', r() < 0.15); st.off = (r() - 0.5) * 2.4; g.input.mouseR = r() < 0.35; if (r() < 0.12) press('KeyR'); if (r() < 0.1) press(['Digit1', 'Digit2', 'Digit3'][Math.floor(r() * 3)]); if (r() < 0.1) press('KeyE'); if (r() < 0.05) press('KeyF'); if (r() < 0.12) press('KeyG'); if (g.plant && r() < 0.1) press(r() < 0.5 ? 'Digit4' : 'Digit5'); if (g.plant && g.plant.drops.near(L)) press('KeyF'); if (r() < 0.08) press('KeyT'); }
     tog('Space', r() < 0.03); const e = g.eyeOf(L); let best = null, bd = 60, any = null, ad = 99;
     for (const o of g.players.values()) if (o !== L && o.alive && !o.afk && !(g.teams && o.team === L.team)) { const q = g.posOf(o), d = Math.hypot(q[0] - e[0], q[2] - e[2]); if (d < ad) { ad = d; any = q; } if (d < bd && g.world.lineOfSight(e, [q[0], q[1] + 1.2, q[2]])) { bd = d; best = q; } }
     if (best && bd < 2.2 && r() < 0.2) press('KeyV'); if (best && bd > 6 && bd < 25 && r() < 0.01) press('KeyG'); if (r() < 0.004) press('KeyE');

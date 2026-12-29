@@ -18,6 +18,7 @@ export function computeAwards(g) {
   add('knife', 'BLADE RUNNER', top(p => p.mKnife || 0, 1), v => `${v} melee kill${v === 1 ? '' : 's'}`);
   add('nade', 'DEMOLITION', top(p => p.mNade || 0, 1), v => `${v} grenade kill${v === 1 ? '' : 's'}`);
   add('obj', 'OBJECTIVE ACE', top(p => p.mObj || 0, 1), v => `${v} objective${v === 1 ? '' : 's'}`);
+  add('clutch', 'CLUTCH', top(p => p.mClutch || 0, 2), v => `won a 1 v ${v}`);
   add('inf', 'PATIENT ZERO', top(p => p.mInf || 0, 2), v => `${v} infected`);
   add('safe', 'UNTOUCHABLE', low(p => p.deaths, p => p.kills >= 3), (v, p) => `${p.kills} kills, ${v} death${v === 1 ? '' : 's'}`);
   add('kd', 'SHARPSHOOTER', top(p => p.kills >= 5 ? p.kills / Math.max(1, p.deaths) : 0, 1.5), v => `${v.toFixed(1)} K/D`);

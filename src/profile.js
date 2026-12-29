@@ -175,6 +175,7 @@ class Profile {
     if (kind === 'defuse') { this._bump('defuses'); this._xp(XP.objective, 'Objectives'); }
     if (kind === 'capture') { this._bump('captures'); this._xp(XP.capture, 'Objectives'); }
     if (kind === 'part') { this._bump('parts'); this._xp(XP.part, 'Objectives'); }
+    if (kind === 'clutch') this._xp(XP.objective, 'Objectives');
     if (kind === 'power') this._xp(XP.power, 'Objectives');
     if (kind === 'roundWin') { this._bump('roundWins'); this._xp(XP.roundWin, 'Rounds won'); }
     if (kind === 'extract') { this._bump('roundWins'); this._bump('extractions'); this._xp(XP.extract, 'Extracted'); }

@@ -2,7 +2,7 @@
 // on this screen. In: what you and the bots you host do. Out: who was hit, who died, which shots, swings, grenades and
 // explosions to show. Offline games never come through here.
 import { SIM_DT, PLAYER, WEAPONS, GRENADE, BLINK, PRIMARIES, SECONDARIES, PLANT, MATCH } from './config.js';
-import { Ref, clockwork, yawQ, pitchQ } from './ref.js';
+import { Ref, BAG, packBag, clockwork, yawQ, pitchQ } from './ref.js';
 import { MODES, FLAG } from './modes.js';
 import { SCOPED } from './snipers.js';
 import { packKit } from './kit.js';
@@ -83,7 +83,7 @@ export const online = {
     if (l && l[1] === null && (!quiet || quiet[2] !== l[4])) { l[1] = R.tick; news = true; }
     if (quiet && (!l || l[1] !== null)) { W.push([W.length ? R.tick : 0, null, ...quiet]); if (W.length > 5) W.shift(); news = true; }
     const again = R.clock > (R.sayAt || 0); if (news || again) R.act(me, ['Q', W.map(w => w.slice(0, 4))]);
-    if (again) { R.sayAt = R.clock + 240; if (R.pv !== R.init) R.act(me, ['P', R.pv]); }   // once in a while again, for those who just came in
+    if (R.hostBy === undefined) R.hostBy = R.clock; if (again) { R.sayAt = R.clock + (R.clock < R.hostBy + 480 ? 30 : 240); if (R.pv !== R.init) R.act(me, ['P', R.pv]); }   // once in a while again, for those who just came in. (More often at first: not everybody knows yet that I am the host now)
   },
   // the host opened, shut or broke something
   _refPieces(id, by) { const R = this.ref, s = this.brk.bits(); if (R.halted || (s === R.pv && !id)) return; R.act(R.body(this.selfId), ['P', s, id || 0, by || 0]); R.setPieces(s); },
@@ -91,16 +91,17 @@ export const online = {
   _mirrorAll() { for (const p of this.players.values()) if (p.ms) this._mirror(p); },
   _mirror(p) {
     const R = this.ref, t = R.T.get(p.id); if (!t || p.ms !== t.ms) return; const T = t.tick * SIM_DT, L = R.life(t), m = p.mag[p.weapon];
-    p.mag = t.mag; p.weapon = t.weapon; p.nextShot = this.time + t.nextShot - T - SIM_DT; p.nextMelee = this.time + t.nextMelee - T - SIM_DT; p.reloadUntil = t.reloadUntil ? this.time + t.reloadUntil - T : 0; p.reloadWeapon = t.reloadW; p.nades = t.nades; p.blinkCd = t.blinkCd; p.bloom = t.bloom; p.burstN = t.burstN;
+    p.mag = t.mag; p.weapon = t.weapon; p.nextShot = this.time + t.nextShot - T - SIM_DT; p.nextMelee = this.time + t.nextMelee - T - SIM_DT; p.reloadUntil = t.reloadUntil ? this.time + t.reloadUntil - T : 0; p.reloadWeapon = t.reloadW; this._bag(p, t); p.blinks = t.blinks > 99 ? Infinity : t.blinks; p.blinkCd = t.blinkCd; p.bloom = t.bloom; p.burstN = t.burstN;
     if (p.isLocal && p._shells !== undefined && t.reloadUntil && t.mag[t.weapon] > p._shells && WEAPONS[t.weapon].shells) sfx.shell(); p._shells = t.mag[t.weapon];
     if (L) { p.hp = R.hp(t); p.maxHp = L.max; p.armour = L.arm; p.protectUntil = L.prot === Infinity ? Infinity : this.time + (L.prot - t.tick) * SIM_DT; }
     if (p.blink && p.blink.dead) p.blink = null;
   },
+  _bag(p, t) { for (const [has] of BAG) p[has] = t[has]; },
   // everybody else, a moment ago: as recent as their connection allows without stuttering
   _showRemote(p, dt) {
     const R = this.ref, t = R.T.get(p.id), L = t && R.life(t); if (!t || !L) { p.alive = false; return; } if (!t.st.on) return;
     const k = Math.max(L.from, R.shown(t)), i = R.at(t, k), H = t.H; if (i >= 0) { p.rpos = [H[i + 1], H[i + 2], H[i + 3]]; const y = H[i + 4]; if (p.isBot && p.alive) p.yaw += angDiff(y, p.yaw) * Math.min(1, dt * 18); else p.yaw = y; p.pitch = H[i + 5]; const f = H[i + 6]; p.rc = !!(f & 1); p.rg = !!(f & 2); p.rs = !!(f & 4); p.rvel = [H[i + 8], H[i + 9], H[i + 10]]; }
-    p.alive = R.alive(t); p.hp = R.hp(t); p.maxHp = L.max; p.weapon = t.weapon; p.rArmour = L.arm; p.afk = L.afk; p.protectUntil = L.prot === Infinity ? Infinity : this.time + (L.prot - k) * SIM_DT; p.nades = t.nades;
+    p.alive = R.alive(t); p.hp = R.hp(t); p.maxHp = L.max; p.weapon = t.weapon; p.rArmour = L.arm; p.afk = L.afk; p.protectUntil = L.prot === Infinity ? Infinity : this.time + (L.prot - k) * SIM_DT; this._bag(p, t);
     while (t.fx.length && t.fx[0][0] <= k) { const [at, kind, x] = t.fx.shift(); if (k - at < 60) R.news.push([kind, p.id, x]); }
   },
   _moveMine(p, inp, held) { const R = this.ref, t = R.body(p.id), y = yawQ(inp.yaw); R.move(t, inp.fwd, inp.right, (inp.jump ? 1 : 0) | (inp.crouch ? 2 : 0) | (held ? 4 : 0), y, y, pitchQ(p.pitch)); },
@@ -112,10 +113,11 @@ export const online = {
   _refSpawn(p, spot) {
     const R = this.ref, t = R.body(p.id), l = this.ownedWeapons(p), kit = p.isLocal && !p.kitTold ? packKit(this.finish, this.melee_, this.local.att) : 0; p.kitTold = true; p.ms = t.ms;
     const [a, b] = [l.find(w => PRIMARIES.includes(w)) || 0, l.find(w => SECONDARIES.includes(w)) || 0], none = this.ctl('noNades', p);
-    R.act(t, ['S', spot[0], spot[1], spot[2], (p.afk ? 1 : 0) | (this.ctl('isZombie', p) ? 2 : 0), (this.teams && p.team) || 0, this.modeCtl && this.modeCtl.st ? this.modeCtl.st.r : 0, a, b, none ? 0 : this.plant && p.inv ? p.inv.nades : GRENADE.max, this.plant && p.inv ? p.inv.armour : 0, kit, this.plant ? Object.keys(PLANT.silencers).reduce((m, w, i) => m | (this.plant.silenced(p, w) ? 1 << i : 0), 0) : 0]); p.ms = t.ms; this._mirror(p);
+    R.act(t, ['S', spot[0], spot[1], spot[2], (p.afk ? 1 : 0) | (this.ctl('isZombie', p) ? 2 : 0), (this.teams && p.team) || 0, this.plant ? this.plant.round % 10 : this.modeCtl && this.modeCtl.st ? this.modeCtl.st.r : 0, a, b, none ? 0 : packBag(this.plant && p.inv ? p.inv : { nades: GRENADE.max }), this.plant && p.inv ? p.inv.armour : 0, kit, this.plant ? Object.keys(PLANT.silencers).reduce((m, w, i) => m | (this.plant.silenced(p, w) ? 1 << i : 0), 0) : 0]); p.ms = t.ms; this._mirror(p);
   },
   _refGuns(p) { const l = this.ownedWeapons(p); return [l.find(w => PRIMARIES.includes(w)) || 0, l.find(w => SECONDARIES.includes(w)) || 0]; },
-  _refRearm(p, w) { const [a, b] = this._refGuns(p); return this._act(p, ['L', a, b, w || a || b || 'knife', this.plant && p.inv ? p.inv.nades : 0, this.plant && p.inv ? p.inv.armour : 0]); },
+  // rounds: how many are in a gun from the floor. While a round is on, only the guns in your hands can change, not what else you carry
+  _refRearm(p, w, rounds) { const [a, b] = this._refGuns(p), t = this.ref.body(p.id), floor = rounds !== undefined; return this._act(p, ['L', a, b, w || a || b || 'knife', this.plant && p.inv ? packBag(floor ? t : p.inv) : 0, this.plant && p.inv ? (floor ? t.armSaid : p.inv.armour) : 0].concat(floor ? [rounds] : [])); },
   _refPace(p) { const t = this.ref.T.get(p.id), L = t && this.ref.life(t); if (!L || !p.alive) return; const m = Math.min(1, (this.ctl('speedMul', p) || 1) / L.pace); if (Math.abs(m - (L.said || 1)) > 0.001) { L.said = m; this.ref.act(t, ['U', m]); } },
   _refFire(p, yaw, pitch, adsAmt, muzzle) {
     this._stopTwist(p); const R = this.ref, t = R.body(p.id), W = this.W(p); if (W.shells && this.time < p.reloadUntil && p.isLocal) this.vm.cancelReload();
@@ -124,7 +126,7 @@ export const online = {
   },
   _wobble(p) { const W = this.W(p), s = (W.spreadHip * 0.8 + p.bloom) * ((p.spreadMul || 1) - 1) + (p.spreadAdd || 0); return (Math.random() + Math.random() - 1) * s; },   // how badly this bot aims
   _refMelee(p, yaw, pitch) { this._stopTwist(p); const R = this.ref, t = R.body(p.id); if (this.time < p.reloadUntil && p.isLocal) this.vm.cancelReload(); const s = R.act(t, ['H', yawQ(yaw), pitchQ(pitch), R.targets(t)]); this._mirror(p); if (!s) return false; this._refNews(); return true; },
-  _refThrow(p, yaw, pitch) { if (!this._act(p, ['G', yawQ(yaw), pitchQ(pitch)])) return; if (this.plant && p.inv) p.inv.nades = p.nades; if (p.isLocal) this.vm.throwItem('nade'); sfx.throw(p.isLocal ? null : p.ms.pos); this._refNews(); },
+  _refThrow(p, yaw, pitch, kind) { const i = BAG.findIndex(b => b[1] === kind); if (!this._act(p, ['G', yawQ(yaw), pitchQ(pitch)].concat(i || []))) return false; if (this.plant && p.inv) this._bag(p.inv, p); if (p.isLocal) this.vm.throwItem(kind); sfx.throw(p.isLocal ? null : p.ms.pos); this._refNews(); return true; },
   _refBlink(p, yaw, pitch) { if (!this._act(p, ['B', yawQ(yaw), pitchQ(pitch)])) return; if (p.isLocal) this.vm.throwItem('blink'); sfx.throw(null); this._refNews(); },
   _refTeleport(p) { const r = this._act(p, ['T']); if (p.blink) { p.blink.dead = true; p.blink = null; } if (!r) return; if (!r.from) { if (p.isLocal) this.hud.notice('No room to blink there'); return; } p.prevPos = [...p.ms.pos]; this._refNews(); },
 
@@ -133,10 +135,10 @@ export const online = {
   // Whatever depends on somebody else's news (which team, which round, what was bought) may take a moment: true or null = not yet
   get refRounds() { return !!this.plant || !!(this.modeCtl && this.modeCtl.ownsRounds); },
   refStats(q) { return (this.modeCtl && this.modeCtl.refStats && this.modeCtl.refStats(q)) || { max: PLAYER.maxHealth, speed: 1, delay: 1, rate: 1 }; },
-  refFixed(q) { const M = MODES[this.mode]; return !!(this.plant || M.gun || M.snipers || q.zombie); },   // grenades don't come back by themselves
-  refGuns(t, L, [a, b, n, arm], first) {
+  refFixed(q) { const M = MODES[this.mode]; return !!(this.plant || M.gun || M.snipers || q.zombie); },   // what you carry is decided by the mode, not by your loadout
+  refGuns(t, L, [a, b, bag, arm], first, up) {
     const M = MODES[this.mode], young = first || (t.tick - L.from < 840 && !L.shot);
-    if (this.plant) return this.plant.refGuns(t.id, [a, b, n, arm]); if (arm) return false; if (M.gun) return n ? false : this.modeCtl.refGuns(t.id, a || b || 'knife');
+    if (this.plant) return this.plant.refGuns(t, [a, b, bag, arm], first, up); const n = bag[0]; if (arm) return false; if (M.gun) return n ? false : this.modeCtl.refGuns(t.id, a || b || 'knife');
     if (M.snipers) return !b && !n && young && SCOPED.includes(a); if (M.infect && L.zombie) return !a && !b && !n; return young && PRIMARIES.includes(a) && SECONDARIES.includes(b);
   },
   // the host's quiet phases: only between rounds (`_phases`: when a new one began, by my own record)
@@ -153,15 +155,16 @@ export const online = {
   // may they come (back) to life here and now? Says what is wrong, or nothing
   refMaySpawn(t, L, q) {
     const M = MODES[this.mode], k = t.tick; if (!this.spotOk(q)) return 'not a spawn point';
-    if (q.zombie !== !!(M.infect && q.team === 'B')) return 'not infected'; if (!this.plant && !M.gun && !this.refGuns(t, q, [...q.guns, M.snipers ? q.nades : 0, q.arm], true)) return 'locked weapon';
+    if (q.zombie !== !!(M.infect && q.team === 'B')) return 'not infected'; if (!this.plant && !M.gun && !this.refGuns(t, q, [...q.guns, M.snipers ? q.bag : [0], q.arm], true)) return 'locked weapon';
     if (!L || q.afk || this.refRounds || this._countdown(k) || this._backInTime(t, L, q)) return null; return 'respawned too early';
   },
   _backInTime(t, L, q) { const k = t.tick, wait = (this.modeCtl && this.modeCtl.refWait ? this.modeCtl.refWait(q, this.rules.respawn) : this.rules.respawn) * 120 - 40; if (L.afk) return k >= L.from + wait; const end = Math.min(L.quit, L.cut, L.death ? L.death.tick : Infinity); return end < Infinity ? k >= end + wait : !!this.teams && q.team !== L.team; },
   refLater(t, L, q) {
     const r = [], k = t.tick, R = this.ref; if (q.afk) return r;
     if (this.teams) r.push([() => { const p = this.players.get(t.id); return (p && p.team === q.team) || null; }, 'on the wrong team', 600]); else if (t.bot) r.push([() => this.players.has(t.id) || null, 'hidden bot', 600]);
-    if (this.plant || MODES[this.mode].gun) r.push([() => this.refGuns(t, L, [...q.guns, q.nades, q.arm], true) || null, 'locked weapon', 360]);
+    if (this.plant || MODES[this.mode].gun) r.push([() => this.refGuns(t, L, [...q.guns, q.bag, q.arm], true) || null, 'locked weapon', 360]);
     if (this.plant) r.push([() => this.plant.refSide(q) || null, 'on the wrong side', 360]);
+    if (this.plant && !this._countdown(k)) r.push([() => this.plant.round % 10 === q.lvl || null, 'wrong round', 360]);
     if (this.plant && !this._countdown(k)) r.push([() => (k < R.round + (PLANT.buyTime + 2) * 120 && this._newLife(k, L)) || null, 'one life a round', 240]);
     if (MODES[this.mode].infect) { r.push([() => this.modeCtl.st.r === q.lvl || null, 'wrong round', 360]); if (L && !this._countdown(k) && !(this._backInTime(t, L, q) && (q.zombie || L.afk))) r.push([() => this._newLife(k, L), 'respawned too early', 240]); }
     return r;
@@ -169,8 +172,8 @@ export const online = {
   // Every round everybody gets one new life. Starting again after something that happened while nobody could shoot yet (a
   // connection that hung) changes nothing, so that is fine too
   _newLife(k, L) { const R = this.ref, w = R.win.find(w => w.a === R.round); if (k <= R.round - 60) return null; if (!L || L.from < R.round - 60) return true; const end = Math.min(k, L.quit, L.cut, L.death ? L.death.tick : Infinity); return w && (w.b < Infinity ? end < w.b : R.clock > k + R.final) ? true : null; },
-  // was this body near q a moment ago (alive)?
-  _was(p, q, r, dy = 2.5) { const R = this.ref, t = p && R.T.get(p.id); if (t && q) for (let k = t.tick; k > t.tick - 600; k -= 6) { const i = R.at(t, k), L = R.lifeAt(t, k); if (i < 0) break; if (!L || (L.death && k > L.death.tick)) continue; if (Math.hypot(t.H[i + 1] - q[0], t.H[i + 3] - q[2]) < r && Math.abs(t.H[i + 2] - q[1]) < dy) return true; } return false; },
+  // Was this body near q a moment ago (alive)? `late`: whoever runs the match may not have heard yet that they were dead by then
+  _was(p, q, r, dy = 2.5, late = this.ref.final) { const R = this.ref, t = p && R.T.get(p.id); if (t && q) for (let k = t.tick; k > t.tick - 600; k -= 6) { const i = R.at(t, k), L = R.lifeAt(t, k); if (i < 0) break; if (!L || (L.death && k > L.death.tick + late)) continue; if (Math.hypot(t.H[i + 1] - q[0], t.H[i + 3] - q[2]) < r && Math.abs(t.H[i + 2] - q[1]) < dy) return true; } return false; },
   _gone(p) { return !p || !p.alive || p.afk || this.time - (p.diedT ?? -99) < 5; },
 
   // ---------------------------------------------------------------- the host's word, checked
@@ -179,7 +182,7 @@ export const online = {
   // goes on as announced, but nobody gets anything for it here: no point, no money. Whoever caught the host at that three
   // times, and hears from somebody else that they did too, picks a new one (the old one can go on playing like everybody
   // else). One player alone can't bring a host down: it could be their own computer that missed something
-  _claim(ok, apply, why, n = 1) { (this._claims || (this._claims = [])).push({ ok, apply, why, n, end: this._ear() + 3 }); this._hear(); },
+  _claim(ok, apply, why, n = 1, no = 0) { const Q = this._claims || (this._claims = []), i = no ? Q.findIndex(c => c.no > no) : -1; Q.splice(i < 0 ? Q.length : i, 0, { ok, apply, why, n, no, end: this._ear() + 3 }); this._hear(); },   // (no: a relay may mix up the order, this puts it right)
   _ear() { return this.ref ? this.ref.ear / 120 : this.time; },   // time that only passes while I can hear the others
   _hear() { const Q = this._claims; while (Q && Q.length && Q === this._claims) { const c = Q[0]; let ok = false; try { ok = c.ok(); } catch (e) { } if (!ok && this._ear() < c.end) return; Q.shift(); if (!ok && this.time < (this._unsure || 0)) ok = true; if (!ok) this._strike(c.why, c.n); c.apply(!ok); } },
   _recent(map, id) { const l = (map.get(id) || []).filter(t => this.time - t < 300); map.set(id, l); return l; },
@@ -211,7 +214,7 @@ export const online = {
     const f = this.flags && this.flags[d.t]; if (!f) return; const by = this.players.get(d.by), had = () => this.players.get(f.carrier), set = (bad) => { const ok = !bad && !(d.ev === 'capture' && f.bad); f.bad = d.s !== 'home' && (!!bad || !!f.bad); f.state = d.s; f.carrier = d.c || null; if (d.p && d.s !== 'carried') f.pos = d.p; f.dropAt = this.time; f.offT = 0; if (d.ev && ok) { this._flagScore(d.t, d.ev, d.by); this._flagEvent(d.t, d.ev, d.by); } };
     if (!d.ev) { if ((d.s === f.state && (d.c || null) === f.carrier) || (this._claims && this._claims.length)) { f.offT = 0; f.of = this.ref.epoch; return; } if (this._late && f.of !== this.ref.epoch) { f.of = this.ref.epoch; set(); return; } f.offT = f.offT || this._ear(); if (this._ear() - f.offT > 4) { this._strike('a flag moved by itself'); set(true); } return; }
     f.of = this.ref.epoch; this._claim(() => ({ take: () => f.state !== 'carried' && this._was(by, f.pos, FLAG.touch + 1.3), drop: () => f.state === 'carried' && (!had() || (this._gone(had()) && this._was(had(), d.p, 5, 60))),
-      capture: () => f.state === 'carried' && f.carrier === d.by && this._was(by, this.map.flags[by.team], FLAG.capture + 1.3) && this.flags[by.team].state === 'home', return: () => f.state === 'dropped' && (d.by ? this._was(by, f.pos, FLAG.touch + 1.3) : this.time - f.dropAt > FLAG.returnTime - 4) }[d.ev] || (() => false))(), set, `flag: ${d.ev}`);
+      capture: () => f.state === 'carried' && f.carrier === d.by && this._was(by, this.map.flags[by.team], FLAG.capture + 1.3, 2.5, 0) && this.flags[by.team].state === 'home', return: () => f.state === 'dropped' && (d.by ? this._was(by, f.pos, FLAG.touch + 1.3) : this.time - f.dropAt > FLAG.returnTime - 4) }[d.ev] || (() => false))(), set, `flag: ${d.ev}`);
   },
   _flagScore(t, ev, by) { const p = by && this.players.get(by); if (!p) return; if (ev === 'take') this._points(p, FLAG.scorePickup); if (ev === 'return') this._points(p, FLAG.scoreReturn); if (ev === 'capture') { this._points(p, FLAG.scoreCapture); p.caps = (p.caps || 0) + 1; this.teamScore[p.team]++; } },
 
@@ -250,11 +253,11 @@ export const online = {
     if (d.w === 'lag') this.hud.feedText(v.isLocal ? 'Your connection dropped out for a moment' : `${v.name} lost connection for a moment`, '#aaa');
     if (quiet) { if (this.plant) this.plant.onDeath(v, null, d.w, pos); this.ctl('onLag', v); }
     else {
-      this.onDeath({ v: id, k: d.by || null, w, h: d.head ? 1 : 0, p: pos.map(r2), old: !now }); if (k && k.money !== cash) d.cash = [k, k.money - cash];
+      this.onDeath({ v: id, k: d.by || null, w, h: d.head ? 1 : 0, p: pos.map(r2), old: !now, t: d.tick }); if (k && k.money !== cash) { d.cash = [k, k.money - cash]; if (this.plant) this.plant.paid.push(d); }
     }
   },
   // it didn't count after all (somebody else was faster, or the shooter turned out to be a cheater)
-  _on_undo(l, d) { for (const [id, T] of this._tapes) if (T.l.some(e => e.d === d)) { T.l = T.l.filter(e => e.d !== d); const p = this.players.get(id); if (p) this._recount(p); } if (d.ts) this.teamScore[d.ts]--; if (d.cash) d.cash[0].money -= d.cash[1]; const p = this.players.get(l.t.id); if (p && !p.ms && l === this.ref.life(l.t) && !l.death) p.alive = true; },
+  _on_undo(l, d) { for (const [id, T] of this._tapes) if (T.l.some(e => e.d === d)) { T.l = T.l.filter(e => e.d !== d); const p = this.players.get(id); if (p) this._recount(p); } if (d.ts) this.teamScore[d.ts]--; if (d.cash) d.cash[0].money -= d.cash[1]; const p = this.players.get(l.t.id); if (p && this.plant && l === this.ref.life(l.t) && !l.death) this.plant.drops.giveBack(p); if (p && !p.ms && l === this.ref.life(l.t) && !l.death) p.alive = true; },
   _on_hit(e) {
     const v = this.players.get(e.x.id), a = this.players.get(e.by); if (!v) return; const pos = this.posOf(v), L = this.local; v.lastHurt = this.time; if (e.wall) { v.wbBy = e.by; v.wbT = this.time; }
     if (a === L && v !== L) { this.hud.hitmarker(e.head, e.kill); sfx.hit(e.head); if (this.settings.dmgNums !== false) this.hud.damage(v.id, Math.min(e.took, Math.max(1, e.had)), e.head, e.kill); }
@@ -271,10 +274,12 @@ export const online = {
   },
   // thrown things fly on this screen by the same rules; somebody else's first catch up with the time they needed to get here
   _refProp(p, x, kind) {
-    const pr = this.spawnProjectile({ id: `${p.id} ${x.no}`, kind, owner: p.id, pos: [...x.pos], vel: [...x.vel], fuse: kind === 'nade' ? GRENADE.fuse + 0.6 : BLINK.life, auth: false, color: kind === 'blink' ? this.fxColor(p) : undefined });
-    if (!p.ms) { for (let i = Math.min(120, Math.floor(this.ref.clock) - x.T); i > 0 && !pr.dead; i--) this._stepProjectile(pr, SIM_DT); sfx.throw(this.posOf(p)); } else if (p.isLocal) { pr.hideT = kind === 'nade' ? 0.1 : 0.08; pr.mesh.visible = false; } return pr;
+    const pr = this.spawnProjectile({ id: `${p.id} ${x.no}`, kind, owner: p.id, pos: [...x.pos], vel: [...x.vel], fuse: kind === 'blink' ? BLINK.life : BAG.find(b => b[1] === kind)[2] + 0.6, auth: false, color: kind === 'blink' ? this.fxColor(p) : undefined });
+    if (!p.ms) { for (let i = Math.min(120, Math.floor(this.ref.clock) - x.T); i > 0 && !pr.dead; i--) this._stepProjectile(pr, SIM_DT); sfx.throw(this.posOf(p)); } else if (p.isLocal) { pr.hideT = kind === 'blink' ? 0.08 : 0.1; pr.mesh.visible = false; } return pr;
   },
-  _on_nade(id, x) { const p = this.players.get(id); if (!p) return; this._refProp(p, x, 'nade'); if (this.plant && this.isHost && !p.ms && p.inv) p.inv.nades = Math.max(0, p.inv.nades - 1); },
+  _on_nade(id, x) { const p = this.players.get(id); if (!p) return; this._refProp(p, x, x.kind); const L = this.ref.life(this.ref.T.get(id)); if (this.plant && !p.ms && p.inv && L && x.T >= L.from && L.lvl === this.plant.round % 10) { const [has] = BAG.find(b => b[1] === x.kind); p.inv[has] = Math.max(0, p.inv[has] - 1); } },
+  // smoke or a flash. (Thrown in the last round: it's gone)
+  _on_pop(id, x) { for (const pr of this.projectiles) if (pr.id === `${id} ${x.no}`) pr.dead = true; if (!this.refRounds || x.born > this.ref.round) this.util.pop(x.kind, x.pos, id); },
   _on_disc(id, x) { const p = this.players.get(id); if (p) p.blink = this._refProp(p, x, 'blink'); },
   _on_blink(id, { from, to }) { const p = this.players.get(id); if (!p) return; if (p.blink) { p.blink.dead = true; p.blink = null; } this.effects.ring([from[0], from[1] + 1, from[2]], this.fxColor(p)); this.effects.ring([to[0], to[1] + 1, to[2]], this.fxColor(p), !p.isLocal); sfx.blink(p.isLocal ? null : to); },
   _on_boom(by, b) { const id = `${b.by} ${b.no}`; for (const pr of this.projectiles) if (pr.id === id) pr.dead = true; if (b.w !== 'charge') this.explode(b.pos, b.by, 'grenade', id); else if (this.plant) this.plant._blast(b.pos); },

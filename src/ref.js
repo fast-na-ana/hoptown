@@ -13,7 +13,7 @@
 import { sin, cos, hypot, acos } from './exact.js';
 import { stepMovement, makeMoveState, findFreeSpot } from './movement.js';
 import { rayBox } from './physics.js';
-import { WEAPONS, GUNS, PLAYER, GRENADE, BLINK, PLANT, MELEE, KNIFE, SIM_DT as DT } from './config.js';
+import { WEAPONS, GUNS, PLAYER, GRENADE, SMOKE, FLASH, BLINK, PLANT, MELEE, KNIFE, SIM_DT as DT } from './config.js';
 import { effectiveWeapon } from './attachments.js';
 import { readKit, botKit } from './kit.js';
 
@@ -24,8 +24,12 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), num = (v) => (Number.isF
 const mk = (seed) => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t ^= t + Math.imul(t ^ (t >>> 7), 61 | t); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h; };
 const wrap = (x) => JSON.stringify(x).replace(/"/g, '~'), unwrap = (s) => JSON.parse(s.replace(/~/g, '"')), short = (id) => id.slice(-8);
+// what can be thrown, in the order the messages count them: [where the number is kept, what it is, how long it takes, how many at most]
+export const BAG = [['nades', 'nade', GRENADE.fuse, GRENADE.max], ['smokes', 'smoke', SMOKE.fuse, PLANT.maxSmokes], ['flashes', 'flash', FLASH.fuse, PLANT.maxFlashes]];
+export const packBag = (b) => BAG.reduce((n, [has], i) => n | (b[has] || 0) << i * 2, 0);
+const readBag = (n, plant) => BAG.map(([, , , max], i) => (i && !plant ? 0 : Math.min(max, int(n) >> i * 2 & 3)));
 const INP = { fwd: 0, right: 0, jump: false, crouch: false, ads: false, yaw: 0, speedMul: 1, noWall: false };
-const KEEP = ['ms', 'tick', 'weapon', 'own', 'mag', 'nextShot', 'nextMelee', 'reloadUntil', 'reloadW', 'reloadStart', 'reloadBase', 'bloom', 'ads', 'burstN', 'lastShot', 'sil', 'nades', 'nadeT', 'blinkCd', 'pace', 'still', 'pv', 'yaw', 'pitch', 'melee', 'att', 'inTick', 'lastNo'];
+const KEEP = ['ms', 'tick', 'weapon', 'own', 'mag', 'nextShot', 'nextMelee', 'reloadUntil', 'reloadW', 'reloadStart', 'reloadBase', 'bloom', 'ads', 'burstN', 'lastShot', 'sil', 'nades', 'smokes', 'flashes', 'armSaid', 'blinks', 'blinkCd', 'pace', 'still', 'pv', 'yaw', 'pitch', 'melee', 'att', 'inTick', 'lastNo'];
 export const yawQ = (a) => Math.round(a * YQ) & 65535, pitchQ = (a) => clamp(Math.round(a * PQ), -32767, 32767);
 const crc = (p) => (hash(p.join()) >>> 0) % 46656;   // a body's place in three characters: only to notice if two computers ever disagree
 
@@ -52,7 +56,7 @@ export class Ref {
   stream(id) { let s = this.S.get(id); if (!s) this.S.set(id, s = { id, P: new Map(), fps: new Map(), nx: 0, kEnd: 0, on: false, bad: INF, dead: INF, proof: null, acks: {}, asked: {}, lag: 18, vt: 0, first: this.clock, tries: 0, askedAt: -999, bodies: new Map(), held: [], said: [] }); return s; }
   body(id) {
     let t = this.T.get(id); if (t) return t; const st = this.stream(id.split(':')[0]), bot = id.includes(':');
-    t = { id, st, bot, ms: makeMoveState([0, -50, 0]), tick: st === this.me ? this.tick : st.kEnd, H: new Float64Array(HIST * COL).fill(-1), q: [], lives: [], runs: [], ops: [], air: [], fx: [], disc: null, weapon: 'knife', own: [null, null], mag: {}, ws: {}, att: {}, melee: bot ? botKit(id).m : 'knife', nextShot: 0, nextMelee: 0, reloadUntil: 0, reloadW: null, reloadStart: 0, reloadBase: 0, bloom: 0, ads: 0, burstN: 0, lastShot: -99, nades: 0, nadeT: 0, blinkCd: 0, pace: 1, still: 0, pv: this.init, inTick: 0, lastNo: -1, shots: 0, refused: {}, sure: true, yaw: 0, pitch: 0, rungs: [[0, 0]] };
+    t = { id, st, bot, ms: makeMoveState([0, -50, 0]), tick: st === this.me ? this.tick : st.kEnd, H: new Float64Array(HIST * COL).fill(-1), q: [], lives: [], runs: [], ops: [], air: [], fx: [], disc: null, weapon: 'knife', own: [null, null], threw: [], mag: {}, ws: {}, att: {}, melee: bot ? botKit(id).m : 'knife', nextShot: 0, nextMelee: 0, reloadUntil: 0, reloadW: null, reloadStart: 0, reloadBase: 0, bloom: 0, ads: 0, burstN: 0, lastShot: -99, nades: 0, smokes: 0, flashes: 0, armSaid: 0, blinks: 1e6, blinkCd: 0, pace: 1, still: 0, pv: this.init, inTick: 0, lastNo: -1, shots: 0, refused: {}, sure: true, yaw: 0, pitch: 0, rungs: [[0, 0]] };
     for (const w of GUNS) t.mag[w] = WEAPONS[w].mag; this.T.set(id, t); st.bodies.set(id, t); if (st === this.me) for (let n = t.tick - this.from; n > 0; n -= 255) t.runs.push([Math.min(n, 255), 128, 0, 0, 0, 0, 0]);   // (it wasn't there yet when this message began)
     if (st === this.me && this._pv !== this.init) this.act(t, ['V', this._pv]); return t;
   }
@@ -63,6 +67,13 @@ export class Ref {
   foul(t, why) { const L = this.life(t); this.no(t, why); this.fouls++; if (t.st === this.me) console.warn('[ref] my own game broke a rule:', why); if (L && t.tick < L.cut) { L.cut = t.tick; L.foul = why; this.dirty = true; } }
   life(t) { return t.lives[t.lives.length - 1]; }
   lifeAt(t, k) { let L = null; for (const l of t.lives) if (l.from < k) L = l; return L; }
+  // what somebody had left when a round ended, if they lived. By now they may be in the next one already (its number is `lvl`)
+  lastLife(t, lvl) { let i = t ? t.lives.length - 1 : -1; if (i >= 0 && t.lives[i].lvl === lvl) i--; return (t && t.lives[i]) || null; }
+  carried(t, lvl) { const L = this.lastLife(t, lvl); return !L || L.afk || (L.death && !(L.next && L.death.tick >= L.quit)) ? null : { armour: Math.round(L.arm), bag: L.left || BAG.map(([has]) => t[has]) }; }
+  // Is that death certain? Not before everybody has told what they did until a little after it: another shot may have been faster
+  settled(t) { const L = t && this.life(t), D = L && L.death; if (!D) return true; if (this.clock > D.tick + this.final) return true; for (const st of this.S.values()) if (st !== this.me && st.on && st.bad === INF && st.kEnd < D.tick + this.look) return false; return true; }
+  // the guns in their hands at that moment
+  handsAt(L, k) { let r = L.guns[0]; for (const g of L.guns) if (g[0] <= k) r = g; return [r[1], r[2]]; }
   alive(t) { const L = t && this.life(t); return !!L && !L.death && t.st.bad === INF; }
   at(t, k) { const i = (((k % HIST) + HIST) % HIST) * COL; return k >= 0 && t.H[i] === k ? i : -1; }
   // in Plant & Defuse everybody has the same guns and the same knife, whatever they say they have
@@ -221,10 +232,9 @@ export class Ref {
       INP.speedMul = (t.weapon === 'knife' ? this.blade(t).speedMul || 1 : W.speedMul || 1) * t.pace; this.see(t); stepMovement(s, INP, DT, this.g.world); t.yaw = yaw / YQ; t.pitch = pitch / PQ; if (hypot(s.vel[0], s.vel[1], s.vel[2]) > 0.25) t.still = t.tick;
       if (s.pos[1] < this.g.map.bounds.minY && L.fall === INF) { L.fall = t.tick; this.dirty = true; }
     }
-    // reloading, cooling down, getting grenades back
+    // reloading, cooling down
     if (t.bot) t.bloom = Math.max(0, t.bloom - DT * 0.1); else if (t.bloom && (!this.W(t).auto || t.tick - t.lastShot > 24)) t.bloom = Math.max(0, t.bloom - DT * 0.12);
     if (t.reloadUntil) { const w = t.weapon, W = this.W(t); if (t.reloadW === w) { if (W.shells) t.mag[w] = Math.max(t.mag[w], Math.min(W.mag, t.reloadBase + Math.max(0, Math.floor((time - t.reloadStart - W.reloadStart) / W.reload) + 1))); if (time >= t.reloadUntil) t.mag[w] = W.mag; } if (time >= t.reloadUntil) t.reloadUntil = 0; }
-    if (t.nades < GRENADE.max && L && !L.fixed) { t.nadeT += DT; if (t.nadeT >= GRENADE.rechargeTime) { t.nadeT = 0; t.nades++; } }
     if (t.blinkCd > 0 && !t.disc) t.blinkCd = Math.max(0, t.blinkCd - DT);
     if (t.air.length) { this.see(t); for (const p of t.air) this.fly(t, p); t.air = t.air.filter(p => !p.done); }
     const h = (t.tick % HIST) * COL, H = t.H; H[h] = t.tick; H[h + 1] = s.pos[0]; H[h + 2] = s.pos[1]; H[h + 3] = s.pos[2]; H[h + 4] = t.yaw; H[h + 5] = t.pitch; H[h + 6] = (s.crouching ? 1 : 0) | (s.onGround ? 2 : 0) | (s.sliding ? 4 : 0); H[h + 7] = this.now ?? this.clock; H[h + 8] = s.vel[0]; H[h + 9] = s.vel[1]; H[h + 10] = s.vel[2]; H[h + 11] = t.ads;
@@ -232,7 +242,7 @@ export class Ref {
   }
   // grenades and blink discs keep going, whatever happens to whoever threw them
   fly(t, p) {
-    if (t.tick >= p.end) { p.done = true; if (p.nade) this.blast({ by: t.id, no: p.no, w: 'grenade', pos: p.pos, T: t.tick, born: p.born, SL: p.SL, pv: t.pv, pn: p.pn }); else { if (t.disc === p) t.disc = null; t.blinkCd = BLINK.cooldown * 0.5; } return; }
+    if (t.tick >= p.end || (p.kind === 'smoke' && t.tick - p.born > 60 && hypot(p.vel[0], p.vel[1], p.vel[2]) < 1.3)) { p.done = true; if (p.kind) this.news.push(['pop', t.id, { no: p.no, kind: p.kind, pos: [...p.pos], born: p.born }]); else if (p.nade) this.blast({ by: t.id, no: p.no, w: 'grenade', pos: p.pos, T: t.tick, born: p.born, SL: p.SL, pv: t.pv, pn: p.pn }); else { if (t.disc === p) t.disc = null; t.blinkCd = BLINK.cooldown * 0.5; } return; }
     if (p.stuck) return; const h = 0.1, v = p.vel, mn = [p.pos[0] - h, p.pos[1] - h, p.pos[2] - h], mx = [p.pos[0] + h, p.pos[1] + h, p.pos[2] + h]; v[1] -= (p.nade ? GRENADE.gravity : BLINK.gravity) * DT;
     for (const a of [0, 1, 2]) if (this.g.world.sweepAxis(mn, mx, a, v[a] * DT).hit) { if (!p.nade) { p.stuck = true; p.normal = [0, 0, 0]; p.normal[a] = v[a] > 0 ? -1 : 1; break; } v[a] *= -GRENADE.restitution; if (a === 1) { v[0] *= 0.75; v[2] *= 0.75; } }
     p.pos = [(mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2]; if (p.pos[1] < -20) { p.done = true; if (t.disc === p) t.disc = null; }
@@ -247,8 +257,8 @@ export class Ref {
     if (k === 'Q' || k === 'P' || k === 'C') { if (host) this.hostSays(t, k, o); else if (!t.bot) t.st.said.push([k, o, t.tick]); return; }
     if (!L) return; if (k === 'D') { if (t.tick < L.quit) { L.quit = t.tick; this.dirty = true; } return; }
     if (k === 'U') { t.pace = L.pace * clamp(num(o[1]), 0.5, 1); return; }   // carrying something heavy: slower than usual, never faster
-    if (k === 'L') { const [, a, b, w, n, arm] = o; if (![a, b].every(q => !q || WEAPONS[q]) || !(w === 'knife' || w === a || w === b)) return this.no(t, 'locked weapon'); const x = [a || null, b || null, int(n), num(arm)], now = g.refGuns(t, L, x, false); if (now === false) return this.no(t, 'locked weapon'); const A = { at: t.tick, end: INF, shots: 0 }; if (t.armed) t.armed.end = t.tick; t.armed = A; if (now === null) this.check(t, () => g.refGuns(t, L, x, false) || (!A.shots && Math.min(A.end, L.quit) < A.at + 240) || null, 'locked weapon');   // (a kill that turned out not to count: they put it away again at once)
-      for (const q of [a, b]) if (q && (!t.own.includes(q) || !L.fixed)) t.mag[q] = this.W(t, q).mag; t.own = [a || null, b || null]; t.reloadUntil = 0; if (t.weapon !== w) { t.weapon = w; t.nextShot = Math.max(t.nextShot, time + 0.22); } t.bloom = 0; t.burstN = 0; if (L.fixed) { t.nades = clamp(int(n), 0, GRENADE.max); if (arm > L.b.arm) { L.b.arm = L.arm = clamp(num(arm), 0, 100); } } return; }
+    if (k === 'L') { const [, a, b, w, n, arm, full] = o, bag = readBag(n, g.plant), up = BAG.some(([has], i) => bag[i] > t[has]) || arm > t.armSaid; if (![a, b].every(q => !q || WEAPONS[q]) || !(w === 'knife' || w === a || w === b)) return this.no(t, 'locked weapon'); const x = [a || null, b || null, bag, num(arm)], now = g.refGuns(t, L, x, false, up); if (now === false) return this.no(t, 'locked weapon'); const A = { at: t.tick, end: INF, shots: 0 }; if (t.armed) t.armed.end = t.tick; t.armed = A; if (now === null) this.check(t, () => g.refGuns(t, L, x, false, up) || (g.plant && this.life(t) !== L) || (!A.shots && Math.min(A.end, L.quit) < A.at + 240) || null, 'locked weapon');   // (a kill that turned out not to count: they put it away again at once)
+      for (const q of [a, b]) if (q && (!t.own.includes(q) || !L.fixed)) t.mag[q] = Math.min(this.W(t, q).mag, Number.isFinite(full) ? Math.max(0, int(full)) : INF); t.own = [a || null, b || null]; L.guns.push([t.tick, ...t.own]); if (L.guns.length > 40) L.guns.splice(1, 1); t.reloadUntil = 0; if (t.weapon !== w) { t.weapon = w; t.nextShot = Math.max(t.nextShot, time + 0.22); t.bloom = 0; t.burstN = 0; } if (L.fixed) { BAG.forEach(([has], i) => { t[has] = bag[i]; }); if (arm > t.armSaid) { t.armSaid = clamp(num(arm), 0, 100); L.b.arm = L.arm = Math.max(L.b.arm, t.armSaid); } } return; }
     if (k === 'W') { const w = o[1]; if (w !== 'knife' && !t.own.includes(w)) return this.no(t, 'locked weapon'); if (time < t.reloadUntil) t.reloadUntil = 0; t.weapon = w; t.nextShot = Math.max(t.nextShot, time + 0.22); t.bloom = 0; t.burstN = 0; return; }
     if (k === 'Z') { const w = o[1]; if (!g.plant || !Object.keys(PLANT.silencers).includes(w) || w !== t.weapon || time < t.reloadUntil - SLACK || t.tick - t.lastShot < PLANT.silencerTime * 72 - 12) return this.no(t, 'silencer without the time it takes'); t.sil = { ...t.sil, [w]: !!o[2] }; t.ws = {}; this.seen(t, 'sil', { w, on: !!o[2] }); return true; }
     if (k === 'R') { const W = this.W(t); if (W.melee || t.mag[t.weapon] >= W.mag || time < t.reloadUntil) return; t.burstN = 0; t.reloadStart = time; t.reloadBase = t.mag[t.weapon]; t.reloadUntil = time + (W.shells ? W.reloadStart + (W.mag - t.mag[t.weapon]) * W.reload + W.reloadEnd : W.reload); t.reloadW = t.weapon; return; }
@@ -258,11 +268,11 @@ export class Ref {
     if (k === 'H') return this.swing(t, o, L, time);
     const yaw = num(o[1]) / YQ, pitch = clamp(num(o[2]) / PQ, -1.7, 1.7), cp = cos(pitch), d = [-sin(yaw) * cp, sin(pitch), -cos(yaw) * cp], s = t.ms, eye = this.eye(t);
     if (k === 'G') {   // throw a grenade
-      if (t.nades <= 0) return this.no(t, 'no grenades left'); t.nades--; const v = s.vel, no = this.number(t);
-      const p = { nade: true, no, pn: t.st === this.me ? this.sent : -1, born: t.tick, SL: L, end: t.tick + Math.round(GRENADE.fuse * 120), pos: [eye[0] + d[0] * 0.5, eye[1] + d[1] * 0.5 - 0.1, eye[2] + d[2] * 0.5], vel: [d[0] * GRENADE.throwSpeed + v[0] * 0.4, d[1] * GRENADE.throwSpeed + GRENADE.upBoost + Math.max(0, v[1]) * 0.3, d[2] * GRENADE.throwSpeed + v[2] * 0.4] }; t.air.push(p); this.seen(t, 'nade', { no, pos: [...p.pos], vel: [...p.vel], T: t.tick }); return p; }
-    if (k === 'B') { if (t.disc || t.blinkCd > 0) return this.no(t, 'blink not ready'); if (this.held(t.tick, L.team, 'm')) this.early(t, L);
+      const [has, kind, fuse] = BAG[int(o[3])] || BAG[0]; if (t[has] <= 0) return this.no(t, 'no grenades left'); t[has]--; t.threw.push([t.tick, int(o[3])]); if (t.threw.length > 6) t.threw.shift(); const v = s.vel, no = this.number(t);
+      const p = { nade: true, kind: kind === 'nade' ? null : kind, no, pn: t.st === this.me ? this.sent : -1, born: t.tick, SL: L, end: t.tick + Math.round(fuse * 120), pos: [eye[0] + d[0] * 0.5, eye[1] + d[1] * 0.5 - 0.1, eye[2] + d[2] * 0.5], vel: [d[0] * GRENADE.throwSpeed + v[0] * 0.4, d[1] * GRENADE.throwSpeed + GRENADE.upBoost + Math.max(0, v[1]) * 0.3, d[2] * GRENADE.throwSpeed + v[2] * 0.4] }; t.air.push(p); this.seen(t, 'nade', { no, kind, pos: [...p.pos], vel: [...p.vel], T: t.tick }); return p; }
+    if (k === 'B') { if (t.disc || t.blinkCd > 0) return this.no(t, 'blink not ready'); if (t.blinks <= 0) return this.no(t, 'no blink left'); t.blinks--; if (this.held(t.tick, L.team, 'm')) this.early(t, L);
       const p = { no: this.number(t), end: t.tick + Math.round(BLINK.life * 120), pos: [eye[0] + d[0] * 0.4, eye[1] + d[1] * 0.4 - 0.1, eye[2] + d[2] * 0.4], vel: d.map(x => x * BLINK.throwSpeed) }; t.air.push(p); t.disc = p; this.seen(t, 'disc', { no: p.no, pos: [...p.pos], vel: [...p.vel], T: t.tick }); return p; }
-    if (k === 'T') { const p = t.disc; if (!p) return this.no(t, 'blink not ready'); const q = [p.pos[0], p.pos[1] - 0.9, p.pos[2]]; if (p.normal) { q[0] += p.normal[0] * 0.45; q[2] += p.normal[2] * 0.45; } p.done = true; t.disc = null; t.blinkCd = BLINK.cooldown; this.see(t); const to = findFreeSpot(g.world, q, s.height); if (t.st === this.me) this.home(); if (!to) return { from: null }; const from = [...s.pos]; s.pos[0] = to[0]; s.pos[1] = to[1]; s.pos[2] = to[2]; s.vel[1] = Math.max(s.vel[1], 1.5); s.onGround = false; this.seen(t, 'blink', { from, to: [...to] }); return { from, to }; }
+    if (k === 'T') { const p = t.disc; if (!p) return this.no(t, 'blink not ready'); const q = [p.pos[0], p.pos[1] - 0.9, p.pos[2]]; if (p.normal) { q[0] += p.normal[0] * 0.45; q[2] += p.normal[2] * 0.45; } p.done = true; t.disc = null; t.blinkCd = BLINK.cooldown; this.see(t); const to = findFreeSpot(g.world, q, s.height); if (t.st === this.me) this.home(); if (!to) { t.blinks++; return { from: null }; } const from = [...s.pos]; s.pos[0] = to[0]; s.pos[1] = to[1]; s.pos[2] = to[2]; s.vel[1] = Math.max(s.vel[1], 1.5); s.onGround = false; this.seen(t, 'blink', { from, to: [...to] }); return { from, to }; }
     if (k === 'X') {   // the charge: planted (1) or defused (2; 3 with a kit), after standing still for as long as that takes
       const kind = int(o[1]), site = g.plant && g.plant.refDeed(kind, s.pos, t.tick - t.still - (t.tick - t.lastShot < 60 ? 1e9 : 0), s.onGround); if (!site) return this.no(t, 'did not plant or defuse');
       const x = { id: t.id, kind, site, pos: [...s.pos], tick: t.tick, team: L.team, L }; this.deeds.push(x); if (this.deeds.length > 60) this.deeds.shift(); if (kind === 3) this.check(t, () => g.plant && g.plant.refKit(t.id), 'defuse kit without buying one'); this.news.push(['deed', t.id, x]); return x; }
@@ -277,14 +287,14 @@ export class Ref {
 
   known(t, L) { return t.st !== this.me || t.bot || !!L; }
   spawn(t, o, L) {
-    const [, x, y, z, fl, team, lvl, a, b, n, arm, kit, sil] = o, g = this.g, q = { pos: [num(x), num(y), num(z)], afk: !!(fl & 1), zombie: !!(fl & 2), team: team || null, lvl: clamp(int(lvl), 0, 9), guns: [a || null, b || null], nades: clamp(int(n), 0, GRENADE.max), arm: clamp(num(arm), 0, 100) };
+    const [, x, y, z, fl, team, lvl, a, b, n, arm, kit, sil] = o, g = this.g, q = { pos: [num(x), num(y), num(z)], afk: !!(fl & 1), zombie: !!(fl & 2), team: team || null, lvl: clamp(int(lvl), 0, 9), guns: [a || null, b || null], bag: readBag(n, g.plant), arm: clamp(num(arm), 0, 100) };
     if (t.sure) { const bad = g.refMaySpawn(t, L, q); if (bad) { if (t.st !== this.me) return this.no(t, bad); console.warn('[ref] my own game broke a rule:', bad, t.id); } } t.sure = true;
     if (kit && !t.bot) { const k = readKit(kit); t.att = k.a; t.melee = k.m; t.ws = {}; }
     if (g.plant) { t.sil = Object.fromEntries(Object.keys(PLANT.silencers).map((w, i) => [w, !!(int(sil) >> i & 1)])); t.ws = {}; }
-    if (L && !L.death) { L.quit = Math.min(L.quit, t.tick); L.quiet = true; } if (t.armed) t.armed.end = t.tick; t.armed = null;
+    if (L) L.left = BAG.map(([has]) => t[has]); if (L && !L.death) { L.next = L.quit === INF; L.quit = Math.min(L.quit, t.tick); L.quiet = true; } if (t.armed) t.armed.end = t.tick; t.armed = null;
     const fixed = g.refFixed(q); for (const w of GUNS) t.mag[w] = this.W(t, w).mag; const ms = t.ms, A = g.refStats(q); for (const w in ms) delete ms[w]; Object.assign(ms, makeMoveState(q.pos));
-    Object.assign(t, { own: q.guns, weapon: q.guns[0] || q.guns[1] || 'knife', nextShot: 0, nextMelee: 0, lastShot: t.tick - 99, burstN: 0, reloadUntil: 0, bloom: 0, ads: 0, nades: q.nades, nadeT: 0, blinkCd: 0, disc: null, pace: A.speed, still: t.tick }); for (const p of t.air) if (!p.nade) p.done = true;
-    const N = { t, from: t.tick, prot: q.afk ? INF : g.plant ? 0 : t.tick + Math.round(PLAYER.spawnProtect * 120), team: q.team, afk: q.afk, zombie: q.zombie, lvl: q.lvl, max: A.max, hp: A.max, fixed, pace: A.speed, rd: PLAYER.regenDelay * A.delay, rr: g.plant ? 0 : PLAYER.regenRate * A.rate, b: { hp: A.max, last: t.tick, hurt: -1e9, arm: q.arm, death: null }, last: t.tick, hurt: -1e9, arm: q.arm, fall: INF, cut: INF, quit: INF, death: null, n: t.st === this.me ? this.sent : -1, shot: false };
+    Object.assign(t, { own: q.guns, weapon: q.guns[0] || q.guns[1] || 'knife', nextShot: 0, nextMelee: 0, lastShot: t.tick - 99, burstN: 0, reloadUntil: 0, bloom: 0, ads: 0, nades: q.bag[0], smokes: q.bag[1], flashes: q.bag[2], armSaid: q.arm, blinks: g.plant ? PLANT.blinks : 1e6, blinkCd: 0, disc: null, pace: A.speed, still: t.tick }); for (const p of t.air) if (!p.nade) p.done = true;
+    const N = { t, from: t.tick, prot: q.afk ? INF : g.plant ? 0 : t.tick + Math.round(PLAYER.spawnProtect * 120), team: q.team, afk: q.afk, zombie: q.zombie, lvl: q.lvl, max: A.max, hp: A.max, fixed, pace: A.speed, rd: PLAYER.regenDelay * A.delay, rr: g.plant ? 0 : PLAYER.regenRate * A.rate, b: { hp: A.max, last: t.tick, hurt: -1e9, arm: q.arm, death: null }, last: t.tick, hurt: -1e9, arm: q.arm, fall: INF, cut: INF, quit: INF, death: null, n: t.st === this.me ? this.sent : -1, shot: false, guns: [[t.tick, ...q.guns]], left: null };
     t.lives.push(N); if (t.lives.length > 5) t.lives.shift(); this.dirty = true; if (this.known(t, L)) for (const c of g.refLater(t, L, q)) this.check(t, ...c); this.news.push(['spawn', t.id, N]); return N;
   }
 
@@ -425,7 +435,7 @@ export class Ref {
   // Somebody who has been here all along describes where everybody is; from there on the newcomer works it out alone. The
   // description only has to hold until a player's next life, which starts from nothing anyway
   snap(ids) {
-    this.flush(true); const dead = (d) => (d ? { tick: d.tick, by: d.by, w: d.w, head: d.head, told: !!d.told } : null), out = []; for (const id of ids) { const st = this.S.get(id); if (!st || !st.on || st.bad < INF) continue; out.push({ id, nx: st.nx, k: st.kEnd, fp: st.fps.get(st.nx - 1) || 0, T: [...st.bodies.values()].filter(t => !t.q.length && this.life(t)).map(t => { const L = this.life(t); return { id: t.id, s: Object.fromEntries(KEEP.map(f => [f, t[f]])), air: t.air.map(p => ({ ...p, SL: undefined, d: t.disc === p })), L: { from: L.from, prot: L.prot === INF ? -1 : L.prot, team: L.team, afk: L.afk, zombie: L.zombie, lvl: L.lvl, pace: L.pace, max: L.max, fixed: L.fixed, rd: L.rd, rr: L.rr, shot: L.shot, quit: L.quit, cut: L.cut, fall: L.fall, D: dead(L.death), b: { hp: L.hp, last: L.last, hurt: L.hurt, arm: L.arm, hitBy: L.hitBy, death: L.death && L.death.e ? dead(L.death) : null } } }; }) }); } return { e: this.epoch, d: out, win: this.win.map(w => [w.a, w.b === INF ? null : w.b, w.m, w.f]), deeds: this.deeds.slice(-8).map(x => ({ ...x, L: undefined })) }; }
+    this.flush(true); const dead = (d) => (d ? { tick: d.tick, by: d.by, w: d.w, head: d.head, told: !!d.told } : null), out = []; for (const id of ids) { const st = this.S.get(id); if (!st || !st.on || st.bad < INF) continue; out.push({ id, nx: st.nx, k: st.kEnd, fp: st.fps.get(st.nx - 1) || 0, T: [...st.bodies.values()].filter(t => !t.q.length && this.life(t)).map(t => { const L = this.life(t); return { id: t.id, s: Object.fromEntries(KEEP.map(f => [f, t[f]])), air: t.air.map(p => ({ ...p, SL: undefined, d: t.disc === p })), L: { from: L.from, prot: L.prot === INF ? -1 : L.prot, team: L.team, afk: L.afk, zombie: L.zombie, lvl: L.lvl, pace: L.pace, max: L.max, fixed: L.fixed, rd: L.rd, rr: L.rr, shot: L.shot, guns: L.guns, quit: L.quit, cut: L.cut, fall: L.fall, D: dead(L.death), b: { hp: L.hp, last: L.last, hurt: L.hurt, arm: L.arm, hitBy: L.hitBy, death: L.death && L.death.e ? dead(L.death) : null } } }; }) }); } return { e: this.epoch, d: out, win: this.win.map(w => [w.a, w.b === INF ? null : w.b, w.m, w.f]), deeds: this.deeds.slice(-8).map(x => ({ ...x, L: undefined })) }; }
   // whom do I know nothing about yet?
   need() { const r = [], c = this.clock; for (const st of this.S.values()) if (!st.on && st !== this.me && st.P.size && !st.P.has(0) && c - st.askedAt > 60) { st.askedAt = c; if (++st.tries > 6) { let n = INF; for (const i of st.P.keys()) n = Math.min(n, i); const p = st.P.get(n); st.on = true; st.nx = n; st.kEnd = p.k0; for (const t of st.bodies.values()) { t.tick = p.k0; t.sure = false; } this.feed(st); } else r.push(st.id); } return r; }
   adopt(m) {
@@ -434,7 +444,7 @@ export class Ref {
     for (const q of m.d) {
       const st = this.S.get(q.id); if (!st || st.on || st === this.me) continue; let low = INF; for (const n of st.P.keys()) low = Math.min(low, n); if (low > q.nx) { st.askedAt = -999; continue; }
       st.on = true; st.nx = int(q.nx); st.kEnd = int(q.k); st.fps.set(st.nx - 1, q.fp); for (const n of [...st.P.keys()]) if (n < st.nx) st.P.delete(n);
-      for (const y of q.T || []) { if (typeof y.id !== 'string' || y.id.split(':')[0] !== st.id) continue; const t = this.body(y.id); for (const f of KEEP) if (y.s && y.s[f] !== undefined) t[f] = y.s[f]; t.ws = {}; t.sure = false; t.tick = st.kEnd; const L = { t, ...y.L, prot: y.L.prot < 0 ? INF : y.L.prot, hp: y.L.b.hp, last: y.L.b.last, hurt: y.L.b.hurt, arm: y.L.b.arm, death: y.L.D && y.L.D.told ? y.L.D : null, fall: y.L.fall ?? INF, cut: y.L.cut ?? INF, quit: y.L.quit ?? INF, n: -1 }; t.lives = [L]; t.air = (y.air || []).map(p => { const a = { ...p, SL: L }; if (p.d) t.disc = a; return a; }); }
+      for (const y of q.T || []) { if (typeof y.id !== 'string' || y.id.split(':')[0] !== st.id) continue; const t = this.body(y.id); for (const f of KEEP) if (y.s && y.s[f] !== undefined) t[f] = y.s[f]; t.ws = {}; t.sure = false; t.tick = st.kEnd; const L = { t, ...y.L, prot: y.L.prot < 0 ? INF : y.L.prot, hp: y.L.b.hp, last: y.L.b.last, hurt: y.L.b.hurt, arm: y.L.b.arm, death: y.L.D && y.L.D.told ? y.L.D : null, fall: y.L.fall ?? INF, cut: y.L.cut ?? INF, quit: y.L.quit ?? INF, guns: Array.isArray(y.L.guns) && y.L.guns.length ? y.L.guns : [[0, ...t.own]], left: null, n: -1 }; t.lives = [L]; t.air = (y.air || []).map(p => { const a = { ...p, SL: L }; if (p.d) t.disc = a; return a; }); }
       this.feed(st);
     }
   }

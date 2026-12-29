@@ -154,7 +154,7 @@ export const sfx = {
   hit(head) { if (head) once('head', 30, { gain: 0.55, vary: 0.01 }); else once('hit', 24, { gain: 0.75, vary: 0.02 }); },
   kill() { play('kill', null, { gain: 0.75, vary: 0 }); },
   hurt() { once('hurt', 40, { gain: 0.6 }); },
-  heart() { play('heart', null, { gain: 0.55, vary: 0 }); },
+  heart(rate = 1) { play('heart', null, { gain: 0.55, rate, vary: 0 }); },
   whiz(pos) { play('whiz', pos, { max: 14, gain: 0.7, vary: 0.12 }); },
   jump(pos) { play('jump', pos, { max: 25, gain: 0.4 }); },
   djump(pos) { play('djump', pos, { max: 30, gain: 0.5 }); },
@@ -168,6 +168,13 @@ export const sfx = {
   throw(pos) { play('throw', pos, { max: 20, gain: 0.55 }); },
   bounce(pos) { play('bounce', pos, { max: 25, gain: 0.6, vary: 0.08, wet: wetSoft }); },
   boom(pos) { play('boom', pos, { max: 120, gain: 1.15, wet: wetGun }); },
+  smoke(pos) { play('smoke', pos, { max: 45, gain: 0.8, wet: wetSoft }); },
+  flash(pos) { play('flash', pos, { max: 90, gain: 1, wet: wetGun }); },
+  // a flash went off in your face: everything goes quiet behind a ringing in the ears, then comes back
+  deafen(k) {
+    if (!ctx) return; play('ringing', null, { gain: 0.16 + 0.3 * k, vary: 0, bus: uiBus });
+    const g = sfxBus.gain, t = ctx.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(0.72 * (1 - 0.75 * k), t); g.setValueAtTime(0.72 * (1 - 0.75 * k), t + 0.9 * k); g.linearRampToValueAtTime(0.72, t + 0.9 * k + 1.4);
+  },
   bigBoom(pos) { play('bigBoom', pos, { max: 160, gain: 1.4, wet: wetGun, vary: 0 }); },
   door(pos, closing) { play('door', pos, { max: 45, gain: 0.8, rate: closing ? 0.95 : 1.08, wet: wetGun }); },
   shatter(pos) { play('shatter', pos, { max: 50, gain: 0.75, wet: wetSoft }); },
