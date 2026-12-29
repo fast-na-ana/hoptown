@@ -1,7 +1,7 @@
 // Player profile: level, XP, career stats, achievements, unlocks and equipped cosmetics.
-// For now this is a local "guest" account saved in the browser (localStorage). Everything goes
-// through load()/save() so a cloud account can replace the storage later without touching the
-// rest of the game. Export / import codes let players back their progress up meanwhile.
+// Saved in the browser (localStorage), in one slot for guests and one per account. When you are signed in,
+// account.js copies the account's slot to and from the cloud; the rest of the game never notices.
+// Export / import codes let guests back their progress up.
 import { SKINS, FINISHES, ACHIEVEMENTS, GUN_UNLOCKS, OLD_RULES, BOT_XP, levelFromXp, xpForLevel, xpToNext } from './cosmetics.js';
 import { WEAPONS, MELEE, GUNS } from './config.js';
 import { attOf, attachmentsFor, cleanAtt } from './attachments.js';
@@ -14,7 +14,7 @@ const STAT_KEYS = ['kills', 'deaths', 'headshots', 'knifeKills', 'nadeKills', 'a
 
 function fresh() {
   return {
-    v: 2, id: 'guest-' + Math.random().toString(36).slice(2, 10), created: Date.now(), account: 'guest',
+    v: 2, era: 0, t: 0, id: 'guest-' + Math.random().toString(36).slice(2, 10), created: Date.now(), account: 'guest',
     xp: 0, stats: Object.fromEntries(STAT_KEYS.map(k => [k, 0])), gunKills: {}, ach: {},
     equip: { skin: 'default', finish: 'factory', att: {} }, seen: {},
     kept: { skin: [], finish: [], gun: [], att: {} },   // unlocked under earlier, easier rules: stays unlocked
@@ -36,20 +36,53 @@ function upgrade(d) {
   d.v = 2; return d;
 }
 
+// a complete, current save out of whatever was stored
+function complete(d) {
+  if (d && (d.v || 1) < 2) upgrade(d);
+  const F = fresh(), o = Object.assign(fresh(), d || {});
+  o.kept = Object.assign(F.kept, o.kept || {});
+  o.stats = Object.assign(F.stats, o.stats || {});
+  o.equip = Object.assign(F.equip, o.equip || {});
+  return o;
+}
+const num = (x) => (Number.isFinite(+x) ? Math.max(0, +x) : 0), both = (a, b) => [...new Set([...Object.keys(a || {}), ...Object.keys(b || {})])];
+const most = (a, b, keys = both(a, b)) => Object.fromEntries(keys.map(k => [k, Math.max(num((a || {})[k]), num((b || {})[k]))]));
+const union = (a, b) => [...new Set([...(a || []), ...(b || [])])];
+
+// Two copies of one player's progress (two devices, or the browser and the cloud) become one that is never less than
+// either. What is equipped comes from the copy used last. After a reset or a loaded save code the era goes up, and the
+// newer era wins as a whole: otherwise an old copy would bring back what was reset.
+export function mergeSaves(a, b) {
+  a = complete(a); b = complete(b);
+  if (num(a.era) !== num(b.era)) return num(a.era) > num(b.era) ? a : b;
+  const [old, now] = num(a.t) > num(b.t) ? [b, a] : [a, b], first = (x, y) => (x && y ? Math.min(num(x), num(y)) : x || y);
+  return { ...old, ...now, id: a.id, created: first(a.created, b.created), xp: Math.max(num(a.xp), num(b.xp)),
+    stats: most(a.stats, b.stats, STAT_KEYS), gunKills: most(a.gunKills, b.gunKills), seen: most(a.seen, b.seen),
+    ach: Object.fromEntries(both(a.ach, b.ach).map(k => [k, first(a.ach[k], b.ach[k])])),
+    kept: { skin: union(a.kept.skin, b.kept.skin), finish: union(a.kept.finish, b.kept.finish), gun: union(a.kept.gun, b.kept.gun), att: Object.fromEntries(both(a.kept.att, b.kept.att).map(g => [g, union(a.kept.att[g], b.kept.att[g])])) } };
+}
+// the same text for the same progress, whatever the order of the fields; when it was last touched doesn't count
+export const saveText = (d) => JSON.stringify(d, (k, v) => (k === 't' ? undefined : v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(x => [x, v[x]])) : v));
+
+const slotKey = (uid) => (uid ? KEY + '.' + uid : KEY);
+const read = (uid) => { try { return JSON.parse(localStorage.getItem(slotKey(uid)) || 'null'); } catch { return null; } };
+
 class Profile {
-  constructor() { this.listeners = new Set(); this.load(); this.session = null; }
+  constructor() { this.listeners = new Set(); this.uid = null; this.load(); this.session = null; }
 
   load() {
-    let d = null;
-    try { d = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { d = null; }
-    const old = d && (d.v || 1) < 2; if (old) upgrade(d);
-    this.d = Object.assign(fresh(), d || {});
-    this.d.kept = Object.assign(fresh().kept, this.d.kept || {});
-    this.d.stats = Object.assign(fresh().stats, this.d.stats || {});
-    this.d.equip = Object.assign({ skin: 'default', finish: 'factory', att: {} }, this.d.equip || {});
-    if (!d || old) this.save();
+    const d = read(this.uid), old = d && (d.v || 1) < 2;
+    this.d = complete(d);
+    if (!d || old) this._write();
   }
-  save() { try { localStorage.setItem(KEY, JSON.stringify(this.d)); } catch { } for (const f of this.listeners) f(this); }
+  _write() { try { localStorage.setItem(slotKey(this.uid), JSON.stringify(this.d)); } catch { } for (const f of this.listeners) f(this); }
+  save() { this.d.t = Date.now(); this._write(); }
+
+  // ---------------------------------------------------------------- accounts (account.js)
+  use(uid, d = null) { this.uid = uid || null; if (d) { this.d = complete(d); this._write(); } else { this.load(); for (const f of this.listeners) f(this); } }   // switch to a player's slot, null = guest
+  peek(uid) { const d = read(uid); return d && complete(d); }
+  forget(uid) { try { localStorage.removeItem(slotKey(uid)); } catch { } }
+  adopt(d) { this.d = complete(d); this._write(); }
   onChange(f) { this.listeners.add(f); return () => this.listeners.delete(f); }
 
   get lv() { return levelFromXp(this.d.xp); }
@@ -174,9 +207,11 @@ class Profile {
   importCode(code) {
     const d = JSON.parse(decodeURIComponent(escape(atob(String(code).trim()))));
     if (!d || typeof d.xp !== 'number' || !d.stats) throw new Error('not a Hoptown save');
-    localStorage.setItem(KEY, JSON.stringify(d)); this.load(); this.save();   // load() also brings old codes up to date
+    const era = num(this.d.era) + 1; this.d = complete(d); this.d.era = era; this.save();   // complete() also brings old codes up to date
   }
-  reset() { this.d = fresh(); this.save(); }
+  // the XP in a save code, to ask before it replaces more
+  codeXp(code) { const d = JSON.parse(decodeURIComponent(escape(atob(String(code).trim())))); return complete(d).xp; }
+  reset() { const era = num(this.d.era) + 1; this.d = fresh(); this.d.era = era; this.save(); }
 }
 
 export const profile = new Profile();

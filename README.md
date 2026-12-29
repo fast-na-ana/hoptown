@@ -18,7 +18,7 @@ A fast-movement multiplayer arena shooter that runs in the browser, built with T
 - **Attachments:** every gun has its own themed set, 169 parts in all: the SMG gets a beehive drum, the shotgun a crowbar, the DMR a brick wall for a stock. The jobs are familiar (silencer, long barrel, laser, light stock, scope and so on) and each gun also has one signature part that changes how it plays, like slugs for the shotgun or four-round bursts for the Triad. There are seven slots, you can fit five parts, and they unlock with kills on that gun.
 - **Looks other players see:** your character skin, weapon finish, attachments and melee weapon. A laser is visible to everyone too.
 - **Progression:** you level up from XP for kills, objectives and wins. Levels unlock guns, melee weapons, character skins and weapon finishes, and 21 achievements unlock special skins. Level 5 takes about 40 minutes, level 25 about 20 hours. Bots give less XP than people: 40% on Easy up to 100% on Legendary. There is an end-of-match XP breakdown and award shout-outs (MVP, best streak and so on).
-- **Menus:** a Locker (try skins and finishes on your character or any of your weapons, even locked ones), an Armory (every weapon with live stats, attachments and a 3D preview) and a Profile (career stats and achievements). For now your account is a local guest profile, and you can back it up with a save code.
+- **Menus:** a Locker (try skins and finishes on your character or any of your weapons, even locked ones), an Armory (every weapon with live stats, attachments and a 3D preview) and a Profile (career stats and achievements). Play as a guest, or sign in with Google to get a username of your own and keep your progress on every device (see [Accounts](#accounts)).
 - **Look:** blocky pixel art, all of it drawn in code. Every wall, tree, car, gun and character uses the same pixel grid, and sunlight and shadows follow that grid too (see [How it is drawn](#how-it-is-drawn)).
 - **Sound:** every effect is synthesised in the browser: gunshots with room echo, footsteps that change with the surface, reload stages, bullets cracking past, and a background for each map.
 - **Settings:** four tabs (General, Graphics, Audio, Controls) on the home page and in the pause menu. Every change applies straight away, and every key can be rebound.
@@ -73,6 +73,16 @@ flowchart LR
 - **Phones make poor hosts.** Switching apps freezes a phone's browser, so a hosting phone hands the match over the moment it goes to the background, passes it to a PC between rounds if one is there, and never grabs it back. PCs are also preferred when a new host is picked.
 - **Host migration.** If the host leaves or goes silent, the lowest remaining id takes over, rebuilds the bots and re-syncs everyone. The match keeps going.
 
+## Accounts
+
+Signing in is optional. Guests never download the Firebase code. The only thing their browser asks the database for is the username of an account player in their match.
+
+- **Still no server:** login is Firebase Authentication and the database is Cloud Firestore, both on the free plan. [`firestore.rules`](firestore.rules) decide who can read and write what. [`ACCOUNTS.md`](ACCOUNTS.md) explains the one-time setup.
+- **Usernames are unique.** Upper and lower case don't matter, and names that look the same (`O` and `0`, `I`, `l` and `1`, `rn` and `m`, `vv` and `w`) count as one name.
+- **Player key:** every device makes its own key pair, and the private half can't be copied out of the browser. `proof(text)` in `src/account.js` signs a text with it, and `check(proof, text)` tells other players which account signed it.
+- **Progress** is saved online after a match. Two devices are combined so that neither loses anything. Like a guest's save, it is not protected against its own player editing it.
+- **Privacy:** other players only see the username and a random account number. See [`privacy.html`](privacy.html).
+
 ## Bot AI
 
 Bots navigate with **A\*** over a waypoint graph for each map, then acquire targets, strafe, jump, throw grenades and switch to the knife up close. Each difficulty is a set of tuned parameters rather than a different code path:
@@ -126,6 +136,14 @@ Add `?local=1` to the URL to test multiplayer between tabs of the same browser w
 ```
 npm run serve &
 node test/migrate.mjs
+```
+
+The account tests also need Java 21 and the Firebase emulators:
+
+```
+npx firebase-tools@15 emulators:start --project demo-hoptown &
+node test/account.mjs
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node test/rules-db.mjs
 ```
 
 The scripts expect Chrome at `/usr/bin/google-chrome`.
