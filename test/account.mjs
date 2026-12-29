@@ -108,6 +108,7 @@ const parts = {
   async trouble(b) {
     const off = await device(b, { q: '' }), t0 = await box(off), set = await off.evaluate(() => window.__acct.account.available);
     if (!set) ok('no config: no button, no proof', !/Sign in with|Delete account/.test(t0) && /guest/.test(t0) && (await proof(off, 'x')) === null, t0);
+    else ok('config set: the button is there, guests have no proof', /Sign in with Google/.test(t0) && (await proof(off, 'x')) === null, t0);
     ok('a guest never contacts Google', off.google === 0, off.google);
     const block = (p) => p.setRequestInterception(true).then(() => p.on('request', r => (p.cut && /google|:9099|:8080|cloud-/.test(r.url()) ? r.abort() : r.continue())));
     const p = await device(b, { xp: 900, before: async (p) => { p.cut = true; await block(p); } });
