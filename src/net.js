@@ -2,6 +2,7 @@
 // multiplayer, and a BroadcastChannel transport for same-browser testing (?local=1).
 
 import { NET } from './config.js';
+import { Keys } from './keys.js';
 
 function rid() { return Math.random().toString(36).slice(2, 10); }
 
@@ -13,12 +14,36 @@ class Emitter {
   _emit(type, data, from) { const hs = this.handlers[type]; if (hs) for (const h of hs) { try { h(data, from); } catch (e) { console.error(e); } } }
   _join(id) { for (const f of this.joinFns) f(id); }
   _leave(id) { for (const f of this.leaveFns) f(id); }
+
+  // ---- signed messages. Everything that steers a match (who hosts, the rules, the score sheet, kicks, ...) is signed by
+  // whoever sent it and numbered, so it can't be made up, changed on the way or played back later. PLAIN ones either carry
+  // their own signature (the match itself, see ref.js) or prove nothing anyway.
+  async _keys(room, opts) { this.keys = new Keys(); this.room = room; this._n = new Map(); this._last = new Map(); this._out = Promise.resolve(); this._in = new Map(); this.selfId = await this.keys.init(opts.idPrefix || 'P'); }
+  sign(text) { return this.keys.sign(text); }
+  verify(id, text, sig) { return this.keys.verify(id, text, sig); }
+  send(t, d, to) {
+    if (PLAIN.has(t)) return this._ship(t, d, to);
+    const n = (this._n.get(to || '') || 0) + 1; this._n.set(to || '', n); const b = JSON.stringify([t, d === undefined ? null : d, n, to || '', this.room]);
+    this._out = this._out.then(() => this.keys.sign(b)).then(s => this._ship('_s', { b, s }, to)).catch(e => console.warn('[net] send', e));
+  }
+  _got(t, d, from) {
+    if (t !== '_s') { if (PLAIN.has(t)) this._emit(t, d, from); return; }
+    if (!d || typeof d.b !== 'string' || d.b.length > 400000) return;
+    const go = (this._in.get(from) || Promise.resolve()).then(() => this.keys.verify(from, d.b, d.s)).then(ok => {   // one after the other, so they arrive in the order they were sent
+      if (!ok) return; const [type, data, n, to, room] = JSON.parse(d.b); if (PLAIN.has(type) || room !== this.room || (to && to !== this.selfId)) return;
+      // each one once, and in the order they were sent: if one is missing (relays can mix them up) the ones after it wait a moment
+      const key = from + (to ? ' me' : ''), L = this._last.get(key) || { top: n - 1, hold: new Map(), t: 0 }; this._last.set(key, L); if (n <= L.top || L.hold.has(n)) return; L.hold.set(n, [type, data]);
+      const out = () => { while (L.hold.has(L.top + 1)) { const m = L.hold.get(++L.top); L.hold.delete(L.top); this._emit(m[0], m[1], from); } if (L.hold.size && !L.t) L.t = setTimeout(() => { L.t = 0; if (L.hold.size) L.top = Math.max(L.top, Math.min(...L.hold.keys()) - 1); out(); }, 300); }; out();
+    }).catch(e => console.warn('[net] message', e));
+    this._in.set(from, go);
+  }
 }
+const PLAIN = new Set(['in', 'fw', 'ping', 'pong']);
 
 export class LocalNet extends Emitter {
   async connect(room, opts = {}) {
     room = String(room).toUpperCase();
-    this.selfId = (opts.idPrefix || 'L') + rid();
+    await this._keys(room, { idPrefix: opts.idPrefix || 'L' });
     this.deaf = performance.now() + (opts.deafMs || 0);   // test hook: ignore everyone for a while
     this.ch = new BroadcastChannel('hoptown-' + room);
     this.peers = new Map(); // id -> lastSeen
@@ -26,20 +51,20 @@ export class LocalNet extends Emitter {
       const m = e.data;
       if (!m || m.from === this.selfId || performance.now() < this.deaf) return;
       if (m.to && m.to !== this.selfId) return;
-      if (!this.peers.has(m.from)) { this.peers.set(m.from, performance.now()); this._join(m.from); }
+      if (!this.peers.has(m.from)) { if (m.t === '_hb' && m.d) this.keys.learn(m.from, m.d).then(ok => { if (ok && !this.peers.has(m.from)) { this.peers.set(m.from, performance.now()); this._join(m.from); } }); return; }
       this.peers.set(m.from, performance.now());
       if (m.t === '_hb') return;
-      this._emit(m.t, m.d, m.from);
+      this._got(m.t, m.d, m.from);
     };
     this.hb = setInterval(() => {
-      this.ch.postMessage({ t: '_hb', from: this.selfId });
+      this.ch.postMessage({ t: '_hb', d: this.keys.pub, from: this.selfId });
       const now = performance.now();
       for (const [id, seen] of this.peers) if (now - seen > 3500) { this.peers.delete(id); this._leave(id); }
     }, 500);
-    this.ch.postMessage({ t: '_hb', from: this.selfId });
+    this.ch.postMessage({ t: '_hb', d: this.keys.pub, from: this.selfId });
     this.status = 'connected';
   }
-  send(t, d, to) { this.ch.postMessage({ t, d, from: this.selfId, to }); }
+  _ship(t, d, to) { try { this.ch.postMessage({ t, d, from: this.selfId, to }); } catch { } }
   peerIds() { return [...this.peers.keys()]; }
   info() { return { networks: ['local'], sig: { local: '1/1' }, brokers: '0/0', direct: this.peers.size, relayed: 0, error: '' }; }
   isRelayed() { return false; }
@@ -56,8 +81,9 @@ export class LocalNet extends Emitter {
 //     other but never connect. Every player also joins a room topic on public MQTT brokers over
 //     secure WebSockets (two of them on port 443), and any peer without a working direct link gets
 //     its game traffic relayed through there instead. Slightly higher latency, but it connects.
-// Every player has an app-level id (not any one network's), learnt in a tiny '_id' handshake per
-// link, so the game sees one peer no matter how many links it has to it.
+// Every player has an app-level id (not any one network's; it is a fingerprint of their key, see keys.js), learnt in a tiny
+// handshake per link: "here is my key, sign this for me". So the game sees one peer no matter how many links it has to it,
+// and a link really ends at the player it says it does.
 const STRATEGIES = [
   ['nostr', () => import('@trystero-p2p/nostr')],
   ['mqtt', () => import('@trystero-p2p/mqtt')],
@@ -73,7 +99,7 @@ const isOpen = (s) => !!s && (s.readyState === 1 || s.connected === true);
 const RELAY_LINK = 'relay:';
 
 class Relay {
-  constructor(net, room, urls) { this.net = net; this.urls = urls; this.topic = `hoptown/v2/${room}`; this.brokers = []; this.seq = 0; this.seenA = new Set(); this.seenB = new Set(); }
+  constructor(net, room, urls) { this.net = net; this.urls = urls; this.topic = `hoptown/v3/${room}`; this.brokers = []; this.seq = 0; this.seenA = new Set(); this.seenB = new Set(); }
   async start() {
     const mqtt = (await import('mqtt')).default;
     for (const url of this.urls) {
@@ -109,7 +135,7 @@ export class RtcNet extends Emitter {
   // opts.relays / opts.noP2P are test hooks (a local broker, and a network where WebRTC never connects)
   async connect(room, opts = {}) {
     room = String(room).toUpperCase();
-    this.selfId = 'P' + rid() + rid();
+    await this._keys(room, opts);
     this.peers = new Map();      // app id -> { links: Map(linkKey -> true), seen, relaySeen }
     this.linkPeer = new Map();   // linkKey -> app id
     this.links = new Map();      // linkKey -> { s, pid, act } (direct) | { relay: true }
@@ -122,7 +148,7 @@ export class RtcNet extends Emitter {
     const relayP = this.relay.start().catch(e => console.warn('[relay] unavailable', e));
     const results = await Promise.allSettled((opts.noP2P ? [] : STRATEGIES).map(async ([name, load]) => {
       const mod = await load();
-      const r = mod.joinRoom(cfg, `hoptown-${room}-${name}`);
+      const r = mod.joinRoom(cfg, `hoptown3-${room}-${name}`);
       const act = r.makeAction('m');
       act.onMessage((m, ctx) => this._onMsg(name, ctx.peerId, act, m));
       r.onPeerJoin(({ peerId }) => this._linkUp(name, peerId, act));
@@ -139,7 +165,7 @@ export class RtcNet extends Emitter {
   _tick() {
     const t = performance.now();
     // links where the '_id' handshake hasn't landed yet: say hello again
-    for (const [k, l] of this.links) if (!l.relay && !this.linkPeer.has(k)) this._sendLink(k, { t: '_id', d: this.selfId });
+    for (const [k, l] of this.links) if (!l.relay && !this.linkPeer.has(k)) this._greet(k);
     if (t - (this.lastPresence || 0) > 2000) this._relayPresence();
     for (const [id, p] of this.peers) {
       const rk = RELAY_LINK + id;
@@ -149,9 +175,10 @@ export class RtcNet extends Emitter {
       if (!p.links.size || t - p.seen > 12000) this._dropPeer(id);
     }
   }
-  _relayPresence() { if (this.relay && this.relay.upCount) { this.lastPresence = performance.now(); this.relay.publish({ t: '_rp' }); } }
+  _relayPresence() { if (this.relay && this.relay.upCount) { this.lastPresence = performance.now(); this.relay.publish({ t: '_rp', d: this.keys.pub }); } }
   _onRelay(m) {
     const id = String(m.f), k = RELAY_LINK + id, t = performance.now();
+    if (!this.keys.known.has(id)) { if (m.t === '_rp' && m.d) this.keys.learn(id, m.d).then(ok => { if (ok) this._onRelay(m); }); return; }
     let p = this.peers.get(id); const fresh = !p;
     if (fresh) { p = { links: new Map(), seen: t }; this.peers.set(id, p); }
     if (!p.links.has(k)) { p.links.set(k, true); this.links.set(k, { relay: true }); this.linkPeer.set(k, id); }
@@ -159,14 +186,15 @@ export class RtcNet extends Emitter {
     if (fresh) { this._join(id); this._relayPresence(); }
     if (m.t === '_rp' || m.t === '_hb') return;
     if (m.o && !m.o.includes(this.selfId)) return;          // relayed to someone else
-    this._emit(m.t, m.d, id);
+    this._got(m.t, m.d, id);
   }
   _key(s, pid) { return s + ':' + pid; }
   _linkUp(s, pid, act) {
     const k = this._key(s, pid);
-    this.links.set(k, { s, pid, act, born: performance.now(), seen: 0 });
-    this._sendLink(k, { t: '_id', d: this.selfId });
+    if (!this.links.has(k)) this.links.set(k, { s, pid, act, born: performance.now(), seen: 0 });
+    this._greet(k);
   }
+  _greet(k) { const l = this.links.get(k); if (!l) return; l.ask = l.ask || rid() + rid(); this._sendLink(k, { t: '_id', d: { i: this.selfId, k: this.keys.pub, r: l.ask } }); }
   _linkDown(s, pid) {
     const k = this._key(s, pid), id = this.linkPeer.get(k);
     this.links.delete(k); this.linkPeer.delete(k);
@@ -183,23 +211,26 @@ export class RtcNet extends Emitter {
     const k = this._key(s, pid);
     if (!this.links.has(k)) this.links.set(k, { s, pid, act, born: performance.now(), seen: 0 });
     this.links.get(k).seen = performance.now();
-    if (m.t === '_id') {
-      const id = String(m.d || ''); if (!id || id === this.selfId) return;
-      if (this.linkPeer.get(k) === id) return;
-      this.linkPeer.set(k, id);
-      let p = this.peers.get(id);
-      const fresh = !p;
-      if (fresh) { p = { links: new Map(), seen: performance.now() }; this.peers.set(id, p); }
-      p.links.set(k, true); p.seen = performance.now();
-      this._sendLink(k, { t: '_id', d: this.selfId });
-      if (fresh) this._join(id);
+    const l = this.links.get(k);
+    if (m.t === '_id') {   // they show their key and hand me something to sign
+      const d = m.d; if (!d || typeof d.r !== 'string' || d.i === this.selfId) return;
+      this.keys.learn(String(d.i), d.k).then(async ok => { if (!ok) return; l.says = String(d.i); if (!this.linkPeer.has(k)) this._greet(k); this._sendLink(k, { t: '_pf', d: await this.keys.sign(`link ${d.r} ${d.i} ${this.selfId}`) }); });
+      return;
+    }
+    if (m.t === '_pf') {   // ...and this proves they really own it
+      const id = l.says; if (!id || this.linkPeer.get(k) === id) return;
+      this.keys.verify(id, `link ${l.ask} ${this.selfId} ${id}`, m.d).then(ok => {
+        if (!ok || !this.links.has(k)) return; this.linkPeer.set(k, id); let p = this.peers.get(id); const fresh = !p;
+        if (fresh) { p = { links: new Map(), seen: performance.now() }; this.peers.set(id, p); }
+        p.links.set(k, true); p.seen = performance.now(); if (fresh) this._join(id);
+      });
       return;
     }
     const id = this.linkPeer.get(k);
-    if (!id) { this._sendLink(k, { t: '_id', d: this.selfId }); return; }
+    if (!id) { if (performance.now() - (l.nag || 0) > 300) { l.nag = performance.now(); this._greet(k); } return; }
     const p = this.peers.get(id); if (p) p.seen = performance.now();
     if (m.t === '_hb') return;
-    this._emit(m.t, m.d, id);
+    this._got(m.t, m.d, id);
   }
   // direct links first; the relay only when there is nothing better
   _bestLink(id) {
@@ -218,7 +249,7 @@ export class RtcNet extends Emitter {
     const l = k && this.links.get(k); if (!l || l.relay) return;
     try { const r = l.act.send(msg, { target: l.pid }); if (r && r.catch) r.catch(() => { }); } catch { }
   }
-  send(t, d, to) {
+  _ship(t, d, to) {
     const msg = { t, d };
     if (to) {
       const k = this._bestLink(to);

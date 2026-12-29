@@ -113,7 +113,7 @@ export class Bot {
       if (g.world.overlaps([n.p[0] - R, n.p[1] + 0.05, n.p[2] - R], [n.p[0] + R, n.p[1] + 1.7, n.p[2] + R])) continue;
       best = n; bd = d;
     }
-    if (best) { p.ms.pos = [best.p[0], best.p[1] + 0.05, best.p[2]]; p.ms.vel = [0, 0, 0]; p.prevPos = [...p.ms.pos]; }
+    if (best) { if (g.ref) g._act(p, ['J', best.p[0], best.p[1] + 0.05, best.p[2]]); else { p.ms.pos = [best.p[0], best.p[1] + 0.05, best.p[2]]; p.ms.vel = [0, 0, 0]; } p.prevPos = [...p.ms.pos]; }
     this.stuckTotal = 0; this.path = []; this.pi = 0;
   }
 
@@ -339,6 +339,6 @@ export class Bot {
 
     // convert move intent (in moveYaw frame) to the movement yaw
     inp.yaw = moveYaw; inp.fwd = fwd; inp.right = right; inp.speedMul = g.speedMulOf(p); inp.noWall = true;
-    stepMovement(ms, inp, dt, g.world);
+    if (g.ref) g._moveBot(p, inp); else stepMovement(ms, inp, dt, g.world);
   }
 }

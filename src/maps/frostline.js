@@ -4,6 +4,7 @@
 // Ways across: west x∈[-14,-9.5] open-roof training rooms (close range), centre yard with a small cabin (dash from
 // cover to cover), east x∈[9.6,14] containers (mid range). Heights: 1.3 m = crouch to hide, stand to shoot;
 // 2.2 m = hides you standing; 2.6 m walls. The platform rail is 1.2 m above the deck, for the same reason.
+import { sin, cos, hypot } from '../exact.js';
 import { createKit, buildNav, mirrorList } from '../mapkit.js';
 import { mulberry, pineBlocks, rockBlocks } from '../foliage.js';
 
@@ -150,14 +151,14 @@ export function build(world, scene) {
     // pines wear snow: each tier of branches gets a thin white slab on top
     const snowy = (a, b, m) => { add(a, b, m); if (m === 'pine') add([a[0] - 0.06, b[1] - 0.02, a[2] - 0.06], [b[0] + 0.06, b[1] + 0.16, b[2] + 0.06], 'snowcap'); };
     for (let i = 0, n = 0; i < 900 && n < 120; i++) {
-      const a = vr() * Math.PI * 2, d = 5 + vr() * 46, x = Math.cos(a) * (W + d), z = Math.sin(a) * (L + d);
+      const a = vr() * Math.PI * 2, d = 5 + vr() * 46, x = cos(a) * (W + d), z = sin(a) * (L + d);
       if (Math.abs(x) < W + 4 && Math.abs(z) < L + 4) continue;
-      if ([[-27, -14], [28, 10], [-26, 20], [7, 43], [-8, -43]].some(([hx, hz]) => Math.hypot(hx - x, hz - z) < 8)) continue;
+      if ([[-27, -14], [28, 10], [-26, 20], [7, 43], [-8, -43]].some(([hx, hz]) => hypot(hx - x, hz - z) < 8)) continue;
       pineBlocks(snowy, x, z, 6 + vr() * 6, vr, { far: d > 16 }); n++;
     }
-    for (let i = 0; i < 16; i++) { const a = vr() * Math.PI * 2, x = Math.cos(a) * (W + 8 + vr() * 14), z = Math.sin(a) * (L + 8 + vr() * 14); rockBlocks((p, q, m) => { add(p, q, m); add([p[0] + 0.1, q[1] - 0.02, p[2] + 0.1], [q[0] - 0.1, q[1] + 0.12, q[2] - 0.1], 'snowcap'); }, x, z, 0.8 + vr() * 1.2, vr); }
+    for (let i = 0; i < 16; i++) { const a = vr() * Math.PI * 2, x = cos(a) * (W + 8 + vr() * 14), z = sin(a) * (L + 8 + vr() * 14); rockBlocks((p, q, m) => { add(p, q, m); add([p[0] + 0.1, q[1] - 0.02, p[2] + 0.1], [q[0] - 0.1, q[1] + 0.12, q[2] - 0.1], 'snowcap'); }, x, z, 0.8 + vr() * 1.2, vr); }
     for (let i = 0; i < 11; i++) {   // white hills, higher and further the more they fade
-      const a = i / 11 * Math.PI * 2 + vr() * 0.3, x = Math.cos(a) * (92 + vr() * 24), z = Math.sin(a) * (92 + vr() * 24), r = 24 + vr() * 14, h = 12 + vr() * 12;
+      const a = i / 11 * Math.PI * 2 + vr() * 0.3, x = cos(a) * (92 + vr() * 24), z = sin(a) * (92 + vr() * 24), r = 24 + vr() * 14, h = 12 + vr() * 12;
       for (let k = 0; k < 6; k++) { const s = r * Math.sqrt(1 - k / 6); add([x - s, h * k / 6 - (k ? 0 : 2), z - s * 0.8], [x + s, h * (k + 1) / 6, z + s * 0.8], 'hillSnow'); }
     }
   });

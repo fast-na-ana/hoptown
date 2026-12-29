@@ -1,6 +1,7 @@
 // PLANT & DEFUSE: attackers carry a charge to one of two sites, defenders stop or defuse it.
 // One life per round, money between rounds, sides swap at half time. The host is authoritative
-// for the round state, the charge and everyone's money / inventory; clients mirror it.
+// for the round state, the charge and everyone's money / inventory; clients mirror it. Online they don't take its word for
+// it: who planted, defused or died is in the signed record (ref.js), and everybody keeps the books on everybody's money.
 import * as THREE from 'three';
 import { PLANT, WEAPONS, PRIMARIES } from './config.js';
 import { TEAMS, other } from './modes.js';
@@ -67,7 +68,7 @@ export class PlantMode {
 
   // ---------------------------------------------------------------- host: match + rounds
   resetMatch() {
-    this.round = 0; this.score = { A: 0, B: 0 }; this.atk = 'A'; this.loss = { A: 0, B: 0 };
+    this.round = 0; this.score = { A: 0, B: 0 }; this.atk = 'A'; this.loss = { A: 0, B: 0 }; this._got = false;
     this.ch = { s: 'none', c: null, p: null, site: null }; this.ph = 'wait'; this.last = null; this.planted = false;
     for (const p of this.g.players.values()) { this._resetInv(p); p.money = PLANT.startMoney; }
     this.econDirty = true;
@@ -75,13 +76,13 @@ export class PlantMode {
 
   startMatch() { this.resetMatch(); this._startRound(); }
 
-  _startRound() {
-    const g = this.g;
-    this.round++;
+  // what everybody still owns when a new round begins. True at half time: sides swapped, everything back to the start
+  _refit() {
+    const g = this.g; let swap = false;
     if (this.round === this.half + 1) {   // half time: swap sides, fresh economy
       this.atk = other(this.atk); this.loss = { A: 0, B: 0 };
       for (const p of g.players.values()) { this._resetInv(p); p.money = PLANT.startMoney; }
-      this._event('swap');
+      swap = true;
     } else {
       for (const p of g.players.values()) {
         if (!p.inv) this.initPlayer(p);
@@ -89,7 +90,12 @@ export class PlantMode {
         else { p.inv.armour = Math.round(p.ms ? (p.armour || 0) : (p.rArmour ?? p.inv.armour)); p.inv.nades = Math.min(p.inv.nades, PLANT.maxNades); }
       }
     }
-    for (const p of g.players.values()) if (p.team !== this.def) p.inv.kit = false;
+    for (const p of g.players.values()) { if (p.team !== this.def) p.inv.kit = false; this._own(p); }
+    return swap;
+  }
+  _startRound() {
+    const g = this.g;
+    this.round++; if (this._refit()) this._event('swap');
     const atk = this._members(this.atk);
     const humans = atk.filter(p => !p.isBot);
     const pickFrom = humans.length && Math.random() < 0.7 ? humans : atk;
@@ -97,18 +103,21 @@ export class PlantMode {
     this.ch = carrier ? { s: 'carried', c: carrier.id, p: null, site: null } : { s: 'none', c: null, p: null, site: null };
     this.targetSite = Math.random() < 0.5 ? 'A' : 'B';
     this.planted = false; this.last = null;
-    for (const b of g.bots) this._botBuy(b);
     g.brk.resetAll();      // doors open, panels + glass whole again
     this.ph = 'buy'; this.t = PLANT.buyTime;
-    this._sendEcon(); this._send('round');
+    this._send('round'); for (const b of g.bots) this._botBuy(b); this._sendEcon();   // in this order: the others clear out last round's things first
     this._onRound();
   }
 
   _endRound(w, why) {
-    const g = this.g, l = other(w);
     if (this.ph === 'post') return;
-    this.score[w]++;
-    this.last = { w, why };
+    this._settle(w); this.last = { w, why };
+    this.ph = 'post'; this.t = PLANT.post;
+    this._sendEcon(); this._send('end');
+    this._onEnd();
+  }
+  _settle(w) {
+    const g = this.g, l = other(w); this.score[w]++;
     for (const p of g.players.values()) {
       if (!p.team) continue;
       if (p.team === w) p.money += PLANT.win;
@@ -117,9 +126,40 @@ export class PlantMode {
       p.money = Math.min(PLANT.maxMoney, p.money);
     }
     this.loss[l] = Math.min(4, this.loss[l] + 1); this.loss[w] = 0;
-    this.ph = 'post'; this.t = PLANT.post;
-    this._sendEcon(); this._send('end');
-    this._onEnd();
+  }
+  _earn(p, n) { if (p) p.money = Math.min(PLANT.maxMoney, (p.money || 0) + n); }
+
+  // ---------------------------------------------------------------- online: does it add up?
+  refQuiet() { return this.ph === 'buy' ? ['AB', 'AB', 'r' + this.round] : null; }   // nobody moves or shoots while buying
+  // could somebody who stood there for `still` ticks have planted (1), defused (2) or defused with a kit (3)?
+  refDeed(kind, pos, still, ground) {
+    if (kind === 1) return ground && still > (PLANT.plantTime - 0.4) * 120 && this.siteAt(pos, 0.6);
+    const d = this.g.ref.deeds.filter(x => x.kind === 1).pop(); if ((kind !== 2 && kind !== 3) || !d || d.blown) return null;
+    return Math.hypot(pos[0] - d.pos[0], pos[1] - d.pos[1], pos[2] - d.pos[2]) < PLANT.defuseRange + 0.3 && still > ((kind === 3 ? PLANT.kitDefuseTime : PLANT.defuseTime) - 0.4) * 120 && d.site;
+  }
+  refKit(id) { const p = this.g.players.get(id); return (p && p.owned && p.owned.some(o => o.kit)) || null; }
+  // what somebody owned within the last seconds, by the books
+  _own(p) { const g = this.g, i = p.inv; if (!g.ref || !i) return; const l = p.owned || (p.owned = []); l.push({ t: g.time, a: i.primary || null, b: i.secondary || null, n: i.nades, arm: i.armour, kit: i.kit }); while (l.length > 1 && (l.length > 12 || g.time - l[1].t > 8)) l.shift(); }
+  refGuns(id, [a, b, n, arm]) { const p = this.g.players.get(id); return (p && p.owned && p.owned.some(o => o.a === (a || null) && o.b === (b || null) && n <= o.n && arm <= o.arm + 1)) || null; }
+  onDeed(id, x) { if (this.g.isHost) this.hostAction(id, x.kind === 1 ? 'plant' : 'defuse', x.pos, x); }
+  _deed(kind, id) { const R = this.g.ref; return R.deeds.find(x => (kind === 1 ? x.kind === 1 : x.kind > 1) && (!id || x.id === id) && x.tick > R.round); }
+  refOver(early) { return Math.max(this.score.A, this.score.B) >= this.g.rules.limit || this._stuck(early); }
+  // a round that is long decided but goes on and on
+  _stuck(early) { if (early) return false; const g = this.g, d = this._deed(1); return (this.ph === 'live' && this.t < -6) || (this.ph === 'planted' && d && g.ref.clock - d.tick > (PLANT.fuse + 8) * 120) || (/^(live|planted)$/.test(this.ph) && this._members(this.def).length > 0 && !this._alive(this.def).length) || (this.ph === 'live' && this._members(this.atk).length > 0 && !this._alive(this.atk).length); }
+  _wiped(team) { const g = this.g; return g.players.size > 0 && [...g.players.values()].every(p => p.team !== team || !p.alive || p.afk); }
+  // the host says: next stage. Is that what my own record says?
+  _fits(d) {
+    const g = this.g, was = g.time - (this._phT ?? -1e9), c = d.ch || {}, last = d.last || {}, sum = d.sc && d.sc.A + d.sc.B, same = d.sc && d.sc.A === this.score.A && d.sc.B === this.score.B;
+    if (d.ph !== this.ph) {
+      if (d.ph === 'buy') return (this.ph === 'post' && was > PLANT.post - 2.5 && d.r === this.round + 1 && same) || (this.ph === 'wait' && d.r === 1);
+      if (d.ph === 'live') return this.ph === 'buy' && was > PLANT.buyTime - 3;
+      if (d.ph === 'planted') { const x = this._deed(1, d.by); return this.ph === 'live' && !!x && x.team === this.atk && Math.hypot(c.p[0] - x.pos[0], c.p[2] - x.pos[2]) < 0.5; }
+      if (d.ph !== 'post' || !/^(live|planted)$/.test(this.ph) || !d.sc || sum !== this.score.A + this.score.B + 1 || d.sc[last.w] !== this.score[last.w] + 1) return false; const def = last.w === this.def, x = this._deed(1);
+      return { elim: () => this._wiped(other(last.w)) && !(def && x), time: () => def && !x && was > g.rules.time - 4, blown: () => !def && !!x && !!x.blown, defused: () => def && !!this._deed(2) }[last.why]();
+    }
+    if (d.r !== this.round || !same || d.atk !== this.atk) return false; const a = this.ch; if (c.s === a.s && (c.c || null) === (a.c || null)) return true; const P = (id) => g.players.get(id);
+    if (c.s === 'carried') return this.ph === 'buy' || (a.s === 'dropped' && !!P(c.c) && P(c.c).team === this.atk && g._was(P(c.c), a.p, PLANT.pickup + 1.5, 4));
+    if (c.s === 'dropped') return a.s === 'carried' && (!P(a.c) || g._was(P(a.c), c.p, 5, 60)); return c.s === 'none' || c.s === 'blown' || c.s === 'defused';
   }
 
   hostUpdate(dt) {
@@ -156,7 +196,7 @@ export class PlantMode {
         else if (this.t <= 0) this._endRound(this.def, 'time');
       } else {
         if (dAny && !dAlive) this._endRound(this.atk, 'elim');
-        else if (this.t <= 0) { this.ch.s = 'blown'; this._send('blown'); this._blast(); this._endRound(this.atk, 'blown'); }
+        else if (this.t <= 0) { this.ch.s = 'blown'; const d = g.ref && this._deed(1); if (d) g._act(g.local, ['C', d.id, d.tick]); this._send('blown'); if (!g.ref) this._blast(); this._endRound(this.atk, 'blown'); }
       }
     } else if (this.ph === 'post' && this.t <= 0) {
       const lim = g.rules.limit;
@@ -172,24 +212,22 @@ export class PlantMode {
   }
 
   // ---------------------------------------------------------------- host: actions
-  hostAction(id, kind, pos) {
+  hostAction(id, kind, pos, deed = null) {
     const g = this.g, p = g.players.get(id);
     if (!p || !p.alive) return;
     if (kind === 'plant') {
-      if (this.ph !== 'live' || this.ch.s !== 'carried' || this.ch.c !== id) return;
+      if (this.ph !== 'live' || this.ch.s !== 'carried' || this.ch.c !== id) return; if (deed && deed.tick <= g.ref.round) return;
       const site = this.siteAt(pos, 0.6);
       if (!site) return;
       this.ch = { s: 'planted', c: null, p: [r2(pos[0]), r2(pos[1]), r2(pos[2])], site };
-      this.planted = true; this.ph = 'planted'; this.t = PLANT.fuse;
-      p.money = Math.min(PLANT.maxMoney, p.money + PLANT.plantBonus); this.econDirty = true;
+      this.planted = true; this.ph = 'planted'; this.t = PLANT.fuse - (deed ? (g.ref.clock - deed.tick) / 120 : 0);
       this._send('planted', id);
       this._onPlanted(id);
     } else if (kind === 'defuse') {
       if (this.ph !== 'planted' || p.team !== this.def || !this.ch.p) return;
-      const pp = g.posOf(p);
+      const pp = deed ? deed.pos : g.posOf(p);
       if (Math.hypot(pp[0] - this.ch.p[0], pp[1] - this.ch.p[1], pp[2] - this.ch.p[2]) > PLANT.defuseRange + 1) return;
       this.ch.s = 'defused';
-      p.money = Math.min(PLANT.maxMoney, p.money + PLANT.defuseBonus);
       this._send('defused', id);
       this._onDefused(id);
       this._endRound(this.def, 'defused');
@@ -216,7 +254,7 @@ export class PlantMode {
     else if (it.id === 'kit') { if (inv.kit || p.team !== this.def) return false; inv.kit = true; }
     p.money -= price;
     this._applyInv(p, true);
-    this.econDirty = true; this._sendEcon();
+    this.econDirty = true; if (!p.isBot) this._sendEcon();
     return true;
   }
 
@@ -240,9 +278,13 @@ export class PlantMode {
   // inventory -> live state of a simulated player (weapon, nades, armour)
   _applyInv(p, equip) {
     if (!p.inv) return;
-    p.armour = p.inv.armour; p.nades = p.inv.nades;
+    this._own(p); if (!this.g.ref) { p.armour = p.inv.armour; p.nades = p.inv.nades; }
     if (!this.g.simulatedHere(p)) return;
     const own = this.g.ownedWeapons(p);
+    if (this.g.ref) {
+      const t = this.g.ref.T.get(p.id), L = t && this.g.ref.life(t); if (!L || !p.alive || p.afk) return; const has = [t.own[0] || null, t.own[1] || null].join() === [p.inv.primary || null, p.inv.secondary || null].join();
+      if (!has || t.nades !== p.inv.nades || p.inv.armour > L.arm) this.g._refRearm(p, equip || !own.includes(p.weapon) ? own[0] : p.weapon); if (p.isLocal) { if (!has) this.g.vm.setWeapon(p.weapon); this.g.hud.setSlots(own); } return;
+    }
     if (equip || !own.includes(p.weapon)) {
       const w = own[0];
       if (p.weapon !== w) { p.weapon = w; p.mag[w] = this.g.W(p, w).mag; if (p.isLocal) this.g.vm.setWeapon(w); }
@@ -264,27 +306,36 @@ export class PlantMode {
     g.net.send('pinv', e);
   }
 
-  onNet(d) {   // client: authoritative round state from the host
+  onNet(d) {   // client: what the host says about the round
+    const g = this.g; if (!this._got) { this._apply(d); return; }
+    if (d.ph === this.ph && d.r === this.round && !(g._claims && g._claims.length) && this._fits(d)) this._apply(d); else g._claim(() => this._fits(d), () => this._apply(d), `round ${d.r}: ${d.ph} ${(d.last && d.ph === 'post' && d.last.why) || (d.ch && d.ch.s) || ''}`);
+  }
+  _apply(d) {
     const prevPh = this.ph, prevCh = this.ch.s;
     const first = !this._got; this._got = true;
-    this.ph = d.ph; this.t = d.t; this.round = d.r; this.score = d.sc; this.atk = d.atk; this.ch = d.ch; this.targetSite = d.ts; this.last = d.last; this.planted = !!d.pl;
+    if (d.ph !== prevPh) this._phT = this.g.time;
+    if (first) this.score = d.sc; else if (d.ph === 'post' && prevPh !== 'post') this._settle(d.last.w);
+    this.ph = d.ph; this.t = d.t; if (!first && d.r !== this.round) { this.round = d.r; if (this._refit()) this._event('swap'); } this.round = d.r; this.atk = d.atk; this.ch = d.ch; this.targetSite = d.ts; this.last = d.last; this.planted = !!d.pl;
     this.g.match.t = d.t;
     if (first && d.ph !== 'buy') { this.joinedLate = true; for (const p of this.g.players.values()) if (this.g.simulatedHere(p)) { p.alive = false; p.respawnAt = Infinity; } }
     if (d.ev === 'round' || (d.ph === 'buy' && prevPh !== 'buy')) this._onRound();
     if (d.ev === 'live' || (d.ph === 'live' && prevPh === 'buy')) this._onLive();
     if (d.ev === 'planted' || (d.ph === 'planted' && prevPh !== 'planted')) this._onPlanted(d.by);
     if (d.ev === 'defused') this._onDefused(d.by);
-    if (d.ev === 'blown' || (this.ch.s === 'blown' && prevCh !== 'blown')) this._blast();
     if (d.ev === 'end' || (d.ph === 'post' && prevPh !== 'post')) this._onEnd();
-    if (d.ev === 'swap') this._event('swap');
     if (d.ev === 'drop' && d.by) { const p = this.g.players.get(d.by); if (p && p.team === this.g.local.team) this.g.hud.feedText(`${p.name} dropped the charge`, '#ffd60a'); }
     if (d.ev === 'pick') { const p = this.g.players.get(d.by); if (p && p.team === this.g.local.team) this.g.hud.feedText(`${p.name} picked up the charge`, '#ffd60a'); }
   }
+  // Money and purchases. Everybody keeps everybody's books, so what the host sends only says who bought what
   onEcon(e) {
+    const g = this.g, first = !this._books; this._books = true; if (first) this._ledger(e, true); else g._claim(() => Object.entries(e).every(([id, v]) => { const p = g.players.get(id); return !p || !p.inv || this._cost(p, v) <= (p.money || 0) + 650; }), (bad) => this._ledger(e, false, bad), 'bought something without the money', true);
+  }
+  _cost(p, v) { const i = p.inv, P = PLANT.prices; return (v[1] && v[1] !== i.primary ? P[v[1]] : 0) + (v[2] && v[2] !== 'pistol' && v[2] !== i.secondary ? P[v[2]] : 0) + (v[3] > i.armour + 1 ? P.armour : 0) + Math.max(0, v[4] - i.nades) * P.nade + (v[5] && !i.kit ? P.kit : 0); }
+  _ledger(e, first, bad = false) {
     for (const [id, v] of Object.entries(e)) {
-      const p = this.g.players.get(id); if (!p) continue;
+      const p = this.g.players.get(id); if (!p) continue; if (!p.inv) this.initPlayer(p); const cost = this._cost(p, v); if (bad && cost > (p.money || 0) + 650) continue;
       const prevPrim = p.inv && p.inv.primary, prevSec = p.inv && p.inv.secondary;
-      p.money = v[0];
+      p.money = first ? v[0] : Math.max(0, (p.money || 0) - cost);
       p.inv = { primary: v[1] || null, secondary: v[2] || 'pistol', armour: v[3], nades: v[4], kit: !!v[5] };
       if (this.ph === 'buy' || !p.alive) this._applyInv(p, p.inv.primary !== prevPrim || p.inv.secondary !== prevSec);
     }
@@ -293,7 +344,7 @@ export class PlantMode {
   // ---------------------------------------------------------------- shared reactions
   _onRound() {
     const g = this.g;
-    this.hold = null; this.spec = null;
+    this.hold = null; this.spec = null; this._phT = g.time;
     for (const pr of g.projectiles) pr.dead = true;
     g.effects.clearHoles();
     for (const p of g.players.values()) {
@@ -310,19 +361,19 @@ export class PlantMode {
     sfx.tick();
   }
   _onLive() {
-    const g = this.g;
+    const g = this.g; this._phT = g.time;
     if (g.panelOpen === 'buy') g.setPanel(null);
     sfx.go();
   }
   _onPlanted(by) {
-    const g = this.g, p = g.players.get(by);
+    const g = this.g, p = g.players.get(by); this._phT = g.time; this._earn(p, PLANT.plantBonus); this.econDirty = true;
     if (p) { p.mObj = (p.mObj || 0) + 1; if (p.isLocal) g.onLocalObjective('plant'); }
     g.hud.announce('CHARGE PLANTED', `Site ${this.ch.site} · ${PLANT.fuse}s`);
     if (p) g.hud.feedText(`${p.name} planted the charge at ${this.ch.site}`, '#ff6b3d');
     sfx.planted();
   }
   _onDefused(by) {
-    const g = this.g, p = g.players.get(by);
+    const g = this.g, p = g.players.get(by); this._earn(p, PLANT.defuseBonus);
     if (p) { p.mObj = (p.mObj || 0) + 1; if (p.isLocal) g.onLocalObjective('defuse'); }
     if (p) g.hud.feedText(`${p.name} defused the charge`, '#3ec1ff');
     sfx.defused();
@@ -338,15 +389,14 @@ export class PlantMode {
   }
   _event(ev) { if (ev === 'swap') this.g.hud.feedText('Half time: teams swapped sides', '#ffd60a'); }
 
-  // charge detonation: big boom, everyone near it takes heavy damage (owners apply it)
-  _blast() {
-    const g = this.g, c = this.ch.p; if (!c) return;
+  // charge detonation: big boom, everyone near it takes heavy damage (online the referee works that part out)
+  _blast(c = this.ch.p) {
+    const g = this.g; if (!c) return;
     g.effects.explosion([c[0], c[1] + 0.5, c[2]], true);
     sfx.bigBoom(c);
-    g.brk.blast(c, PLANT.blastRadius, 1500);
-    g.view.shake = 1;
+    g.view.shake = 1; if (g.ref) return; g.brk.blast(c, PLANT.blastRadius, 1500);
     for (const p of g.players.values()) {
-      if (!p.alive || !g.ownsDamage(p)) continue;
+      if (!p.alive) continue;
       const pp = g.posOf(p), d = Math.hypot(pp[0] - c[0], pp[1] + 1 - c[1], pp[2] - c[2]);
       if (d > PLANT.blastRadius) continue;
       const dmg = d < PLANT.blastKill ? 999 : Math.round(150 * (1 - (d - PLANT.blastKill) / (PLANT.blastRadius - PLANT.blastKill)) + 10);
@@ -357,10 +407,8 @@ export class PlantMode {
   // kill rewards + charge drop (every client runs this from onDeath; only the host changes money)
   onDeath(v, k, weapon, pos) {
     const g = this.g;
+    if (k && k.team && v.team && k.team !== v.team && (this.ph === 'live' || this.ph === 'planted')) { this._earn(k, weapon === 'knife' ? PLANT.knifeKill : PLANT.kill); this.econDirty = true; }
     if (g.isHost) {
-      if (k && k.team && v.team && k.team !== v.team && (this.ph === 'live' || this.ph === 'planted')) {
-        k.money = Math.min(PLANT.maxMoney, k.money + (weapon === 'knife' ? PLANT.knifeKill : PLANT.kill)); this.econDirty = true;
-      }
       if (this.ch.s === 'carried' && this.ch.c === v.id) {
         this.ch = { s: 'dropped', c: null, p: pos ? [pos[0], pos[1], pos[2]] : [...g.posOf(v)], site: null };
         this._send('drop');
@@ -382,7 +430,7 @@ export class PlantMode {
       if (this.hold.t >= this.hold.need) {
         const pos = [...L.ms.pos];
         this.hold = null;
-        if (g.isHost) this.hostAction(L.id, act, pos); else if (g.net) g.net.send('pla', { k: act, p: pos.map(r2) }, g.hostId);
+        if (g.ref) g._act(L, ['X', act === 'plant' ? 1 : L.inv && L.inv.kit ? 3 : 2]); else this.hostAction(L.id, act, pos);
       }
     } else this.hold = null;
     return !!this.hold;
@@ -414,7 +462,7 @@ export class PlantMode {
     const p = b.p, act = this.actionAvailable(p);
     if (!act || busy) { b.holdT = 0; return false; }
     b.holdT = (b.holdT || 0) + dt;
-    if (b.holdT >= this.holdTime(p, act)) { b.holdT = 0; this.hostAction(p.id, act, [...p.ms.pos]); }
+    if (b.holdT >= this.holdTime(p, act)) { b.holdT = 0; if (this.g.ref) this.g._act(p, ['X', act === 'plant' ? 1 : p.inv && p.inv.kit ? 3 : 2]); else this.hostAction(p.id, act, [...p.ms.pos]); }
     return true;
   }
 

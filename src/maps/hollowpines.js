@@ -10,6 +10,7 @@
 //     workshop with stairs up to the radio room (last stand), lobby, open courtyard
 // Boarded windows / doors and greenhouse glass can be smashed (knife or bullets) and come back.
 // Metrics: doors 1.8–2.5 m, chokes 3–5 m, cover 0.9 / 1.1 / 1.4 m, walls 4 m, roofs at 4.3 m.
+import { sin, cos, hypot } from '../exact.js';
 import * as THREE from 'three';
 import { createKit, buildNav, rasterRect } from '../mapkit.js';
 import { pixMat, BUILD } from '../gfx.js';
@@ -445,7 +446,7 @@ export function build(world, scene) {
       nt_b: [0, G, -32.4], nt_w: [-4.6, G, -36.5], camp: [-7.5, G, -34.6], nt_e: [5, G, -36], hp_c: [22, G, -35], hp_w: [14, G, -34.6], n_w2: [-20, G, -35], n_e2: [32, G, -36],
   };
   const nodeList = Object.values(NODES).filter(p => p[1] < 1);
-  const clearOfNav = (x, z, r) => !nodeList.some(p => Math.hypot(p[0] - x, p[2] - z) < r);
+  const clearOfNav = (x, z, r) => !nodeList.some(p => hypot(p[0] - x, p[2] - z) < r);
 
   // ------------------------------------------------------------------ the woods: pines, rocks, logs, bushes, grass
   for (let i = 0; i < 70; i++) { const x = rr(-MX + 1, MX - 1), z = rr(-MZ + 1, MZ - 1); if (free(x, z, 0.5) || (Math.abs(x) > FX + 1 || Math.abs(z) > FZ + 1)) if (!(Math.abs(x) < 6 && z > FZ)) bushes.push([x, z, rr(0.5, 1.0), rnd()]); }
@@ -459,7 +460,7 @@ export function build(world, scene) {
   // a ring of tall pines just outside the play area (visual backdrop)
   for (let i = 0; i < 90; i++) {
     const a = i / 90 * Math.PI * 2 + rr(-0.03, 0.03), rx = MX + rr(3, 16), rz = MZ + rr(3, 16);
-    pines.push([Math.cos(a) * rx, Math.sin(a) * rz, rr(10, 15), rnd(), true]);
+    pines.push([cos(a) * rx, sin(a) * rz, rr(10, 15), rnd(), true]);
   }
 
   const afkSpawns = K.afkBox(60);
@@ -522,7 +523,7 @@ export function build(world, scene) {
   const segDist = (x, z, a, c) => {
     const dx = c[0] - a[0], dz = c[2] - a[2], L2 = dx * dx + dz * dz || 1;
     const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[2]) * dz) / L2));
-    return Math.hypot(a[0] + dx * t - x, a[2] + dz * t - z);
+    return hypot(a[0] + dx * t - x, a[2] + dz * t - z);
   };
   const clearOfRoutes = (x, z, r) => clearOfNav(x, z, r + 0.6) && !segs.some(([a, c]) => segDist(x, z, a, c) < r);
   const trunkGeo = [], rockAdds = [];
@@ -530,21 +531,21 @@ export function build(world, scene) {
   for (let tries = 0; tries < 3000 && placed < 130; tries++) {
     const x = rr(-MX + 2, MX - 2), z = rr(-MZ + 2, MZ - 2);
     if (!free(x, z, 2.2) || !clearOfRoutes(x, z, 1.7)) continue;
-    if (pines.some(p => Math.hypot(p[0] - x, p[1] - z) < 4.2)) continue;
+    if (pines.some(p => hypot(p[0] - x, p[1] - z) < 4.2)) continue;
     world.add([x - 0.28, 0, z - 0.28], [x + 0.28, 2.2, z + 0.28]).mat = 'trunk';
     trunkGeo.push([x, z]);
     pines.push([x, z, rr(7, 11), rnd()]); placed++;
   }
   for (let tries = 0, n = 0; tries < 900 && n < 36; tries++) {
     const x = rr(-MX + 2, MX - 2), z = rr(-MZ + 2, MZ - 2), sz = rr(0.5, 1.3);
-    if (!free(x, z, 1.5) || !clearOfRoutes(x, z, sz + 1.1) || pines.some(p => Math.hypot(p[0] - x, p[1] - z) < 2.2)) continue;
+    if (!free(x, z, 1.5) || !clearOfRoutes(x, z, sz + 1.1) || pines.some(p => hypot(p[0] - x, p[1] - z) < 2.2)) continue;
     rocks.push([x, z, sz, rnd() * Math.PI]); world.add([x - sz * 0.7, -0.2, z - sz * 0.6], [x + sz * 0.7, sz * 0.62, z + sz * 0.6]).mat = 'stone'; n++;
     if (rnd() < 0.5) rocks.push([x + rr(-1.2, 1.2), z + rr(-1.2, 1.2), rr(0.25, 0.5), rnd() * Math.PI]);
   }
   const logs = [];
   for (let tries = 0, n = 0; tries < 500 && n < 10; tries++) {
     const x = rr(-MX + 4, MX - 4), z = rr(-MZ + 4, MZ - 4), len = rr(3, 5), yaw = rnd() * Math.PI;
-    if (!free(x, z, 3) || !clearOfRoutes(x, z, len / 2 + 1.2) || pines.some(p => Math.hypot(p[0] - x, p[1] - z) < 3)) continue;
+    if (!free(x, z, 3) || !clearOfRoutes(x, z, len / 2 + 1.2) || pines.some(p => hypot(p[0] - x, p[1] - z) < 3)) continue;
     for (const [x0, x1, z0, z1] of rasterRect([x, 0, z], len / 2, 0.36, yaw)) world.add([x0, 0, z0], [x1, 0.72, z1], 'angled').mat = 'trunk';
     logs.push([x, z, len, yaw]); n++;
   }

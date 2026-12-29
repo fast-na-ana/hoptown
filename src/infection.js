@@ -11,7 +11,8 @@
 // The infected also win any round by turning everyone. Points go to the side a player STARTED the
 // round on: a survivor who got turned gets nothing when the infected win (and no win if the
 // survivors do), but still earns half XP for their kills and infections.
-// The host runs the rounds and objectives and broadcasts 'ist'; team changes travel with the roster.
+// The host runs the rounds and objectives and broadcasts 'ist'; team changes travel with the roster. Everybody else checks
+// both against the signed record of the match (see `_fits` here and `_claim` in online.js).
 import * as THREE from 'three';
 import { TEAMS } from './modes.js';
 import { sfx } from './audio.js';
@@ -59,6 +60,33 @@ export class Infection {
   respawnTime(p) { return this.isZombie(p) ? ZOMBIE.respawn[this.st.r] || 2.5 : 0; }   // 0 = the normal delay (a survivor who just turned)
   frozen(p) { return this.g.match.phase === 'play' && this.st.ph === 'pre' && this.isZombie(p); }   // infected wait at their spawn during the countdown
   holdFire() { return this.g.match.phase === 'play' && this.st.ph === 'pre'; }                                  // survivors run to their positions, but nobody shoots yet
+  // ---- online: what a life in this mode starts with, and where (`lvl` is the round, 0 to 4)
+  refStats({ zombie, lvl }) { const r = Math.min(lvl, 4); return zombie ? { max: ZOMBIE.hp[r], speed: ZOMBIE.speed[r], delay: 1, rate: ZOMBIE.regen } : { max: 100, speed: 1, delay: SURV.regenDelay[r], rate: SURV.regenRate[r] }; }
+  refSpots({ zombie }) { const c = this.cfg; return !c ? this.g.map.spawns : zombie ? Object.values(c.zones).flat() : c.survivors; }
+  refWait({ zombie, lvl }, normal) { return zombie ? Math.min(normal, ZOMBIE.respawn[Math.min(lvl, 4)]) : normal; }
+  refQuiet() { return this.st.ph === 'pre' ? ['B', 'AB', 'r' + this.st.r] : this.st.ph === 'post' ? ['', 'AB', 'p' + this.st.r] : null; }
+  refOver(early) { const st = this.st; return early ? st.r === ROUNDS.length - 1 && st.ph === 'post' : st.ph === 'live' && (st.t < -8 || !this._humans().length); }
+  refTeam(p, team) { return this.g.match.phase !== 'play' || this.st.ph !== 'live' || (team === 'B' && (p.turned || p.afk)); }   // in a running round there is only one way: a survivor who died joins the infected
+  cantSpawn(p) { return !!this.g.ref && this.live && p.team === 'A' && !!p.turned; }   // waiting to be told
+  onLag(p) { this.onDeath(p, null); }
+  _humans() { return [...this.g.players.values()].filter(p => p.team === 'A' && !p.turned && !p.afk); }
+  _inRoom(q) { const z = this.cfg.generator.zone; return q[0] > z.min[0] && q[0] < z.max[0] && q[2] > z.min[2] && q[2] < z.max[2] && q[1] > z.min[1] - 0.5 && q[1] < z.max[1]; }
+  _powering(dt) { let a = 0, b = 0; for (const p of this.g.players.values()) if (p.alive && !p.afk && this._inRoom(this.g.posOf(p))) { if (p.team === 'A') a++; else b++; } this.myPr = Math.min(1, (this.myPr || 0) + (a && !b ? dt / INF.hold[this.st.r] : 0)); }
+  _winners(last) { return [...this.g.players.values()].filter(p => !p.afk && (last.w === 'A' ? (last.why === 'extracted' ? (last.win || []).includes(p.id) && !p.turned && this.g._was(p, this.cfg.lz[this.st.lz].pos, this.cfg.lz[this.st.lz].r + 1.5, 5) : p.team === 'A' && !p.turned) : p.side0 === 'B')).map(p => p.id); }
+  // the host says: next stage. Is that what my own record says?
+  _fits(d) {
+    const g = this.g, st = this.st, was = g.time - (this._phT ?? -1e9), R = ROUNDS[d.r], last = d.last, P = (id) => g.players.get(id); if (!R) return false;
+    if (d.ph !== st.ph) {
+      if (d.ph === 'pre') return (st.ph === 'wait' && d.r === 0) || (st.ph === 'post' && d.r === st.r + 1 && was > INF.post - 2.5);
+      if (d.ph === 'live') return st.ph === 'pre' && d.r === st.r && was > INF.pre - 2.5;
+      if (d.ph !== 'post' || st.ph !== 'live' || !last || d.r !== st.r) return false; const over = was > R.time - 4, h = this._humans(), z = this.cfg && this.cfg.lz[st.lz];
+      return { turned: () => last.w === 'B' && !h.length, survived: () => last.w === 'A' && R.type === 'survive' && over && h.length > 0, power: () => last.w === 'A' && R.type === 'generator' && (this.myPr || 0) > 0.75, dark: () => last.w === 'B' && R.type === 'generator' && over && (this.myPr || 0) < 1,
+        extracted: () => last.w === 'A' && R.type === 'extract' && over && this._winners(last).length > 0, stranded: () => last.w === 'B' && R.type === 'extract' && over && !h.some(p => p.alive && Math.hypot(g.posOf(p)[0] - z.pos[0], g.posOf(p)[2] - z.pos[2]) < z.r - 1.2) }[last.why]();
+    }
+    if (d.r !== st.r) return false; if (!d.gen || !st.gen) return !d.gen === !st.gen; if (d.gen.pr > (this.myPr || 0) + 0.25 || d.gen.pr < (this.myPr || 0) - 0.4) return false;
+    return d.gen.p.every(([s, x, y, z, c, id], i) => { const q = st.gen.parts[i]; if (!q || q.id !== id) return false; if (s === q.s && (c || null) === (q.c || null)) return s !== 'dropped' || Math.hypot(x - q.pos[0], z - q.pos[2]) < 0.5;
+      if (s === 'carried') return q.s !== 'in' && P(c) && P(c).team === 'A' && g._was(P(c), q.pos, INF.pick + 1.5, 4); if (s === 'dropped') return q.s === 'carried' && (!P(q.c) || (g._gone(P(q.c)) && g._was(P(q.c), [x, y, z], 5, 60))); if (s === 'in') { const p = P(q.c); return q.s === 'carried' && !!p && g._was(p, this.cfg.generator.pos, 9, 6); } return false; });
+  }
   noDamage() { return this.g.match.phase === 'play' && this.st.ph !== 'live'; }
   counts() {
     const c = { A: 0, B: 0 };
@@ -99,7 +127,7 @@ export class Infection {
   onPhase(ph) {
     const g = this.g;
     if (ph === 'warmup') {
-      this.st = this._fresh();
+      this.st = this._fresh(); this._got = false; this.myPr = 0;
       for (const p of g.players.values()) { p.mpts = 0; p.rw = 0; p.side0 = null; p.timesZ = 0; p.turned = false; p.carry = null; }
       if (g.isHost) { for (const p of g.players.values()) g.setTeam(p, 'A'); if (g.net) g._sendRoster(true); }
       this._clearVis();
@@ -111,7 +139,7 @@ export class Infection {
     const g = this.g;
     if (!this.live || v.team !== 'A') return;
     v.turned = true;
-    if (k && k.team === 'B') k.score += 50;
+    if (k && k.team === 'B' && !g.ref) k.score += 50;
     if (v.isLocal) g.hud.announce('INFECTED', `${k && k !== v ? k.name + ' got you' : 'You turned'} · your kills now earn half XP`);
     else g.hud.feedText(`${v.name} was infected`, TEAMS.B.color);
     if (g.isHost) {
@@ -241,7 +269,7 @@ export class Infection {
       let surv = 0, inf = 0;
       for (const p of g.players.values()) { if (!p.alive || p.afk) continue; if (inZone(g.posOf(p))) { if (p.team === 'A') surv++; else inf++; } }
       gen.ct = inf > 0;
-      if (surv > 0 && inf === 0) gen.pr = Math.min(1, gen.pr + dt / INF.hold[st.r]);
+      this.myPr = gen.pr; if (surv > 0 && inf === 0) gen.pr = Math.min(1, gen.pr + dt / INF.hold[st.r]);
       if (gen.pr >= 1) { gen.pw = true; this._send('power'); this._fxPower(); }
     }
   }
@@ -255,8 +283,14 @@ export class Infection {
     g.net.send('ist', { r: st.r, ph: st.ph, t: r2(st.t), lz: st.lz, res: st.res, last: st.last, gen, ev, by }, to || undefined);
   }
   onState(d) {   // clients
+    const g = this.g; if (!this._got) { this._apply(d); return; } const same = d.ph === this.st.ph && d.r === this.st.r;
+    if (same && !(g._claims && g._claims.length) && this._fits(d)) this._apply(d); else g._claim(() => this._fits(d), () => this._apply(d), `round ${d.r + 1}: ${d.ph} ${(d.last && d.ph === 'post' && d.last.why) || d.ev || ''}`);
+  }
+  _apply(d) {
     const g = this.g, st = this.st, prevPh = st.ph, prevR = st.r;
     const first = !this._got; this._got = true;
+    if (d.ph !== prevPh) this._phT = g.time; if (d.r !== prevR || d.ph === 'pre') this.myPr = 0;
+    if (first && d.gen) this.myPr = d.gen.pr; if (!first && d.ph === 'post' && prevPh !== 'post' && d.last) { d.last.win = this._winners(d.last); for (const id of d.last.win) { const p = g.players.get(id); p.mpts = (p.mpts || 0) + (d.last.pts = ROUNDS[d.r].type === 'extract' ? 2 : 1); p.rw = (p.rw || 0) + 1; } }
     st.r = d.r; st.ph = d.ph; st.t = d.t; st.lz = d.lz; st.res = d.res || []; st.last = d.last;
     g.match.t = Math.max(0, d.t);
     if (d.gen) {
@@ -279,7 +313,7 @@ export class Infection {
   onNet() {}
   // the host's roster carries round points and the side each player started on
   rosterExtra(p) { return [p.mpts || 0, p.side0 || 0]; }
-  onRoster(p, x) { if (!x) return; p.mpts = x[0] || 0; p.side0 = x[1] || null; }
+  onRoster(p, x) { if (!x) return; if (this.g._late || this.st.ph !== 'live') { if (this.g._late) p.mpts = x[0] || 0; p.side0 = x[1] || null; } }
 
   // ---------------------------------------------------------------- events (every client)
   _onRound(late = false) {
@@ -492,7 +526,7 @@ export class Infection {
     const g = this.g, st = this.st, cfg = this.cfg, v = this.vis;
     if (!cfg || !v || g.match.phase !== 'play') { if (v && g.match.phase !== 'play') this._clearVis(); return; }
     const t = g.time;
-    const gen = st.gen;
+    const gen = st.gen; if (g.ref && !g.isHost && st.ph === 'live' && gen && gen.d >= INF.parts && !gen.pw) this._powering(dt);   // my own count
     v.parts.forEach((m, i) => {
       const q = gen && gen.parts[i];
       if (!q || q.s === 'in' || this.round.type !== 'generator') { m.visible = false; return; }

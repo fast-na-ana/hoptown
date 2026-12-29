@@ -134,7 +134,7 @@ export class ViewModel {
   }
   pump(dur) { if (this.current === 'shotgun') this._start('pump', dur); }
   inspect() {
-    if (this.action || this.ads > 0.2) return;
+    if (this.action || this.ads > 0.2 || (this.current === 'knife' && this.claws)) return;   // claws are part of you, there is nothing to look at
     this._start('inspect', this.current === 'knife' ? TIMES[this.blade].inspect : 2.3); return true;
   }
 

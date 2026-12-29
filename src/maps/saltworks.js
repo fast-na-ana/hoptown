@@ -9,6 +9,7 @@
 // Dynamic pieces: two switch-operated blast doors (500 HP), two destructible wall panels (400 HP) and
 // a breakable glass window looking over mid. Scale anchor: the end of B Main to B's defender choke is
 // a 15 m peek.
+import { sin } from '../exact.js';
 import { createKit, buildNav } from '../mapkit.js';
 
 export const info = { id: 'saltworks', name: 'SALTWORKS', blurb: '5v5 plant & defuse at a coastal salt works: mid courtyard, sunken B, blast doors and breakable walls.', size: 'LARGE', tags: ['5V5 PLANT', 'BLAST DOORS', 'BREAKABLES'] };
@@ -81,7 +82,7 @@ export function build(world, scene) {
   for (let i = 0; i < NX; i++) for (const k of [0, NZ - 1]) open[k * NX + i] = 0;
   for (let k = 0; k < NZ; k++) for (const i of [0, NX - 1]) open[k * NX + i] = 0;
   // roof line varies by 8 m district; taller around the A gantry
-  const hash = (a, b) => { const h = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return h - Math.floor(h); };
+  const hash = (a, b) => { const h = sin(a * 127.1 + b * 311.7) * 43758.5453; return h - Math.floor(h); };
   const district = (x, z) => { const a = Math.floor(x / 8), b = Math.floor(z / 8); return { a, b, r: hash(a, b) }; };
   const heightAt = (x, z) => {
     if (x > 24 && z < -14) return 8.6;

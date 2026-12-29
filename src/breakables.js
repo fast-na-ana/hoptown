@@ -2,8 +2,11 @@
 // The host owns their state (open / closed / broken, HP) and broadcasts changes; anyone who hits
 // one reports the damage to the host. Colliders are toggled with box.off so physics, bullets and
 // line-of-sight all follow the current state.
+// Online (game.ref) the host's changes travel in the signed record of the match (one digit per piece, see `bits`), and
+// the hits come out of everybody's shots: nobody reports damage to anybody.
 import * as THREE from 'three';
 import { sfx } from './audio.js';
+import { GRENADE } from './config.js';
 import { barrelProp, boardProp, panelProp, glassProp, doorProp, switchProp } from './props.js';
 
 export class Breakables {
@@ -98,11 +101,25 @@ export class Breakables {
     this._apply(b); this._send(b); this._fx(b);
   }
 
-  // shooter side: a bullet / blast hit this piece
-  hit(box, dmg, by = null) {
+  // ---------------------------------------------------------------- online, called by the referee
+  bits() { return this.list.map(b => (this.isSolid(b) ? '1' : b.kind === 'door' && b.state === 'broken' ? '2' : '0')).join(''); }
+  // the host changed something (id: this piece was just broken, by whom)
+  refSet(s, id, by) {
+    this.list.forEach((b, i) => {
+      const to = b.kind === 'door' ? { 1: 'closed', 2: 'broken' }[s[i]] || 'open' : s[i] === '1' ? 'intact' : 'broken'; if (to === b.state) return;
+      const back = b.state === 'broken'; b.state = to; if (to !== 'broken') b.hp = b.maxHp; if (by) b.by = by; this._apply(b, back); if (!back) this._fx(b, to === 'broken');
+    });
+  }
+  refHit(b, dmg, by) { b.hitT = this.g.time; if (this.g.isHost) this.hostDamage(b.id, dmg, by); else if (b.hp > 1) b.hp = Math.max(1, b.hp - dmg); }
+  refBlast(pos, by, radius = GRENADE.radius, dmg = 260) { this.blast(pos, radius, dmg, by, true); }
+  isBarrel(id) { const b = this.byId.get(id); return !!b && b.kind === 'barrel'; }
+  barrelAt(id) { const h = this.byId.get(id).home; return [h[0], h[1] + 0.2, h[2]]; }
+  wasHit(id) { const b = this.byId.get(id); return !!b && b.hitT !== undefined && this.g.time - b.hitT < 5; }
+
+  // shooter side: a bullet / blast hit this piece (`shown`: online, where this only has to look right)
+  hit(box, dmg, by = null, shown = false) {
     const b = box && box.brk; if (!b || !this.isSolid(b)) return;
-    if (this.g.isHost) this.hostDamage(b.id, dmg, by);
-    else if (this.g.net) { this._pend = this._pend || {}; this._pend[b.id] = (this._pend[b.id] || 0) + dmg; this._pendBy = by; }
+    if (!shown) this.hostDamage(b.id, dmg, by);
     if (b.kind === 'glass') this.g.effects.burst(b.home, 10, '#dff4ff', 3, 0.6, null, 9, 0.05);
   }
   hostDamage(id, dmg, by = null) {
@@ -110,38 +127,27 @@ export class Breakables {
     if (!b || !this.isSolid(b)) return;
     b.hp -= dmg;
     if (by) b.by = by;
-    if (b.hp <= 0) { b.hp = 0; b.state = 'broken'; b.brokenAt = this.g.time; this._apply(b); this._fx(b, true); }
-    this._send(b);
+    if (b.hp <= 0) { b.hp = 0; b.state = 'broken'; b.brokenAt = this.g.time; this._apply(b); this._fx(b, true); this._send(b); }
   }
-  blast(pos, radius, dmg, by = null) {   // grenades / the charge / barrels (host only)
-    if (!this.g.isHost) return;
+  blast(pos, radius, dmg, by = null, online = false) {   // grenades / the charge / barrels
     for (const b of this.list) {
       if (!this.isSolid(b)) continue;
       const q = [Math.max(b.min[0], Math.min(pos[0], b.max[0])), Math.max(b.min[1], Math.min(pos[1], b.max[1])), Math.max(b.min[2], Math.min(pos[2], b.max[2]))];
       const d = Math.hypot(q[0] - pos[0], q[1] - pos[1], q[2] - pos[2]);
-      if (d < radius) this.hostDamage(b.id, Math.round(dmg * (1 - d / radius) + 20), by);
+      const n = Math.round(dmg * (1 - d / radius) + 20); if (d < radius) online ? this.refHit(b, n, by) : this.hostDamage(b.id, n, by);
     }
   }
 
-  resetAll() {   // new round / new match
-    this.booms = [];
-    for (const b of this.list) { b.state = b.kind === 'door' ? 'open' : 'intact'; b.hp = b.maxHp; b.by = null; this._apply(b, true); }
-    if (this.g.isHost && this.g.net) this.g.net.send('brkall', this.snapshot());
+  resetAll(quiet = false) {   // new round / new match
+    this.booms = []; if (!quiet && this.g.ref && !this.g.isHost) return;   // online the host says when
+    for (const b of this.list) { b.state = b.kind === 'door' ? 'open' : 'intact'; b.hp = b.maxHp; b.by = null; b.hitT = undefined; this._apply(b, true); }
+    if (!quiet) this._send();
   }
-  snapshot() { return this.list.map(b => [b.id, b.state, Math.round(b.hp)]); }
-
-  _send(b) { if (this.g.net) this.g.net.send('brk', { id: b.id, s: b.state, hp: Math.round(b.hp), by: b.by || undefined }); }
-  onNet(d) {
-    const b = this.byId.get(d.id); if (!b) return;
-    const was = b.state;
-    b.state = d.s; b.hp = d.hp; if (d.by) b.by = d.by; this._apply(b);
-    if (was !== b.state) this._fx(b, b.state === 'broken');
-  }
-  onAll(arr) { for (const [id, s, hp] of arr) { const b = this.byId.get(id); if (b) { b.state = s; b.hp = hp; this._apply(b, true); } } }
+  _send(b) { if (this.g.ref && this.g.isHost) this.g._refPieces(b && b.state === 'broken' ? b.id : 0, b && b.by); }
 
   _fx(b, broke = false) {
     const g = this.g, c = b.home;
-    if (broke && b.kind === 'barrel') {   // goes up a moment later (chains run through the queue)
+    if (broke && b.kind === 'barrel') { if (g.ref) return;   // goes up a moment later (chains run through the queue)
       (this.booms || (this.booms = [])).push({ pos: [b.home[0], b.home[1] + 0.2, b.home[2]], by: b.by || null, t: g.time + 0.12 });
       return;
     }
@@ -156,10 +162,6 @@ export class Breakables {
 
   update(dt) {
     const g = this.g;
-    if (this._pend && g.time - (this._pendT || 0) > 0.1) {     // batch damage reports
-      for (const [id, d] of Object.entries(this._pend)) g.net.send('brkhit', { id, d: Math.round(d), by: this._pendBy || undefined }, g.hostId);
-      this._pend = null; this._pendT = g.time;
-    }
     if (this.booms && this.booms.length) {
       const due = this.booms.filter(x => g.time >= x.t);
       this.booms = this.booms.filter(x => g.time < x.t);

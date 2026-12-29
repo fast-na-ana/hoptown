@@ -19,7 +19,8 @@ export class SnipersOnly {
   pick(p, w) {
     const g = this.g; w = valid(w); p.scopedNext = null; if (w === valid(p.scoped)) return;
     if (!p.alive || g.time - (p.spawnT || 0) >= 6 || p.firedSinceSpawn) { p.scopedNext = w; return; }
-    p.scoped = w; p.mag[w] = g.W(p, w).mag; p.reloadUntil = 0; p.weapon = w; p.bloom = 0;
+    p.scoped = w; if (g.ref) { g._refRearm(p, w); if (p.isLocal) { g.vm.cancelReload(); g.vm.setWeapon(w); } return; }
+    p.mag[w] = g.W(p, w).mag; p.reloadUntil = 0; p.weapon = w; p.bloom = 0;
     if (p.isLocal) { g.vm.cancelReload(); g.vm.setWeapon(w); }
   }
   beforeSpawn(p) {

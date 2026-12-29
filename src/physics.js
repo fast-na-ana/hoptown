@@ -1,3 +1,4 @@
+import { hypot } from './exact.js';
 // Axis-aligned box world: collision, raycasts and a small uniform grid for speed.
 
 export class World {
@@ -127,7 +128,7 @@ export class World {
 
   lineOfSight(a, b, all = false) {
     const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
-    const len = Math.hypot(dx, dy, dz);
+    const len = hypot(dx, dy, dz);
     if (len < 1e-6) return true;
     const h = this.raycast(a[0], a[1], a[2], dx / len, dy / len, dz / len, len, all);
     return !h;

@@ -1,5 +1,6 @@
 // Shared movement simulation for the local player and bots.
 // Quake-style ground/air acceleration (bunny hops + air strafing), double jump, slide.
+import { sin, cos, hypot } from './exact.js';
 import { MOVE, PLAYER } from './config.js';
 
 export function makeMoveState(pos = [0, 0, 0]) {
@@ -63,11 +64,11 @@ function accelerate(vel, wx, wz, wishSpeed, accel, dt) {
 
 export function stepMovement(s, inp, dt, world) {
   s.events.length = 0;
-  const sy = Math.sin(inp.yaw), cy = Math.cos(inp.yaw);
+  const sy = sin(inp.yaw), cy = cos(inp.yaw);
   // camera looks down -Z at yaw 0
   const fx = -sy, fz = -cy, rx = cy, rz = -sy;
   let wx = fx * inp.fwd + rx * inp.right, wz = fz * inp.fwd + rz * inp.right;
-  const wl = Math.hypot(wx, wz);
+  const wl = hypot(wx, wz);
   if (wl > 1e-6) { wx /= wl; wz /= wl; } else { wx = 0; wz = 0; }
 
   const jumpPressed = inp.jump && !s.jumpPrev;
@@ -77,7 +78,7 @@ export function stepMovement(s, inp, dt, world) {
   if (!inp.crouch) s.slideArmed = false;
   s.slideCd = Math.max(0, s.slideCd - dt);
 
-  const hspeed = Math.hypot(s.vel[0], s.vel[2]);
+  const hspeed = hypot(s.vel[0], s.vel[2]);
 
   // --- slide start
   if (s.onGround && !s.sliding && s.slideArmed && s.slideCd <= 0 && hspeed > MOVE.slideMinSpeed) {
@@ -148,7 +149,7 @@ export function stepMovement(s, inp, dt, world) {
 
   // --- friction
   if (s.onGround && !jumped) {
-    const sp = Math.hypot(s.vel[0], s.vel[2]);
+    const sp = hypot(s.vel[0], s.vel[2]);
     if (sp > 0) {
       const fr = s.sliding ? MOVE.slideFriction : MOVE.friction;
       const control = s.sliding ? sp : Math.max(sp, MOVE.stopSpeed);
@@ -173,13 +174,13 @@ export function stepMovement(s, inp, dt, world) {
     accelerate(s.vel, wx, wz, MOVE.airWishCap, MOVE.airAccel, dt);
     // gentle air control when holding forward without strafing
     if (inp.fwd > 0 && Math.abs(inp.right) < 0.01 && s.kickT <= 0) {
-      const sp = Math.hypot(s.vel[0], s.vel[2]);
+      const sp = hypot(s.vel[0], s.vel[2]);
       if (sp > 0.5) {
         const dot = (s.vel[0] * wx + s.vel[2] * wz) / sp;
         if (dot > 0) {
           const k = MOVE.airControlFwd * dot * dot * dt;
           let nx = s.vel[0] / sp + wx * k, nz = s.vel[2] / sp + wz * k;
-          const nl = Math.hypot(nx, nz);
+          const nl = hypot(nx, nz);
           s.vel[0] = nx / nl * sp; s.vel[2] = nz / nl * sp;
         }
       }
@@ -221,7 +222,7 @@ export function stepMovement(s, inp, dt, world) {
   }
 
   // --- clamp horizontal speed
-  const hs = Math.hypot(s.vel[0], s.vel[2]);
+  const hs = hypot(s.vel[0], s.vel[2]);
   if (hs > MOVE.maxHorizSpeed) { const k = MOVE.maxHorizSpeed / hs; s.vel[0] *= k; s.vel[2] *= k; }
 
   // --- collide & move
@@ -244,8 +245,8 @@ export function stepMovement(s, inp, dt, world) {
     const rx2 = world.sweepAxis(b0, b1, 0, dx);
     const rz2 = world.sweepAxis(b0, b1, 2, dz);
     const down = world.sweepAxis(b0, b1, 1, -up.moved);
-    const d1 = Math.hypot(a0[0] - mn[0], a0[2] - mn[2]);
-    const d2 = Math.hypot(b0[0] - mn[0], b0[2] - mn[2]);
+    const d1 = hypot(a0[0] - mn[0], a0[2] - mn[2]);
+    const d2 = hypot(b0[0] - mn[0], b0[2] - mn[2]);
     // only accept if we land on something (down hit) or were airborne going down
     if (d2 > d1 + 1e-4 && (down.hit || !wasGround)) {
       useMin = b0; useMax = b1; hitX = rx2.hit; hitZ = rz2.hit;

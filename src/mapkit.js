@@ -1,5 +1,6 @@
 // Shared map-building kit: box geometry with world-space UVs, point-symmetric placement,
 // walls with openings, props, nav graph builder, AFK box and final mesh assembly.
+import { sin, cos, hypot } from './exact.js';
 import * as THREE from 'three';
 import { getTexture } from './textures.js';
 import { pixMat, TPM, BUILD } from './gfx.js';
@@ -94,7 +95,7 @@ class GeoBucket {
     const s = this.s;
     this.boxes.push([min, max]);
     // 'fit' materials (crates) show the whole pattern on every face instead of world-space tiling
-    const fitUV = (p) => { const w = Math.hypot(p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]), h = Math.hypot(p[3][0] - p[0][0], p[3][1] - p[0][1], p[3][2] - p[0][2]); const a = this.px * Math.max(1, Math.round(w / this.fit)), b = this.px * Math.max(1, Math.round(h / this.fit)); return [[0, 0], [a, 0], [a, b], [0, b]]; };
+    const fitUV = (p) => { const w = hypot(p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]), h = hypot(p[3][0] - p[0][0], p[3][1] - p[0][1], p[3][2] - p[0][2]); const a = this.px * Math.max(1, Math.round(w / this.fit)), b = this.px * Math.max(1, Math.round(h / this.fit)); return [[0, 0], [a, 0], [a, b], [0, b]]; };
     const face = (p, n, uvs) => this.faces.push({ p, n, uv: this.fit ? fitUV(p) : uvs.map(u => [u[0] * s, u[1] * s]), o: false });
     face([[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], [1, 0, 0], [[-z1, y0], [-z0, y0], [-z0, y1], [-z1, y1]]);
     face([[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], [-1, 0, 0], [[z0, y0], [z1, y0], [z1, y1], [z0, y1]]);
@@ -105,7 +106,7 @@ class GeoBucket {
   }
   // box rotated about Y by `yaw` (world = c + R·local), UVs in the box's own frame
   addOBox(c, h, yaw) {
-    const s = this.s, cs = Math.cos(yaw), sn = Math.sin(yaw);
+    const s = this.s, cs = cos(yaw), sn = sin(yaw);
     this.oboxes.push([c, h, yaw]);
     const W = (lx, ly, lz) => [c[0] + lx * cs - lz * sn, c[1] + ly, c[2] + lx * sn + lz * cs];
     const N = (lx, lz) => [lx * cs - lz * sn, 0, lx * sn + lz * cs];
@@ -127,7 +128,7 @@ function buildFaces(faces, env, cell) {
   const L = (a, b, t) => a + (b - a) * t;
   for (const f of faces) {
     const [p0, p1, p2, p3] = f.p;
-    const lu = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]), lv = Math.hypot(p3[0] - p0[0], p3[1] - p0[1], p3[2] - p0[2]);
+    const lu = hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]), lv = hypot(p3[0] - p0[0], p3[1] - p0[1], p3[2] - p0[2]);
     const isFar = far(f.p);
     const nu = isFar || lu < 0.7 ? 1 : Math.min(48, Math.ceil(lu / cell)), nv = isFar || lv < 0.7 ? 1 : Math.min(48, Math.ceil(lv / cell));
     const at = (s, t) => [0, 1, 2].map(k => L(L(p0[k], p1[k], s), L(p3[k], p2[k], s), t));
@@ -194,7 +195,7 @@ export function shadowCaster({ boxes, oboxes }) {
   let k = 0;
   const put = (f) => { for (let v = 0; v < 8; v++) { const [x, y, z] = f(v & 1, (v >> 1) & 1, (v >> 2) & 1); pos[k * 24 + v * 3] = x; pos[k * 24 + v * 3 + 1] = y; pos[k * 24 + v * 3 + 2] = z; } for (let i = 0; i < 36; i++) idx[k * 36 + i] = k * 8 + I[i]; k++; };
   for (const [a, b] of boxes) put((x, y, z) => [x ? b[0] : a[0], y ? b[1] : a[1], z ? b[2] : a[2]]);
-  for (const [c, h, yaw] of oboxes) { const cs = Math.cos(yaw), sn = Math.sin(yaw); put((x, y, z) => { const lx = x ? h[0] : -h[0], lz = z ? h[2] : -h[2]; return [c[0] + lx * cs - lz * sn, c[1] + (y ? h[1] : -h[1]), c[2] + lx * sn + lz * cs]; }); }
+  for (const [c, h, yaw] of oboxes) { const cs = cos(yaw), sn = sin(yaw); put((x, y, z) => { const lx = x ? h[0] : -h[0], lz = z ? h[2] : -h[2]; return [c[0] + lx * cs - lz * sn, c[1] + (y ? h[1] : -h[1]), c[2] + lx * sn + lz * cs]; }); }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1));
   return g;
@@ -212,7 +213,7 @@ export function tp(rot, p) { return rot === 2 ? [-p[0], p[1], -p[2]] : rot === '
 
 // Cover a rotated rectangle (in XZ) with thin axis-aligned strips so the AABB physics world can collide with it.
 export function rasterRect(c, hx, hz, yaw, step = 0.25) {
-  const cs = Math.cos(yaw), sn = Math.sin(yaw);
+  const cs = cos(yaw), sn = sin(yaw);
   const pts = [[hx, hz], [hx, -hz], [-hx, -hz], [-hx, hz]].map(([x, z]) => [c[0] + x * cs - z * sn, c[2] + x * sn + z * cs]);
   const ex = Math.max(...pts.map(p => p[0])) - Math.min(...pts.map(p => p[0]));
   const ez = Math.max(...pts.map(p => p[1])) - Math.min(...pts.map(p => p[1]));
@@ -368,7 +369,7 @@ export function createKit(world) {
   // Hollow box truck parked at an angle: walk in through the open back or the kerb-side door,
   // peek through the window slot on the far side. Local u = length (cab at +u), w = width.
   function atruck(cx, cz, yaw, cabMat = 'truckRed', stripe = 'orange', bodyMat = 'cream') {
-    const cs = Math.cos(yaw), sn = Math.sin(yaw);
+    const cs = cos(yaw), sn = sin(yaw);
     const P = (u0, u1, w0, w1, y0, y1, mat, collide = true) => {
       const uc = (u0 + u1) / 2, wc = (w0 + w1) / 2;
       B.obox([cx + uc * cs - wc * sn, (y0 + y1) / 2, cz + uc * sn + wc * cs], [(u1 - u0) / 2, (y1 - y0) / 2, (w1 - w0) / 2], yaw, mat, collide);
@@ -473,14 +474,14 @@ export function createKit(world) {
     if (trees || palmsToo) {
       for (let i = 0; i < 26; i++) {
         const ang = rnd() * Math.PI * 2, rx = ix + 4 + rnd() * 18, rz = iz + 4 + rnd() * 18;
-        const p = [Math.cos(ang) * rx, 0, Math.sin(ang) * rz];
+        const p = [cos(ang) * rx, 0, sin(ang) * rz];
         if (Math.abs(p[0]) < ix + 2 && Math.abs(p[2]) < iz + 2) continue;
         if (palmsToo) palms.push({ p: [p[0], 5 + rnd() * 2, p[2]], seed: rnd() * 6, trunk: true });
         else canopies.push([p[0], 4 + rnd() * 1.5, p[2]]);
         if (!palmsToo) B.visual([p[0] - 0.3, -0.06, p[2] - 0.3], [p[0] + 0.3, 3.4, p[2] + 0.3], 'trunk');
       }
     }
-    for (let i = 0; i < 9; i++) { const ang = i / 9 * Math.PI * 2 + rnd() * 0.4; hills.push([Math.cos(ang) * hillsAt * (1 + rnd() * 0.25), Math.sin(ang) * hillsAt * (0.85 + rnd() * 0.25), 22 + rnd() * 16, 9 + rnd() * 10]); }
+    for (let i = 0; i < 9; i++) { const ang = i / 9 * Math.PI * 2 + rnd() * 0.4; hills.push([cos(ang) * hillsAt * (1 + rnd() * 0.25), sin(ang) * hillsAt * (0.85 + rnd() * 0.25), 22 + rnd() * 16, 9 + rnd() * 10]); }
     B.rot = r;
   }
 
@@ -546,7 +547,7 @@ export function createKit(world) {
     const add = (a, b, m) => bucket(m).addBox(a, b), addO = (c, h, y, m) => bucket(m).addOBox(c, h, y);
     for (const c of canopies) treeBlocks(add, c[0], c[1] + 0.2, c[2], rnd, 'leaf', 0.95 + rnd() * 0.2);
     for (const { p, seed, trunk } of palms) {
-      if (trunk) for (let k = 0; k < 4; k++) { const o = Math.round(Math.sin(k * 0.9 + seed) * 2) / 8; add([p[0] - 0.22 + o, p[1] * k / 4 - 0.1, p[2] - 0.22], [p[0] + 0.22 + o, p[1] * (k + 1) / 4, p[2] + 0.22], 'trunk'); }
+      if (trunk) for (let k = 0; k < 4; k++) { const o = Math.round(sin(k * 0.9 + seed) * 2) / 8; add([p[0] - 0.22 + o, p[1] * k / 4 - 0.1, p[2] - 0.22], [p[0] + 0.22 + o, p[1] * (k + 1) / 4, p[2] + 0.22], 'trunk'); }
       palmBlocks(add, addO, p[0], p[1], p[2], rnd, seed);
     }
     for (const [x, z, r, h] of hills) hillBlocks(add, x, z, r, h, rnd, opts.hill || 'hill');
@@ -572,7 +573,7 @@ export function createKit(world) {
     let lamps = null;
     if (opts.lampK) {
       lamps = [];
-      for (const l of lampPos) if (!lamps.some(o => Math.hypot(o[0] - l[0], o[1] - l[1], o[2] - l[2]) < 1.3)) lamps.push([...l, opts.lampR || 9.5, 1]);
+      for (const l of lampPos) if (!lamps.some(o => hypot(o[0] - l[0], o[1] - l[1], o[2] - l[2]) < 1.3)) lamps.push([...l, opts.lampR || 9.5, 1]);
     }
     const key = hashFaces(buckets) + '|' + (opts.lampK || 0);
     let cached = bakeCache.get(key);
@@ -620,7 +621,7 @@ export function createKit(world) {
       if (!v) cells.set(k, v = [skyAt(S, x, y, z), lampsAt(S, lamps, [x, y, z])]);
       return v;
     };
-    const sl = Math.hypot(...sunOff), sd = sunOff.map(v => v / sl);
+    const sl = hypot(...sunOff), sd = sunOff.map(v => v / sl);
     group.userData.sunAt = (x, y, z) => !S.blocked(x, y, z, sd[0], sd[1], sd[2], 90);
     scene.add(group);
     return { group, padRings };
@@ -660,7 +661,7 @@ export function buildNav(world, { half, centre = {}, links = [], oneWay = [], ma
   for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
     const a = nodes[i].p, b = nodes[j].p;
     if (Math.abs(a[1] - b[1]) > 0.45) continue;
-    const d = Math.hypot(a[0] - b[0], a[2] - b[2]);
+    const d = hypot(a[0] - b[0], a[2] - b[2]);
     if (d > maxLink || d < 0.01) continue;
     if (skip(nodes[i].id) || skip(nodes[j].id)) continue;
     let ok = true;

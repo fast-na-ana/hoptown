@@ -32,6 +32,8 @@ import { loadoutHtml, LOADOUT_KEYS } from './panels.js';
 import { effectiveWeapon } from './attachments.js';
 import { view } from './view.js';
 import { MapVote } from './mapvote.js';
+import { clockwork } from './ref.js';
+import { online } from './online.js';
 
 // What other players' computers send ends up on screen, so it must not be able to bring markup into the page: colours
 // have to be colours and the text in state messages loses its brackets and quotes (names are escaped where they are shown).
@@ -41,7 +43,7 @@ const plain = (v) => typeof v === 'string' ? v.replace(/[<>"'&]/g, '') : Array.i
 // sheet materials bullets go through (with reduced damage)
 const PENETRABLE = new Set(['plywood', 'drywall', 'bglass']);
 
-const now = () => performance.now() / 1000;
+const now = () => clockwork.wall();
 const r2 = (v) => Math.round(v * 100) / 100;
 
 // background sound bed and how reverberant each map is
@@ -52,7 +54,7 @@ export class Game {
     this.renderer = renderer;
     this.opts = opts;
     this.settings = opts.settings;
-    this.net = opts.net || null;
+    this.net = opts.net || null; this.ref = null;   // online: the referee (see ref.js, online.js)
     this.selfId = this.net ? this.net.selfId : 'local';
     this.hostId = this.selfId;
     this.time = 0;
@@ -141,7 +143,7 @@ export class Game {
   ctl(name, ...a) { const c = this.modeCtl; return c && c[name] ? c[name](...a) : undefined; }
   refreshAttachments() {
     for (const w of GUNS) this.vm.setAttachments(w, this.local.att && this.local.att[w]);
-    const s = JSON.stringify(packKit(this.finish, this.melee_, this.local.att)); if (s !== this._kitSent) { this._kitSent = s; this.myKit = readKit(JSON.parse(s)); this._kitNews = true; }   // tell the others right away
+    const s = JSON.stringify(packKit(this.finish, this.melee_, this.local.att)); if (s !== this._kitSent) { this._kitSent = s; this.myKit = readKit(JSON.parse(s)); this._kitNews = true; this.local.kitTold = false; }   // tell the others right away
   }
   // ---- what everybody's weapons look like (finish, melee weapon, fitted parts)
   get finish() { return this._finish || this.opts.finish || 'factory'; }
@@ -167,7 +169,7 @@ export class Game {
   // Infection lets survivors run to their positions first, but the guns stay cold until the round is live
   heldFire(p) { return this.frozenFor(p) || !!this.ctl('holdFire', p); }
   // weapon stats with the player's attachments folded in
-  W(p, id = p.weapon) { const a = p.att && p.att[id]; return a ? effectiveWeapon(id, a) : WEAPONS[id]; }
+  W(p, id = p.weapon) { const t = this.ref && this.ref.T.get(p.id); if (t) return this.ref.W(t, id); const a = p.att && p.att[id]; return a ? effectiveWeapon(id, a) : WEAPONS[id]; }
   speedMulOf(p) { return (p.weapon === 'knife' ? this.meleeOf(p).speedMul : (this.W(p).speedMul || 1)) * (this.ctl('speedMul', p) || 1); }
   get isHost() { return this.hostId === this.selfId; }
   get teams() { return MODES[this.mode].teams; }
@@ -189,6 +191,7 @@ export class Game {
     if (this.plant) return;
     if (p.alive && this.time - (p.spawnT || 0) < 6 && !p.firedSinceSpawn) {
       p.loadout = next; p.pendingLoadout = null;
+      if (this.ref) { this._refRearm(p); if (p.isLocal) { this.vm.cancelReload(); this.vm.setWeapon(p.weapon); } return; }
       for (const w of GUNS) p.mag[w] = this.W(p, w).mag;
       p.reloadUntil = 0;
       const w = next.primary;
@@ -245,7 +248,7 @@ export class Game {
     p.team = team;
     if (p.avatar) this._newAvatar(p);
     if (p.isLocal && had && this.teams) this.hud.announce(`YOU ARE ${TEAMS[team].name}`, 'Team changed');
-    if (this.simulatedHere(p) && had && this.teams && p.alive && !p.afk) this.spawn(p);
+    if (this.simulatedHere(p) && had && this.teams && p.alive && !p.afk && !(this.ref && this.refRounds)) this.spawn(p);   // (in a mode with rounds the next one is about to start anyway)
   }
 
   _pickTeam(exclude) {
@@ -320,7 +323,7 @@ export class Game {
     const f = this.flags[t];
     f.state = state; f.carrier = carrier || null; f.dropT = 0;
     if (pos) f.pos = [...pos];
-    if (ev) this._flagEvent(t, ev, by);
+    if (ev) { this._flagScore(t, ev, by); this._flagEvent(t, ev, by); }
     if (this.net && this.isHost) this.net.send('flag', { t, s: state, p: f.pos.map(r2), c: f.carrier, ev, by });
   }
 
@@ -334,7 +337,6 @@ export class Game {
         // capture: carrier reaches own base while own flag is home
         const own = this.flags[c.team], ob = this.map.flags[c.team], cp = this.posOf(c);
         if (own.state === 'home' && Math.hypot(cp[0] - ob[0], cp[2] - ob[2]) < FLAG.capture && Math.abs(cp[1] - ob[1]) < 2) {
-          this.teamScore[c.team]++; c.score += FLAG.scoreCapture; c.caps = (c.caps || 0) + 1;
           this._setFlag(t, 'home', base, null, 'capture', c.id);
           this._sendMatch();
           if (this.match.killLimit && this.teamScore[c.team] >= this.match.killLimit) this._endRound();
@@ -346,8 +348,8 @@ export class Game {
         if (!p.alive || p.afk || !p.team) continue;
         const pp = this.posOf(p);
         if (Math.hypot(pp[0] - f.pos[0], pp[2] - f.pos[2]) > FLAG.touch || Math.abs(pp[1] - f.pos[1]) > 2) continue;
-        if (p.team !== t) { if (!this.carrying(p)) { p.score += FLAG.scorePickup; this._setFlag(t, 'carried', f.pos, p.id, 'take', p.id); break; } }
-        else if (f.state === 'dropped') { p.score += FLAG.scoreReturn; this._setFlag(t, 'home', base, null, 'return', p.id); break; }
+        if (p.team !== t) { if (!this.carrying(p)) { this._setFlag(t, 'carried', f.pos, p.id, 'take', p.id); break; } }
+        else if (f.state === 'dropped') { this._setFlag(t, 'home', base, null, 'return', p.id); break; }
       }
     }
     if (this.net && this.time - (this._lastFlagSync || 0) > 1) {
@@ -372,6 +374,7 @@ export class Game {
   // ---------------------------------------------------------------- map / mode switching
   // carry: the round number to go on with after a map vote (wins stay); 0 starts afresh
   applyMatchSettings(mapId, mode, broadcast = false, rules = null, carry = 0) {
+    if (this.ref) this.ref.halted = true;   // this match is over; the host is about to announce the next one
     const mapChanged = mapId !== this.mapId;
     const modeChanged = mode !== this.mode;
     this.mode = MODES[mode] ? mode : 'ffa';
@@ -451,7 +454,7 @@ export class Game {
     const p = {
       id, name, color, isBot, isLocal, owner, team, skin,
       ms: (isLocal || (isBot && owner === this.selfId)) ? makeMoveState([0, 0, 0]) : null,
-      prevPos: [0, 0, 0], rpos: [0, -50, 0], rvel: [0, 0, 0], rc: false, rg: true, snaps: [],
+      prevPos: [0, 0, 0], rpos: [0, -50, 0], rvel: [0, 0, 0], rc: false, rg: true,
       yaw: 0, pitch: 0, hp: PLAYER.maxHealth, alive: false, respawnAt: 0, protectUntil: 0,
       weapon: 'rifle', mag: Object.fromEntries(GUNS.map(w => [w, WEAPONS[w].mag])), reloadUntil: 0, nextShot: 0, bloom: 0,
       loadout: { ...DEFAULT_LOADOUT }, pendingLoadout: null,
@@ -469,6 +472,7 @@ export class Game {
     const p = this.players.get(id);
     if (!p) return;
     if (p.avatar) p.avatar.dispose(this.scene);
+    if (this.ref && !p.isLocal) this.ref.drop(id);
     this.players.delete(id);
     this.bots = this.bots.filter(b => b.p.id !== id);
   }
@@ -511,6 +515,7 @@ export class Game {
   _planSpots() { this._spotOrder(this.map.spawns); if (this.map.teamSpawns) for (const t of ['A', 'B']) this._spotOrder(this.map.teamSpawns[t]); }
   // Spots go out by player id, and every client works out the same list, so online players never share one.
   _lineUp() {
+    if (this.ref && this.ref.halted) return;
     const groups = new Map();
     for (const p of [...this.players.values()].sort((a, b) => (a.id < b.id ? -1 : 1))) {
       if (p.afk) { if (this.simulatedHere(p)) this.spawn(p); continue; }
@@ -523,6 +528,8 @@ export class Game {
   }
 
   spawn(p, at = null) {
+    if (this.ref && this.plant && !p.afk && this.match.phase === 'play' && this.plant.ph !== 'buy') { p.alive = false; p.respawnAt = Infinity; return; }   // one life a round
+    if (this.ref && (this.ref.halted || (this.teams && !p.team && !p.afk) || this.ctl('cantSpawn', p))) { p.alive = false; p.respawnAt = this.time + 0.1; return; }   // online: the host hands out the teams first
     const enemies = [...this.players.values()].filter(o => o !== p && o.alive && !o.afk && this.isEnemy(o, p));
     const scored = at ? null : this.spawnPool(p).map(s => {
       let d = 60;
@@ -536,13 +543,13 @@ export class Game {
     }).sort((a, b) => b.d - a.d);
     const s = at || scored[Math.floor(Math.random() * Math.min(3, scored.length))].s;
     const spot = findFreeSpot(this.world, s) || s;
-    p.ms.pos[0] = spot[0]; p.ms.pos[1] = spot[1]; p.ms.pos[2] = spot[2];
-    p.ms.vel = [0, 0, 0]; p.ms.onGround = false; p.ms.sliding = false; p.ms.crouching = false; p.ms.height = PLAYER.height;
+    if (!this.ref) { p.ms.pos[0] = spot[0]; p.ms.pos[1] = spot[1]; p.ms.pos[2] = spot[2]; p.ms.vel = [0, 0, 0]; p.ms.onGround = false; p.ms.sliding = false; p.ms.crouching = false; p.ms.height = PLAYER.height; }
     p.prevPos = [...p.ms.pos];
     p.maxHp = this.ctl('maxHp', p) || PLAYER.maxHealth;
     p.hp = p.maxHp; p.alive = true; p.protectUntil = p.afk ? Infinity : this.plant ? 0 : this.time + PLAYER.spawnProtect;
     if (p.pendingLoadout && !this.plant) { p.loadout = p.pendingLoadout; p.pendingLoadout = null; }
     this.ctl('beforeSpawn', p);
+    if (this.ref) { this._refSpawn(p, spot); p.prevPos = [...p.ms.pos]; }
     for (const w of GUNS) p.mag[w] = this.W(p, w).mag;
     p.spray = 0; p.burstN = 0; p.reloadUntil = 0; p.bloom = 0; p.spawnT = this.time; p.firedSinceSpawn = false;
     p.nades = GRENADE.max; p.nadeT = 0; p.blinkCd = 0; p.blink = null; p.weapon = this.ownedWeapons(p)[0]; p.armour = 0;
@@ -558,7 +565,6 @@ export class Game {
       this.hud.setSlots(this.ownedWeapons(p));
       this.hud.death(null);
     }
-    if (this.net) this.net.send('spawn', { id: p.id, p: spot.map(r2) });
   }
 
   // ---------------------------------------------------------------- bots
@@ -580,7 +586,7 @@ export class Game {
       this.spawn(p);
     }
     while (mine.length > want) { const b = mine.pop(); this.removePlayer(b.p.id); }
-    if (this.teams) this._balanceTeams();
+    if (this.teams) this._balanceTeams(); else if (this.net) this._sendRoster();
   }
 
   setBotCount(n) { this.botCount = n; this._ensureBots(); }
@@ -659,18 +665,20 @@ export class Game {
   }
 
   // Hitscan shot (or a spread of pellets). Returns {target, head, point} of the first ray.
-  fire(p, yaw, pitch, adsAmt, muzzle) {
-    const W = this.W(p);
-    if (W.shells && this.time < p.reloadUntil) { p.reloadUntil = 0; if (p.isLocal) this.vm.cancelReload(); }
-    const eye = this.eyeOf(p);
-    const spread = this.spreadFor(p, adsAmt);
+  // Online the referee works out the shot (`shot`); then this only shows it.
+  fire(p, yaw, pitch, adsAmt, muzzle, shot = null) {
+    if (this.ref && !shot) return this._refFire(p, yaw, pitch, adsAmt, muzzle);
+    const W = shot ? shot.W : this.W(p), gun = shot ? shot.w : p.weapon;
+    if (!shot && W.shells && this.time < p.reloadUntil) { p.reloadUntil = 0; if (p.isLocal) this.vm.cancelReload(); }
+    const eye = shot ? shot.eye : this.eyeOf(p);
+    const spread = shot ? 0 : this.spreadFor(p, adsAmt);
     const d0 = this.forward(yaw, pitch);
     const n = W.pellets || 1;
     const from = muzzle || (p.avatar && p.avatar.root.visible ? p.avatar.muzzleWorld().toArray() : eye);   // only where the tracer is drawn from
     const ends = [], hits = new Map();
     let first = null;
     for (let i = 0; i < n; i++) {
-      const d = this._jitter(d0, n > 1 ? spread + W.pelletCone : spread);
+      const d = shot ? shot.rays[i].d : this._jitter(d0, n > 1 ? spread + W.pelletCone : spread);
       const r = this._trace(p, eye, d);
       if (!first) first = r;
       ends.push(r.point);
@@ -679,7 +687,7 @@ export class Game {
         const pin = [r.eye[0] + r.d[0] * l.tIn, r.eye[1] + r.d[1] * l.tIn, r.eye[2] + r.d[2] * l.tIn];
         const pout = [r.eye[0] + r.d[0] * l.tOut, r.eye[1] + r.d[1] * l.tOut, r.eye[2] + r.d[2] * l.tOut];
         this.effects.impact(pin, l.normal, l.box.mat, n > 1 ? 0.4 : 0.8);
-        if (l.box.brk) { this.brk.hit(l.box, W.damage, p.id); continue; }
+        if (l.box.brk) { this.brk.hit(l.box, W.damage, p.id, !!shot); continue; }
         this.effects.hole(pin, l.normal, n > 1 ? 0.6 : 0.9);
         this.effects.hole(pout, l.normal.map(v => -v), n > 1 ? 0.6 : 0.9);
         if (n === 1) this.effects.burst(pout, 4, '#d8c49a', 2.2, 0.4, r.d, 8, 0.05);
@@ -692,33 +700,32 @@ export class Game {
         const h = hits.get(r.target) || { dmg: 0, head: false, point: r.point };
         h.dmg += dmg; h.head = h.head || r.head; hits.set(r.target, h);
       } else if (r.wh && r.wh.box.tag !== 'invisible') {
-        this.effects.impact(r.point, r.wh.normal, r.wh.box.mat, n > 1 ? 0.5 : W.heavy || p.weapon === 'sniper' ? 1.6 : 1);
-        if (r.wh.box.brk) this.brk.hit(r.wh.box, W.damage, p.id);
-        else if (r.wh.box.tag !== 'angled') this.effects.hole(r.point, r.wh.normal, p.weapon === 'sniper' || W.heavy ? 1.5 : p.weapon === 'pistol' ? 0.85 : n > 1 ? 0.6 : 1);
+        this.effects.impact(r.point, r.wh.normal, r.wh.box.mat, n > 1 ? 0.5 : W.heavy || gun === 'sniper' ? 1.6 : 1);
+        if (r.wh.box.brk) this.brk.hit(r.wh.box, W.damage, p.id, !!shot);
+        else if (r.wh.box.tag !== 'angled') this.effects.hole(r.point, r.wh.normal, gun === 'sniper' || W.heavy ? 1.5 : gun === 'pistol' ? 0.85 : n > 1 ? 0.6 : 1);
       }
     }
-    p.mag[p.weapon]--;
+    if (!shot) { p.mag[p.weapon]--;
     p.nextShot = Math.max(p.nextShot + W.interval, this.time + W.interval * 0.5);
-    if (p.nextShot < this.time) p.nextShot = this.time + W.interval;
-    if (W.burst) {   // three-round burst: queue the rest of the burst, then a pause
+    if (p.nextShot < this.time) p.nextShot = this.time + W.interval; }
+    if (W.burst && !shot) {   // three-round burst: queue the rest of the burst, then a pause
       p.burstN = (p.burstN || 0) + 1;
       if (p.burstN >= W.burst || p.mag[p.weapon] <= 0) { p.burstN = 0; p.nextShot = this.time + W.interval + W.burstDelay; }
     }
-    p.bloom = Math.min(W.bloomMax, p.bloom + W.bloomPerShot);
+    if (!shot) p.bloom = Math.min(W.bloomMax, p.bloom + W.bloomPerShot);
     p.protectUntil = 0; p.firedSinceSpawn = true;
 
     if (n === 1 && !W.suppressed) this.effects.tracer(from, first.point);
-    const left = p.mag[p.weapon], few = Math.ceil(W.mag * 0.25);
-    sfx.shot(p.weapon, p.isLocal ? null : this.posOf(p), W.suppressed, p.isLocal && W.mag > 6 && left < few ? 1 - left / few : 0);
+    const left = p.mag[gun], few = Math.ceil(W.mag * 0.25);
+    sfx.shot(gun, p.isLocal ? null : this.posOf(p), W.suppressed, p.isLocal && W.mag > 6 && left < few ? 1 - left / few : 0);
     if (!p.isLocal) this._whiz(from, first.point);
     if (!p.isLocal && p.avatar) { if (!W.suppressed) this.effects.muzzleFlash(from, (W.heavy || n > 1 ? 0.8 : 0.5) * (W.flashMul ?? 1)); p.avatar.shoot(); }
-    for (const [t, h] of hits) {
+    if (!shot) for (const [t, h] of hits) {
       if (!t.isLocal) { this.effects.blood(h.point, t.color); if (t.avatar) t.avatar.hurt(this.posOf(p)); }
       this.applyHit(p, t, Math.round(h.dmg), h.head, p.weapon);
     }
-    this.killcam.shot(p.id, from, ends, p.weapon, !!W.suppressed);
-    if (this.net && (p.isLocal || p.isBot)) this.net.send('shot', { id: p.id, o: from.map(r2), e: ends[0].map(r2), es: n > 1 ? ends.slice(1).map(e => e.map(r2)) : undefined, w: p.weapon, s: W.suppressed ? 1 : undefined });
-    if (p.mag[p.weapon] <= 0) this.reload(p);
+    this.killcam.shot(p.id, from, ends, gun, !!W.suppressed);
+    if (!shot && p.mag[p.weapon] <= 0) this.reload(p);
     return { target: first.target, head: first.head, point: first.point };
   }
 
@@ -767,7 +774,7 @@ export class Game {
     if (W.melee) return;
     p.burstN = 0;
     if (p.mag[p.weapon] >= W.mag || this.time < p.reloadUntil || !p.alive) return;
-    let dur = W.reload, shells = 0;
+    let dur = W.reload, shells = 0; if (this.ref) this.ref.act(this.ref.body(p.id), ['R']);
     if (W.shells) { shells = W.mag - p.mag[p.weapon]; dur = W.reloadStart + shells * W.reload + W.reloadEnd; p.reloadStart = this.time; p.reloadBase = p.mag[p.weapon]; }
     p.reloadUntil = this.time + dur; p.reloadDur = dur;
     p.reloadWeapon = p.weapon;
@@ -777,6 +784,7 @@ export class Game {
   switchWeapon(p, id) {
     if (p.weapon === id || !p.alive || !this.ownedWeapons(p).includes(id)) return;
     if (this.time < p.reloadUntil) { p.reloadUntil = 0; if (p.isLocal) this.vm.cancelReload(); }
+    if (this.ref) this._act(p, ['W', id]);
     p.weapon = id;
     p.nextShot = Math.max(p.nextShot, this.time + 0.22);
     p.bloom = 0; p.burstN = 0;
@@ -785,6 +793,7 @@ export class Game {
 
   melee(p, yaw, pitch) {
     if (!p.alive || this.time < p.nextMelee || this.match.phase === 'end' || this.heldFire(p)) return false;
+    if (this.ref) return this._refMelee(p, yaw, pitch);
     const M = this.meleeOf(p), range = M.range + (p.weapon === 'knife' ? 0 : this.W(p).reach || 0);   // a blade under the barrel adds reach to a quick melee
     p.nextMelee = this.time + M.cooldown;
     p.nextShot = Math.max(p.nextShot, this.time + (p.weapon === 'knife' ? 0 : 0.32));
@@ -808,7 +817,6 @@ export class Game {
     const kind = this.meleeIcon(p); sfx.swing(p.isLocal ? null : this.posOf(p), kind);
     if (!p.isLocal && p.avatar) p.avatar.melee();
     this.killcam.swing(p.id);
-    if (this.net && (p.isLocal || p.isBot)) this.net.send('melee', { id: p.id });
     if (best) {
       const bp = this.posOf(best);
       this.effects.blood([bp[0], bp[1] + 1.1, bp[2]], best.color); if (best.avatar) best.avatar.hurt(this.posOf(p));
@@ -829,8 +837,6 @@ export class Game {
     sfx.clang(p.isLocal ? null : q, kind, surfaceOf(h.box.mat)); if (p.isLocal) this.vm.meleeHit(false);
   }
 
-  ownsDamage(target) { return target.isLocal || (target.isBot && target.owner === this.selfId); }
-
   applyHit(shooter, target, dmg, head, weapon) {
     if (shooter.isLocal && this.time >= target.protectUntil) {   // a protected target takes nothing, so no marker either
       const arm = this.plant ? (target.ms ? target.armour : target.rArmour) || 0 : 0;
@@ -838,11 +844,12 @@ export class Game {
       this.hud.hitmarker(head, kill); sfx.hit(head);
       if (this.settings.dmgNums !== false) this.hud.damage(target.id, Math.min(dmg, Math.max(1, target.hp)), head, kill);
     }
-    if (this.ownsDamage(target)) this.damage(target, dmg, shooter.id, weapon, head, this.posOf(shooter));
-    else if (this.net) this.net.send('hit', { t: target.id, a: shooter.id, d: dmg, h: head ? 1 : 0, w: weapon, p: this.posOf(shooter).map(r2) }, target.owner);
+    this.damage(target, dmg, shooter.id, weapon, head, this.posOf(shooter));
   }
 
+  // offline only: online nobody gets to hand out damage, it follows from what everybody did (ref.js)
   damage(target, amount, attackerId, weapon, head, fromPos) {
+    if (this.ref) return;
     if (!target.alive || target.afk || this.match.phase !== 'play') return;
     const atk = this.players.get(attackerId); if (atk && atk.afk) return;
     if (atk && atk !== target && !this.isEnemy(atk, target)) return;   // no friendly fire
@@ -869,27 +876,26 @@ export class Game {
   }
 
   kill(victim, killerId, weapon, head) {
+    if (this.ref) return;
     victim.alive = false;
     victim.hp = 0;
     victim.respawnAt = this.plant ? Infinity : this.time + (this.ctl('respawnTime', victim) || this.rules.respawn);
     if (victim.blink) { victim.blink.dead = true; victim.blink = null; }
-    const msg = { v: victim.id, k: killerId, w: weapon, h: head ? 1 : 0, p: this.posOf(victim).map(r2) };
-    if (this.net) this.net.send('death', msg);
-    this.onDeath(msg);
+    this.onDeath({ v: victim.id, k: killerId, w: weapon, h: head ? 1 : 0, p: this.posOf(victim).map(r2) });
   }
 
   onDeath(msg) {
     const v = this.players.get(msg.v);
     if (!v) return;
-    v.alive = false;
+    if (!msg.old) v.alive = false;
     const k = msg.k && msg.k !== msg.v ? this.players.get(msg.k) : null;
-    v.deaths++; v.streak = 0; v.killedBy = k ? k.id : null;
+    const count = !this.ref; v.killedBy = k ? k.id : null; if (count) { v.deaths++; v.streak = 0; }   // online the score sheet is counted from the record (see `_recount`)
     if (msg.p) this.effects.burst([msg.p[0], msg.p[1] + 1, msg.p[2]], 40, v.color, 5, 0.8);
     if (k) {
-      k.kills++; k.streak++; k.best = Math.max(k.best, k.streak);
-      k.score += MATCH.scoreKill + (msg.h ? MATCH.scoreHeadshotBonus : 0) + (k.streak >= 3 ? MATCH.scoreStreakBonus * k.streak : 0);
+      if (count) { k.kills++; k.streak++; k.best = Math.max(k.best, k.streak); }
+      if (count) k.score += MATCH.scoreKill + (msg.h ? MATCH.scoreHeadshotBonus : 0) + (k.streak >= 3 ? MATCH.scoreStreakBonus * k.streak : 0);
       if (STREAKS[k.streak] && !k.isLocal) this.hud.feedText(`${k.name}: ${STREAKS[k.streak]} (${k.streak})`, k.color);
-    } else if (msg.k === msg.v) {
+    } else if (msg.k === msg.v && count) {
       v.score = Math.max(0, v.score - 50);
     }
     this.hud.addFeed(k ? k.name : null, k ? this.displayColor(k) : '#fff', v.name, this.displayColor(v), k && msg.w === 'knife' ? this.meleeIcon(k) : msg.w, !!msg.h, v.isLocal || !!(k && k.isLocal));
@@ -899,12 +905,12 @@ export class Game {
       this.hud.killPop(cash ? `+$${msg.w === 'knife' ? PLANT.knifeKill : PLANT.kill}` : `+${MATCH.scoreKill + (msg.h ? MATCH.scoreHeadshotBonus : 0)}`, !!msg.h);
       if (STREAKS[k.streak]) { this.hud.announce(STREAKS[k.streak], `${k.streak} kill streak`); sfx.streak(); }
     }
-    if (v.isLocal) { this.deathCam = { from: [...v.ms.pos], killer: k ? k.id : null, t: 0 }; }
+    if (v.isLocal && !msg.old) { this.deathCam = { from: [...v.ms.pos], killer: k ? k.id : null, t: 0 }; }
     this.killcam.noteKill(k ? k.id : null, v.id, msg.w, !!msg.h);
-    if (v.isLocal && k && !this.plant && this.settings.killcam !== false && this.match.phase === 'play') this.killcam.start(this.killcam.lastKill);
+    if (v.isLocal && !msg.old && k && !this.plant && this.settings.killcam !== false && this.match.phase === 'play') this.killcam.start(this.killcam.lastKill);
     this.minimap.onDeath(v, msg.p);
     if (this.plant) this.plant.onDeath(v, k, msg.w, msg.p);
-    if (k && k !== v) { if (msg.h) k.mHs = (k.mHs || 0) + 1; if (msg.w === 'knife') k.mKnife = (k.mKnife || 0) + 1; if (msg.w === 'grenade') k.mNade = (k.mNade || 0) + 1; if (this.mode === 'infect' && v.team === 'A' && k.team === 'B') k.mInf = (k.mInf || 0) + 1; }
+    if (k && k !== v && count) { if (msg.h) k.mHs = (k.mHs || 0) + 1; if (msg.w === 'knife') k.mKnife = (k.mKnife || 0) + 1; if (msg.w === 'grenade') k.mNade = (k.mNade || 0) + 1; if (this.mode === 'infect' && v.team === 'A' && k.team === 'B') k.mInf = (k.mInf || 0) + 1; }
     if (this.match.phase === 'play') {
       if (k && k.isLocal && k !== v) {
         const kp = this.posOf(k), vp = msg.p || this.posOf(v);
@@ -913,7 +919,7 @@ export class Game {
       if (v.isLocal) profile.onDeath();
     }
     this.ctl('onDeath', v, k, msg);
-    if (this.baseMode === 'tdm' && k && this.isEnemy(k, v) && this.match.phase === 'play') this.teamScore[k.team]++;
+    if (count && this.baseMode === 'tdm' && k && this.isEnemy(k, v) && this.match.phase === 'play') this.teamScore[k.team]++;
     if (this.isHost && this.match.phase === 'play') {
       if (this.baseMode === 'ffa' && k && this.match.killLimit && k.kills >= this.match.killLimit) this._endRound();
       if (this.baseMode === 'tdm' && k && this.match.killLimit && this.teamScore[k.team] >= this.match.killLimit) this._endRound();
@@ -961,6 +967,7 @@ export class Game {
   // ---------------------------------------------------------------- utility
   throwGrenade(p, yaw, pitch) {
     if (!p.alive || p.nades <= 0 || this.match.phase === 'end' || this.heldFire(p)) return;
+    if (this.ref) return this._refThrow(p, yaw, pitch);
     p.nades--;
     if (this.plant && p.inv) p.inv.nades = p.nades;
     const d = this.forward(yaw, pitch);
@@ -972,7 +979,6 @@ export class Game {
     const pr = this.spawnProjectile({ id, kind: 'nade', owner: p.id, pos, vel: v, fuse: GRENADE.fuse, auth: true });
     // local thrower: the grenade leaves the viewmodel hand ~0.1 s in; hide the world copy until then (spawn is not delayed)
     if (p.isLocal) { pr.hideT = 0.1; pr.mesh.visible = false; this.vm.throwItem('nade'); }
-    if (this.net) this.net.send('nade', { id, o: p.id, p: pos.map(r2), v: v.map(r2) });
     sfx.throw(p.isLocal ? null : p.ms ? p.ms.pos : p.rpos);
   }
 
@@ -981,6 +987,7 @@ export class Game {
     if (this.carrying(p)) { if (p.isLocal) this.hud.notice("You can't blink with the flag"); return; }
     if (p.blink && !p.blink.dead) { this.teleport(p); return; }
     if (p.blinkCd > 0) return;
+    if (this.ref) return this._refBlink(p, yaw, pitch);
     const d = this.forward(yaw, pitch);
     const eye = this.eyeOf(p);
     const pos = [eye[0] + d[0] * 0.4, eye[1] + d[1] * 0.4 - 0.1, eye[2] + d[2] * 0.4];
@@ -992,6 +999,7 @@ export class Game {
   }
 
   teleport(p) {
+    if (this.ref) return this._refTeleport(p);
     const b = p.blink;
     if (!b) return;
     const target = [b.pos[0], b.pos[1] - 0.9, b.pos[2]];
@@ -1007,7 +1015,6 @@ export class Game {
     this.effects.ring([from[0], from[1] + 1, from[2]], p.color);
     this.effects.ring([spot[0], spot[1] + 1, spot[2]], p.color, !p.isLocal);
     sfx.blink(p.isLocal ? null : spot);
-    if (this.net) this.net.send('blink', { id: p.id, a: from.map(r2), b: spot.map(r2) });
   }
 
   spawnProjectile(pr) {
@@ -1024,7 +1031,7 @@ export class Game {
     if (pr.kind === 'nade') {
       pr.fuse -= dt;
       if (pr.fuse <= 0) {
-        if (pr.auth) { this.explode(pr.pos, pr.owner, 'grenade', pr.id); if (this.net) this.net.send('boom', { id: pr.id, o: pr.owner, p: pr.pos.map(r2) }); }
+        if (pr.auth) this.explode(pr.pos, pr.owner, 'grenade', pr.id);
         pr.dead = true;
         return;
       }
@@ -1063,14 +1070,14 @@ export class Game {
     this.killcam.boom(pos, ownerId, id);
     if (!this.kcDriving) this.effects.explosion(pos);      // a replay shows its own
     sfx.boom(pos);
-    this.brk.blast(pos, GRENADE.radius, 260, ownerId);
+    if (!this.ref) this.brk.blast(pos, GRENADE.radius, 260, ownerId);
     if (this.local.alive) {
       const lp = this.local.ms.pos;
       const d = Math.hypot(lp[0] - pos[0], lp[1] + 1 - pos[1], lp[2] - pos[2]);
       this.view.shake = Math.min(1, this.view.shake + Math.max(0, 1 - d / 25) * 0.8);
     }
-    for (const p of this.players.values()) {
-      if (!p.alive || !this.ownsDamage(p)) continue;
+    if (!this.ref) for (const p of this.players.values()) {
+      if (!p.alive) continue;
       const pp = p.ms.pos;
       const c = [pp[0], pp[1] + 0.9, pp[2]];
       const d = Math.hypot(c[0] - pos[0], c[1] - pos[1], c[2] - pos[2]);
@@ -1126,11 +1133,13 @@ export class Game {
     this._sendMatch();
   }
 
-  _onPhase(ph) {
+  _onPhase(ph, at) {
     this.ctl('onPhase', ph);
+    if (ph === 'end' && this.ref) { const R = this.ref; R.over = at > R.clock - 600 && at < R.clock + 60 ? at : Math.round(R.clock); R.dirty = true; }   // the final whistle
     if (ph === 'warmup') {
+      if (this.net && this.isHost) this._hostEpoch();   // online every match starts a new record
       this.endSummary = null; this.endAwards = null;
-      for (const p of this.players.values()) { p.kills = 0; p.deaths = 0; p.score = 0; p.streak = 0; p.best = 0; p.caps = 0; p.mHs = 0; p.mKnife = 0; p.mNade = 0; p.mInf = 0; p.mObj = 0; }
+      for (const p of this.players.values()) { p.kills = 0; p.deaths = 0; p.score = 0; p.streak = 0; p.best = 0; p.caps = 0; p.mHs = 0; p.mKnife = 0; p.mNade = 0; p.mInf = 0; p.mObj = 0; p.tape = []; p.base = null; p.extra = 0; }
       this.teamScore = { A: 0, B: 0 };
       if (this.plant) this.plant.resetMatch();
       if (this.flags) for (const t of ['A', 'B']) { const f = this.flags[t]; f.state = 'home'; f.carrier = null; f.pos = [...this.map.flags[t]]; f.dropT = 0; }
@@ -1186,7 +1195,7 @@ export class Game {
   _sendMatch() {
     if (!this.net) return;
     this.lastMatchSend = this.time;
-    this.net.send('match', { ph: this.match.phase, t: r2(this.match.t), r: this.match.round, w: this.match.winner, wt: this.match.winnerTeam, kl: this.match.killLimit, rt: this.match.roundTime, rs: this.rules.respawn, bc: this.botCount, df: this.difficulty, mp: this.mapId, mo: this.mode, ts: this.teamScore, ...this.vote.pack() });
+    this.net.send('match', { ph: this.match.phase, t: r2(this.match.t), r: this.match.round, w: this.match.winner, wt: this.match.winnerTeam, kl: this.match.killLimit, rt: this.match.roundTime, rs: this.rules.respawn, bc: this.botCount, df: this.difficulty, mp: this.mapId, mo: this.mode, ts: this.teamScore, e: this._epochInfo(), o: this.match.phase === 'end' ? this.ref.over : undefined, ...this.vote.pack() });
   }
 
   // ---------------------------------------------------------------- AFK box + kick
@@ -1230,7 +1239,8 @@ export class Game {
     this.roomCode = this.opts.roomCode;
     const hello = (to) => net.send('hello', this._hello(true), to);
     hello();
-    net.onJoin((id) => { hello(id); if (this.isHost) { this._announceHost(id); this._sendSync(id); } });
+    this._refNet(net);
+    net.onJoin((id) => { hello(id); for (const t of [0, 250, 600, 1200]) setTimeout(() => this._ping(id), t); if (this.isHost) { this._announceHost(id); this._sendSync(id); } });
     net.onLeave((id) => {
       const p = this.players.get(id);
       if (p) this.hud.feedText(`${p.name} left`, '#aaa');
@@ -1242,24 +1252,12 @@ export class Game {
     net.on('hello', (d, from) => {
       if (this.kicked.has(from)) return; d.n = okName(d.n); d.c = okColor(d.c);
       let p = this.players.get(from);
-      if (!p) { p = this.addPlayer(from, { name: d.n, color: d.c, owner: from, skin: d.sk || 'default' }); this.hud.feedText(`${d.n} joined`, d.c); if (this.isHost && this.teams) this._balanceTeams(); if (this.isHost && this.brk.list.length) net.send('brkall', this.brk.snapshot(), from); }
+      if (!p) { p = this.addPlayer(from, { name: d.n, color: d.c, owner: from, skin: d.sk || 'default' }); this.hud.feedText(`${d.n} joined`, d.c); if (this.isHost && this.teams) this._balanceTeams(); }
       else if (p.name !== d.n || p.color !== d.c) { p.name = d.n; p.color = d.c; p.avatar.setName(d.n, d.c); }
       if (d.sk && p.skin !== d.sk) { p.skin = d.sk; if (p.avatar) this._newAvatar(p); }
       if (d.k) { const s = JSON.stringify(d.k); if (s !== p.kitS) { p.kitS = s; p.kit = readKit(d.k); if (p.avatar) p.avatar.setKit(p.kit); this._buildLater(p.kit); } }
       p.pf = d.pf === 'm' ? 'm' : d.pf === 'p' ? 'p' : null;
       p.lastSeen = now();
-    });
-    net.on('st', (d, from) => {
-      if (this.kicked.has(from)) return;
-      let p = this.players.get(from);
-      if (!p) p = this.addPlayer(from, { name: '...', color: '#ccc', owner: from });
-      this._pushSnap(p, d);
-    });
-    net.on('bs', (d, from) => {
-      for (const b of d) {
-        const p = this.players.get(b.id);
-        if (p && p.owner === from && !p.ms) this._pushSnap(p, b);
-      }
     });
     net.on('roster', (d, from) => {
       if (from !== this.hostId) return; d = plain(d);
@@ -1272,82 +1270,24 @@ export class Game {
       for (const [id, s] of Object.entries(d.s || {})) {
         const p = this.players.get(id);
         if (!p) continue;
-        [p.kills, p.deaths, p.score, p.streak, p.best, p.wins] = s;
-        if (!p.isLocal) p.afk = !!s[6];
-        if (s[7] && this.teams) this.setTeam(p, s[7]);
+        this._sheet(p, s);
+        if (s[7] && this.teams && p.team !== s[7]) { const free = !p.team || p.isBot || this._late || this.match.phase !== 'play', T = s[7]; if (free) this.setTeam(p, T); else if (!p.moving) { p.moving = true; this._claim(() => !!(this.modeCtl && this.modeCtl.refTeam && this.modeCtl.refTeam(p, T)), (bad) => { p.moving = false; if (!bad) this.setTeam(p, T); }, 'changed teams in the middle of a match', true); } }
         if (this.modeCtl && this.modeCtl.onRoster && s[10]) this.modeCtl.onRoster(p, s[10]);
-        if (this.modeCtl instanceof GunGame && s[8] !== undefined && (s[8] !== (p.gg || 0))) { p.gg = s[8]; p.ggK = s[9] || 0; this.modeCtl.onSpawn(p); }
       }
     });
     net.on('match', (d, from) => {
-      if (from !== this.hostId) return; d = plain(d);
+      if (from !== this.hostId || this.isHost) return; d = plain(d);
       if ((d.mp && d.mp !== this.mapId) || (d.mo && d.mo !== this.mode)) this.applyMatchSettings(d.mp || this.mapId, d.mo || this.mode);
-      const prev = this.match.phase;
-      this.match.t = d.t; this.match.round = d.r; this.match.winner = d.w; this.match.winnerTeam = d.wt || null; this.match.killLimit = d.kl;
-      if (d.rt !== undefined) { this.match.roundTime = d.rt; this.rules.time = d.rt; this.rules.limit = d.kl; }
-      if (d.rs) this.rules.respawn = d.rs;
-      if (d.ts) this.teamScore = d.ts;
-      this.botCount = d.bc; this.difficulty = d.df;
-      if (d.ph !== prev) {
-        if (d.ph === 'end' && d.w) { const w = this.players.get(d.w); if (w) w.wins++; }
-        if (d.ph === 'end' && d.wt) for (const p of this.players.values()) if (p.team === d.wt) p.wins++;
-        this.match.phase = d.ph; this._onPhase(d.ph);
-      }
+      const m = this.match, prev = m.phase, fresh = this._onEpoch(d.e), R = this.ref; if (!d.e || d.e[0] !== R.epoch) return; if (fresh) this._late = d.ph !== 'warmup';
+      m.t = d.t; m.round = d.r; if (!R.rules) { R.rules = true; m.killLimit = this.rules.limit = +d.kl || 0; m.roundTime = this.rules.time = +d.rt || 0; this.rules.respawn = +d.rs || this.rules.respawn; }   // the rules of a match are fixed once it has begun
+      this._teamSheet(d.ts); this.botCount = d.bc; this.difficulty = d.df;
+      const turn = () => {
+        m.winner = m.winnerTeam = null; if (d.ph === 'end') { this._ending = false; this._checkWinner(d); m.winner = d.w; m.winnerTeam = d.wt || null; const w = this.players.get(d.w); if (w) w.wins++; if (d.wt) for (const p of this.players.values()) if (p.team === d.wt) p.wins++; }
+        m.phase = d.ph; this._onPhase(d.ph, d.o);
+      };
+      if (d.ph === 'end' && prev === 'play' && !fresh && !this._late) { if (!this._ending) { this._ending = true; this._claim(() => this._isOver(1), turn, 'the match is over', true); } }
+      else if (d.ph !== prev) turn(); else if (fresh && d.ph === 'warmup') this._lineUp();
       this.vote.unpack(d);
-    });
-    net.on('hit', (d) => {
-      const t = this.players.get(d.t);
-      if (t && this.ownsDamage(t)) this.damage(t, d.d, d.a, d.w, !!d.h, d.p);
-    });
-    net.on('death', (d) => this.onDeath(d));
-    net.on('spawn', (d) => {
-      const p = this.players.get(d.id);
-      if (!p || p.ms) return;
-      p.alive = true; p.snaps.length = 0; p.rpos = [...d.p];
-      // their spawn protection, as seen from here: a hit sent now still has to travel back, so it ends one ping sooner
-      const o = this.players.get(p.owner);
-      p.protectUntil = this.plant ? 0 : this.time + PLAYER.spawnProtect - ((o && o.ping) || 0) / 1000;
-    });
-    net.on('shot', (d) => {
-      const p = this.players.get(d.id);
-      if (!p || p.ms) return;
-      p.protectUntil = 0;   // shooting ends spawn protection
-      const W = WEAPONS[d.w] || WEAPONS.rifle;
-      if (p.avatar && p.avatar.root.visible) d.o = p.avatar.muzzleWorld().toArray();
-      if (!d.s) this.effects.muzzleFlash(d.o, W.heavy || d.es ? 0.8 : 0.5);
-      if (p.avatar) p.avatar.shoot();
-      const ends = [d.e, ...(d.es || [])];
-      this.killcam.shot(d.id, d.o, ends, d.w, !!d.s);
-      ends.forEach((e, i) => {
-        if ((!d.es || i % 2 === 0) && !d.s) this.effects.tracer(d.o, e, d.es ? 0.6 : 1);
-        const dx = e[0] - d.o[0], dy = e[1] - d.o[1], dz = e[2] - d.o[2], dl = Math.hypot(dx, dy, dz) || 1;
-        const h = this.world.raycast(d.o[0], d.o[1], d.o[2], dx / dl, dy / dl, dz / dl, dl + 0.2);
-        if (h && PENETRABLE.has(h.box.mat) && h.t < dl - 0.25) {
-          const q = [d.o[0] + dx / dl * h.t, d.o[1] + dy / dl * h.t, d.o[2] + dz / dl * h.t];
-          this.effects.impact(q, h.normal, h.box.mat, 0.6); if (!h.box.brk) this.effects.hole(q, h.normal, 0.8);
-        }
-        if (h && h.box.tag !== 'invisible' && Math.abs(h.t - dl) < 0.25) {
-          this.effects.impact(e, h.normal, h.box.mat, d.es ? 0.5 : 1);
-          if (h.box.tag !== 'angled' && !h.box.brk) this.effects.hole(e, h.normal, d.w === 'sniper' || W.heavy ? 1.5 : d.es ? 0.6 : 1);
-        }
-      });
-      sfx.shot(d.w, d.o, !!d.s); this._whiz(d.o, d.e);
-    });
-    net.on('nade', (d) => {
-      if (this.plant && this.isHost) { const o = this.players.get(d.o); if (o && o.inv) o.inv.nades = Math.max(0, o.inv.nades - 1); }
-      this.spawnProjectile({ id: d.id, kind: 'nade', owner: d.o, pos: d.p, vel: d.v, fuse: GRENADE.fuse + 0.6, auth: false });
-    });
-    net.on('boom', (d) => {
-      for (const pr of this.projectiles) if (pr.id === d.id) pr.dead = true;
-      this.explode(d.p, d.o, 'grenade', d.id);
-    });
-    net.on('blink', (d) => {
-      const p = this.players.get(d.id);
-      const col = p ? p.color : '#7ff8ff';
-      this.effects.ring([d.a[0], d.a[1] + 1, d.a[2]], col);
-      this.effects.ring([d.b[0], d.b[1] + 1, d.b[2]], col);
-      sfx.blink(d.b);
-      if (p && !p.ms) { p.snaps.length = 0; p.rpos = [...d.b]; }
     });
     net.on('afk', (d, from) => {
       if (from !== this.hostId && from !== d.id) return;   // only the host or the player themself
@@ -1361,29 +1301,15 @@ export class Game {
       if (p) this.hud.feedText(`${p.name} was removed by the host`, '#ff6b6b');
       for (const q of [...this.players.values()]) if (q.id === d.id || (q.isBot && q.owner === d.id)) this.removePlayer(q.id);
     });
-    net.on('melee', (d) => {
-      const p = this.players.get(d.id);
-      if (!p || p.ms) return;
-      p.protectUntil = 0;
-      if (p.avatar) p.avatar.melee();
-      this.killcam.swing(p.id); sfx.swing(this.posOf(p), this.meleeIcon(p));
-    });
     net.on('flag', (d, from) => {
-      if (from !== this.hostId || !this.flags) return;
-      const f = this.flags[d.t]; if (!f) return;
-      f.state = d.s; f.carrier = d.c || null; if (d.p && d.s !== 'carried') f.pos = d.p;
-      if (d.ev) this._flagEvent(d.t, d.ev, d.by);
+      if (from === this.hostId && !this.isHost) this._flagClaim(plain(d));
     });
     net.on('ist', (d, from) => { if (from === this.hostId && !this.isHost && this.modeCtl && this.modeCtl.onState) this.modeCtl.onState(d); });
-    net.on('brk', (d, from) => { if (from === this.hostId && !this.isHost) this.brk.onNet(d); });
-    net.on('brkall', (d, from) => { if (from === this.hostId && !this.isHost) this.brk.onAll(d); });
-    net.on('brksw', (d) => { if (this.isHost) this.brk.hostToggle(d.id); });
-    net.on('brkhit', (d, from) => { if (this.isHost) this.brk.hostDamage(d.id, Math.min(600, +d.d || 0), d.by && this.players.get(d.by) && this.players.get(d.by).owner === from ? d.by : null); });
+    net.on('brksw', (d, from) => { const p = this.players.get(from), b = p && this.brk.switchNear(p); if (this.isHost && b && b.id === d.id) this.brk.hostToggle(b.id); });
     net.on('pl', (d, from) => { if (from === this.hostId && this.plant && !this.isHost) this.plant.onNet(plain(d)); });
     net.on('pinv', (d, from) => { if (from === this.hostId && this.plant && !this.isHost) this.plant.onEcon(plain(d)); });
     net.on('buy', (d, from) => { if (this.isHost && this.plant) this.plant.hostBuy(this.players.get(from), d.i); });
     net.on('pdrop', (d, from) => { if (this.isHost && this.plant) this.plant.hostDrop(from); });
-    net.on('pla', (d, from) => { if (this.isHost && this.plant) this.plant.hostAction(from, d.k, d.p); });
     net.on('plp', (d) => { const p = this.players.get(d.id); if (p) sfx.plantStart(this.posOf(p)); });
     net.on('inf', (d, from) => { if (from === this.hostId && this.modeCtl instanceof Infection) this.modeCtl.onNet(d); });
     net.on('restart', (d, from) => { if (from === this.hostId) this.applyMatchSettings(d.mp, d.mo, false, plain(d.ru) || null, +d.k || 0); });
@@ -1391,8 +1317,6 @@ export class Game {
     net.on('host', (d, from) => this._onHostClaim(from, +d.age || 0));
     net.on('handover', (d, from) => { if (from === this.hostId && !this.isHost && typeof d.to === 'string' && d.to !== from) this._handTo(d.to); });
     net.on('sync', (d, from) => { if (this.isHost) { this._announceHost(from); this._sendSync(from); } else if (this.hostId === this.selfId) this._becomeHost(); });
-    net.on('ping', (d, from) => net.send('pong', d, from));
-    net.on('pong', (d, from) => { const p = this.players.get(from); if (p) p.ping = Math.round((now() - d) * 1000); });
     // everyone starts as the host of their own game; when two hosts meet, the one that has been
     // hosting longest keeps the room and the other joins it (see _onHostClaim)
     this.hostClaims = new Map(); this.hostFailed = new Set();
@@ -1420,7 +1344,7 @@ export class Game {
   }
   _follow(id) {
     if (id === this.hostId) return;
-    const wasHost = this.isHost;
+    const wasHost = this.isHost; if (this.ref) this.ref.wasHost = { id: this.hostId, at: this.ref.clock };
     this.hostId = id; this.hostHeard = now();
     for (const p of [...this.players.values()]) if (p.isBot && p.owner !== id) this.removePlayer(p.id);
     const h = this.players.get(id);
@@ -1428,10 +1352,11 @@ export class Game {
     this.net.send('sync', {}, id);                                 // host replies with match, roster and state
   }
   _becomeHost(initial = false) {
-    const was = this.isHost && !initial;
+    const was = this.isHost && !initial; if (this.ref && !was) this.ref.wasHost = { id: this.hostId, at: this.ref.clock };
     this.hostId = this.selfId; this.hostSince = now();
     this.botCount = this.botCount ?? this.opts.bots;
     for (const p of [...this.players.values()]) if (p.isBot && p.owner !== this.selfId) this.removePlayer(p.id);
+    if (!this.ref || this.ref.halted) this._hostEpoch();
     this._ensureBots();
     if (!initial && !was) { this.hud.feedText('You are now the host', '#ffd60a'); this._sendMatch(); this._sendRoster(true); }
     this._announceHost();
@@ -1449,6 +1374,7 @@ export class Game {
   }
   _handTo(to) {
     if (to === this.selfId) { this._becomeHost(); return; }
+    if (this.ref) this.ref.wasHost = { id: this.hostId, at: this.ref.clock };
     this.hostId = to; this.hostHeard = now();
     for (const p of [...this.players.values()]) if (p.isBot && p.owner !== to) this.removePlayer(p.id);
   }
@@ -1465,6 +1391,7 @@ export class Game {
     const pick = ids[0] || this.selfId;
     if (pick === this.selfId) this._becomeHost();
     else {
+      if (this.ref) this.ref.wasHost = { id: lost, at: this.ref.clock };
       this.hostId = pick; this.hostHeard = now();
       for (const p of [...this.players.values()]) if (p.isBot && p.owner !== pick) this.removePlayer(p.id);
       this.net.send('sync', {}, pick);
@@ -1473,7 +1400,6 @@ export class Game {
   _sendSync(to) {
     this._sendMatch(); this._sendRoster(true);
     if (this.plant) { this.plant._send(); this.plant._sendEcon(); }
-    if (this.brk.list.length) this.net.send('brkall', this.brk.snapshot(), to);
     if (this.modeCtl && this.modeCtl._send) this.modeCtl._send(null, null, to);
   }
   // shown in the pause menu
@@ -1493,47 +1419,10 @@ export class Game {
     this.net.send('roster', { bots: this.bots.map(b => [b.p.id, b.p.name, b.p.color, b.p.team || 0, b.p.skin]), s });
   }
 
-  _stateOf(p) {
-    const m = p.ms;
-    return { id: p.id, p: m.pos.map(r2), v: m.vel.map(r2), y: r2(p.yaw), pi: r2(p.pitch), c: m.crouching ? 1 : 0, g: m.onGround ? 1 : 0, s: m.sliding ? 1 : 0, a: p.alive ? 1 : 0, w: p.weapon, hp: Math.round(p.hp), ar: Math.round(p.armour || 0) };
-  }
-
-  _pushSnap(p, d) {
-    p.lastSeen = now();
-    p.snaps.push({ t: now(), p: d.p, y: d.y, pi: d.pi, c: d.c, g: d.g, v: d.v, s: d.s });
-    if (p.snaps.length > 30) p.snaps.shift();
-    if (d.a && !p.alive) p.alive = true;
-    if (!d.a && p.alive) p.alive = false;
-    p.weapon = d.w; p.hp = d.hp; p.rArmour = d.ar || 0;
-  }
-
-  _interpRemote(p) {
-    const rt = now() - 0.1;
-    const s = p.snaps;
-    if (!s.length) return;
-    let a = s[0], b = s[s.length - 1];
-    for (let i = s.length - 1; i >= 0; i--) if (s[i].t <= rt) { a = s[i]; b = s[i + 1] || s[i]; break; }
-    let k = b.t > a.t ? (rt - a.t) / (b.t - a.t) : 1;
-    let lerpPos;
-    if (rt > b.t) { // extrapolate briefly
-      const ex = Math.min(0.1, rt - b.t);
-      lerpPos = [b.p[0] + b.v[0] * ex, b.p[1] + b.v[1] * ex, b.p[2] + b.v[2] * ex];
-    } else {
-      k = Math.max(0, Math.min(1, k));
-      lerpPos = [0, 1, 2].map(i => a.p[i] + (b.p[i] - a.p[i]) * k);
-    }
-    // teleport if far (respawn / blink)
-    p.rpos = lerpPos;
-    let dy = b.y - a.y; if (dy > Math.PI) dy -= Math.PI * 2; if (dy < -Math.PI) dy += Math.PI * 2;
-    p.yaw = a.y + dy * Math.max(0, Math.min(1, k));
-    p.pitch = a.pi + (b.pi - a.pi) * Math.max(0, Math.min(1, k));
-    p.rc = !!b.c; p.rg = !!b.g; p.rs = !!b.s; p.rvel = b.v;
-  }
-
   // ---------------------------------------------------------------- main update
   update(dtRaw) {
     const dt = Math.min(dtRaw, 0.1);
-    this.time += dt;
+    this.time += dt; if (this.ref && !this.ref.halted) this._mirrorAll();
     const inp = this.input;
     const L = this.local;
     const sens = (this.settings.sens || 1) * 0.0022 * (this.view.ads > 0.5 ? this.W(L).adsFov * 0.85 : 1);
@@ -1644,6 +1533,9 @@ export class Game {
     // --- reload completion & utility timers for simulated players
     for (const p of this.players.values()) {
       if (!this.simulatedHere(p)) continue;
+      if (this.ref) {   // online the referee keeps all of these clocks
+        this._refPace(p); if (!p.alive && this.match.phase !== 'end' && (this.time >= p.respawnAt || this.match.phase === 'warmup') && !(p.isLocal && this.killcam.active && this.match.phase === 'play')) this.spawn(p); continue;
+      }
       if (p.reloadUntil && WEAPONS[p.reloadWeapon].shells && p.reloadWeapon === p.weapon) {
         const W = this.W(p), ins = Math.floor((this.time - p.reloadStart - W.reloadStart) / W.reload) + 1;
         const m = Math.min(W.mag, p.reloadBase + Math.max(0, ins));
@@ -1675,11 +1567,12 @@ export class Game {
     } else if (L.alive) { mvIn.yaw = this.view.yaw; mvIn.crouch = holding; }
     this.acc += dt;
     let steps = 0;
-    while (this.acc >= SIM_DT && steps < 24) {
+    const R = this.ref, due = R && !R.halted ? R.due() : 0;   // online everybody's clock is the host's
+    while (R ? steps < due : this.acc >= SIM_DT && steps < 24) {
       this.acc -= SIM_DT; steps++;
       if (L.alive) {
         L.prevPos = [...L.ms.pos];
-        stepMovement(L.ms, mvIn, SIM_DT, this.world);
+        if (R) this._moveMine(L, mvIn, adsHeld); else stepMovement(L.ms, mvIn, SIM_DT, this.world);
         if (L.ms.events.includes('step') || (L.ms.onGround && L.ms.pos[1] - L.prevPos[1] > 0.08 && L.ms.pos[1] - L.prevPos[1] < 0.6)) {
           const dy = L.ms.pos[1] - L.prevPos[1];
           if (dy > 0.05) this.view.step = Math.max(-0.6, this.view.step - dy);
@@ -1694,7 +1587,9 @@ export class Game {
         if (b.p.ms.pos[1] < this.map.bounds.minY) this.kill(b.p, b.p.id, 'fall', false);
       }
       for (const pr of this.projectiles) if (!pr.dead) this._stepProjectile(pr, SIM_DT);
+      if (R) R.endTick();
     }
+    if (R) this.acc = Math.max(0, Math.min(SIM_DT, (R.clock - R.tick) * SIM_DT));
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const pr = this.projectiles[i];
       if (pr.dead) { this.scene.remove(pr.mesh); pr.mesh.free(); this.projectiles.splice(i, 1); continue; }
@@ -1714,28 +1609,22 @@ export class Game {
     if (this.isHost) this._hostMatch(dt);
     else this.match.t -= dt;
     if (this.net) {
-      // ~20 Hz direct; ~12 Hz when anyone is on the relay (public brokers, be gentle)
-      if (this.time - this.lastStateSend > (this.net.anyRelayed() ? 0.08 : 0.05)) {
-        this.lastStateSend = this.time;
-        this.net.send('st', this._stateOf(L));
-        if (this.isHost && this.bots.length) this.net.send('bs', this.bots.map(b => this._stateOf(b.p)));
-      }
+      if (!this.ref.halted) this._refFrame(dt);
       if (this.isHost && this.time - this.lastRosterSend > 2) this._sendRoster();
       if (this.isHost && now() - (this.lastHostSend || 0) > 1) {
         this._announceHost();
         // a phone hosting for a PC passes the match on between rounds
-        if (this.local.pf === 'm' && this.match.phase === 'warmup') { const pc = this._hostOrder(this.net.peerIds().filter(id => { const p = this.players.get(id); return p && p.pf === 'p' && p.snaps.length > 5 && !this.kicked.has(id); }))[0]; if (pc) this.handOver(pc); }
+        if (this.local.pf === 'm' && this.match.phase === 'warmup') { const pc = this._hostOrder(this.net.peerIds().filter(id => { const p = this.players.get(id); return p && p.pf === 'p' && this.ref.S.has(id) && !this.kicked.has(id); }))[0]; if (pc) this.handOver(pc); }
       }
       if (now() - (this.lastHello || 0) > (this._kitNews ? 0.4 : 3)) { this.lastHello = now(); this.net.send('hello', this._hello(this._kitNews || (this._helloN = (this._helloN || 0) + 1) % 5 === 0)); this._kitNews = false; }
       if (!this.isHost && now() - this.hostHeard > 6) this._hostLost();      // host silent: take over / pick next
-      if (!this._lastPing || this.time - this._lastPing > 2) { this._lastPing = this.time; this.net.send('ping', now()); }
+      if (!this._lastPing || this.time - this._lastPing > 2) { this._lastPing = this.time; this._ping(); }
     }
 
     // --- remote interpolation + avatars (the killcam poses them itself while it plays)
     const kcDrive = !!(this.killcam.active && this.killcam.active.wait <= 0);
     for (const p of this.players.values()) {
       if (p.isLocal) continue;
-      if (!p.ms) this._interpRemote(p);
       if (kcDrive) continue;
       const pos = this._visPos(p);
       const vel = p.ms ? p.ms.vel : p.rvel;
@@ -2044,3 +1933,4 @@ export class Game {
     this.vm.dispose(); for (const p of this.players.values()) if (p.avatar) p.avatar.dispose(this.scene);
   }
 }
+Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(online));

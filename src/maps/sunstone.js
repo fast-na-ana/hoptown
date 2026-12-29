@@ -2,6 +2,7 @@
 // a long open road, a mid street with an arch choke, and a covered bazaar, crossing at a
 // central plaza, with short connectors near each base. Point-symmetric, so each team's lanes
 // mirror the other's (an open half and a close-quarters half per lane).
+import { sin } from '../exact.js';
 import { createKit, buildNav, mirrorList, tp } from '../mapkit.js';
 
 export const info = { id: 'sunstone', name: 'SUNSTONE', blurb: 'Three lanes through a desert market town.', size: 'LARGE', tags: ['3 LANES', 'BAZAAR', 'ROOFTOPS'] };
@@ -26,7 +27,7 @@ export function build(world, scene) {
     else B.visual([t - 0.02, y - 0.03, a], [t + 0.02, y, b], 'rope');
     let i = 0;
     for (let s = a + 0.4; s < b - 0.3; s += 0.75, i++) {
-      const m = cols[i % cols.length], sag = 0.12 * Math.sin(Math.PI * (s - a) / (b - a));
+      const m = cols[i % cols.length], sag = 0.12 * sin(Math.PI * (s - a) / (b - a));
       if (axis === 'x') B.visual([s, y - 0.42 - sag, t - 0.015], [s + 0.32, y - 0.03 - sag, t + 0.015], m);
       else B.visual([t - 0.015, y - 0.42 - sag, s], [t + 0.015, y - 0.03 - sag, s + 0.32], m);
     }
