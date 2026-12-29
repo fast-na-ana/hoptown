@@ -80,7 +80,7 @@ export class Infection {
       if (d.ph === 'pre') return (st.ph === 'wait' && d.r === 0) || (st.ph === 'post' && d.r === st.r + 1 && was > INF.post - 2.5);
       if (d.ph === 'live') return st.ph === 'pre' && d.r === st.r && was > INF.pre - 2.5;
       if (d.ph !== 'post' || st.ph !== 'live' || !last || d.r !== st.r) return false; const over = was > R.time - 4, h = this._humans(), z = this.cfg && this.cfg.lz[st.lz];
-      return { turned: () => last.w === 'B' && !h.length, survived: () => last.w === 'A' && R.type === 'survive' && over && h.length > 0, power: () => last.w === 'A' && R.type === 'generator' && (this.myPr || 0) > 0.75, dark: () => last.w === 'B' && R.type === 'generator' && over && (this.myPr || 0) < 1,
+      return { turned: () => last.w === 'B' && !h.length, survived: () => last.w === 'A' && R.type === 'survive' && over && h.length > 0, power: () => last.w === 'A' && R.type === 'generator' && !this.genBad && (this.myPr || 0) > 0.75, dark: () => last.w === 'B' && R.type === 'generator' && over && (this.myPr || 0) < 1,
         extracted: () => last.w === 'A' && R.type === 'extract' && over && this._winners(last).length > 0, stranded: () => last.w === 'B' && R.type === 'extract' && over && !h.some(p => p.alive && Math.hypot(g.posOf(p)[0] - z.pos[0], g.posOf(p)[2] - z.pos[2]) < z.r - 1.2) }[last.why]();
     }
     if (d.r !== st.r) return false; if (!d.gen || !st.gen) return !d.gen === !st.gen; if (d.gen.pr > (this.myPr || 0) + 0.25 || d.gen.pr < (this.myPr || 0) - 0.4) return false;
@@ -284,13 +284,13 @@ export class Infection {
   }
   onState(d) {   // clients
     const g = this.g; if (!this._got) { this._apply(d); return; } const same = d.ph === this.st.ph && d.r === this.st.r;
-    if (same && !(g._claims && g._claims.length) && this._fits(d)) this._apply(d); else g._claim(() => this._fits(d), () => this._apply(d), `round ${d.r + 1}: ${d.ph} ${(d.last && d.ph === 'post' && d.last.why) || d.ev || ''}`);
+    if (same && !(g._claims && g._claims.length) && this._fits(d)) this._apply(d); else g._claim(() => this._fits(d), (bad) => this._apply(d, bad), `round ${d.r + 1}: ${d.ph} ${(d.last && d.ph === 'post' && d.last.why) || d.ev || ''}`);
   }
-  _apply(d) {
+  _apply(d, bad = false) {   // bad: it didn't happen like that. The round goes on as announced, but nobody gets anything for it
     const g = this.g, st = this.st, prevPh = st.ph, prevR = st.r;
     const first = !this._got; this._got = true;
     if (d.ph !== prevPh) this._phT = g.time; if (d.r !== prevR || d.ph === 'pre') this.myPr = 0;
-    if (first && d.gen) this.myPr = d.gen.pr; if (!first && d.ph === 'post' && prevPh !== 'post' && d.last) { d.last.win = this._winners(d.last); for (const id of d.last.win) { const p = g.players.get(id); p.mpts = (p.mpts || 0) + (d.last.pts = ROUNDS[d.r].type === 'extract' ? 2 : 1); p.rw = (p.rw || 0) + 1; } }
+    if (d.ph === 'pre') this.genBad = false; else if (bad && d.gen) this.genBad = true; if (first && d.gen) this.myPr = d.gen.pr; if (!first && !bad && d.ph === 'post' && prevPh !== 'post' && d.last) { d.last.win = this._winners(d.last); for (const id of d.last.win) { const p = g.players.get(id); p.mpts = (p.mpts || 0) + (d.last.pts = ROUNDS[d.r].type === 'extract' ? 2 : 1); p.rw = (p.rw || 0) + 1; } }
     st.r = d.r; st.ph = d.ph; st.t = d.t; st.lz = d.lz; st.res = d.res || []; st.last = d.last;
     g.match.t = Math.max(0, d.t);
     if (d.gen) {

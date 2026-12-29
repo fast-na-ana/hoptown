@@ -34,7 +34,7 @@ export class PlantMode {
   get def() { return other(this.atk); }
   get half() { return Math.max(1, this.g.rules.limit - 1); }
   roleOf(p) { return p.team === this.atk ? 'attack' : 'defend'; }
-  initPlayer(p) { if (!p.inv) { p.inv = { primary: null, secondary: 'pistol', armour: 0, nades: 0, kit: false }; p.money = PLANT.startMoney; } }
+  initPlayer(p) { if (!p.inv) { p.inv = { primary: null, secondary: 'pistol', armour: 0, nades: 0, kit: false }; p.money = PLANT.startMoney; this._own(p); } }
   _resetInv(p) { p.inv = { primary: null, secondary: 'pistol', armour: 0, nades: 0, kit: false }; }
   siteAt(pos, pad = 0.3) {
     for (const s of this.cfg.sites) if (pos[0] > s.min[0] - pad && pos[0] < s.max[0] + pad && pos[2] > s.min[2] - pad && pos[2] < s.max[2] + pad && pos[1] > s.min[1] - 0.5 && pos[1] < s.max[1]) return s.id;
@@ -134,7 +134,7 @@ export class PlantMode {
   // could somebody who stood there for `still` ticks have planted (1), defused (2) or defused with a kit (3)?
   refDeed(kind, pos, still, ground) {
     if (kind === 1) return ground && still > (PLANT.plantTime - 0.4) * 120 && this.siteAt(pos, 0.6);
-    const d = this.g.ref.deeds.filter(x => x.kind === 1).pop(); if ((kind !== 2 && kind !== 3) || !d || d.blown) return null;
+    const d = this._deed(1); if ((kind !== 2 && kind !== 3) || !d || d.blown) return null;
     return Math.hypot(pos[0] - d.pos[0], pos[1] - d.pos[1], pos[2] - d.pos[2]) < PLANT.defuseRange + 0.3 && still > ((kind === 3 ? PLANT.kitDefuseTime : PLANT.defuseTime) - 0.4) * 120 && d.site;
   }
   refKit(id) { const p = this.g.players.get(id); return (p && p.owned && p.owned.some(o => o.kit)) || null; }
@@ -142,22 +142,22 @@ export class PlantMode {
   _own(p) { const g = this.g, i = p.inv; if (!g.ref || !i) return; const l = p.owned || (p.owned = []); l.push({ t: g.time, a: i.primary || null, b: i.secondary || null, n: i.nades, arm: i.armour, kit: i.kit }); while (l.length > 1 && (l.length > 12 || g.time - l[1].t > 8)) l.shift(); }
   refGuns(id, [a, b, n, arm]) { const p = this.g.players.get(id); return (p && p.owned && p.owned.some(o => o.a === (a || null) && o.b === (b || null) && n <= o.n && arm <= o.arm + 1)) || null; }
   onDeed(id, x) { if (this.g.isHost) this.hostAction(id, x.kind === 1 ? 'plant' : 'defuse', x.pos, x); }
-  _deed(kind, id) { const R = this.g.ref; return R.deeds.find(x => (kind === 1 ? x.kind === 1 : x.kind > 1) && (!id || x.id === id) && x.tick > R.round); }
+  _deed(kind, id) { const R = this.g.ref; return R.deeds.find(x => (kind === 1 ? x.kind === 1 : x.kind > 1) && (!id || x.id === id) && x.tick > R.round && !(x.L && x.L.death && x.L.death.tick < x.tick)); }
   refOver(early) { return Math.max(this.score.A, this.score.B) >= this.g.rules.limit || this._stuck(early); }
   // a round that is long decided but goes on and on
   _stuck(early) { if (early) return false; const g = this.g, d = this._deed(1); return (this.ph === 'live' && this.t < -6) || (this.ph === 'planted' && d && g.ref.clock - d.tick > (PLANT.fuse + 8) * 120) || (/^(live|planted)$/.test(this.ph) && this._members(this.def).length > 0 && !this._alive(this.def).length) || (this.ph === 'live' && this._members(this.atk).length > 0 && !this._alive(this.atk).length); }
   _wiped(team) { const g = this.g; return g.players.size > 0 && [...g.players.values()].every(p => p.team !== team || !p.alive || p.afk); }
   // the host says: next stage. Is that what my own record says?
   _fits(d) {
-    const g = this.g, was = g.time - (this._phT ?? -1e9), c = d.ch || {}, last = d.last || {}, sum = d.sc && d.sc.A + d.sc.B, same = d.sc && d.sc.A === this.score.A && d.sc.B === this.score.B;
+    const g = this.g, was = g.time - (this._phT ?? -1e9), c = d.ch || {}, last = d.last || {};
     if (d.ph !== this.ph) {
-      if (d.ph === 'buy') return (this.ph === 'post' && was > PLANT.post - 2.5 && d.r === this.round + 1 && same) || (this.ph === 'wait' && d.r === 1);
+      if (d.ph === 'buy') return (this.ph === 'post' && was > PLANT.post - 2.5 && d.r === this.round + 1) || (this.ph === 'wait' && d.r === 1);
       if (d.ph === 'live') return this.ph === 'buy' && was > PLANT.buyTime - 3;
       if (d.ph === 'planted') { const x = this._deed(1, d.by); return this.ph === 'live' && !!x && x.team === this.atk && Math.hypot(c.p[0] - x.pos[0], c.p[2] - x.pos[2]) < 0.5; }
-      if (d.ph !== 'post' || !/^(live|planted)$/.test(this.ph) || !d.sc || sum !== this.score.A + this.score.B + 1 || d.sc[last.w] !== this.score[last.w] + 1) return false; const def = last.w === this.def, x = this._deed(1);
+      if (d.ph !== 'post' || !/^(live|planted)$/.test(this.ph) || d.r !== this.round || !(last.w in this.score)) return false; const def = last.w === this.def, x = this._deed(1);
       return { elim: () => this._wiped(other(last.w)) && !(def && x), time: () => def && !x && was > g.rules.time - 4, blown: () => !def && !!x && !!x.blown, defused: () => def && !!this._deed(2) }[last.why]();
     }
-    if (d.r !== this.round || !same || d.atk !== this.atk) return false; const a = this.ch; if (c.s === a.s && (c.c || null) === (a.c || null)) return true; const P = (id) => g.players.get(id);
+    if (d.r !== this.round || d.atk !== this.atk) return false; const a = this.ch; if (c.s === a.s && (c.c || null) === (a.c || null)) return true; const P = (id) => g.players.get(id);
     if (c.s === 'carried') return this.ph === 'buy' || (a.s === 'dropped' && !!P(c.c) && P(c.c).team === this.atk && g._was(P(c.c), a.p, PLANT.pickup + 1.5, 4));
     if (c.s === 'dropped') return a.s === 'carried' && (!P(a.c) || g._was(P(a.c), c.p, 5, 60)); return c.s === 'none' || c.s === 'blown' || c.s === 'defused';
   }
@@ -308,13 +308,13 @@ export class PlantMode {
 
   onNet(d) {   // client: what the host says about the round
     const g = this.g; if (!this._got) { this._apply(d); return; }
-    if (d.ph === this.ph && d.r === this.round && !(g._claims && g._claims.length) && this._fits(d)) this._apply(d); else g._claim(() => this._fits(d), () => this._apply(d), `round ${d.r}: ${d.ph} ${(d.last && d.ph === 'post' && d.last.why) || (d.ch && d.ch.s) || ''}`);
+    if (d.ph === this.ph && d.r === this.round && !(g._claims && g._claims.length) && this._fits(d)) this._apply(d); else g._claim(() => this._fits(d), (bad) => this._apply(d, bad), `round ${d.r}: ${d.ph} ${(d.last && d.ph === 'post' && d.last.why) || (d.ch && d.ch.s) || ''}`);
   }
-  _apply(d) {
+  _apply(d, bad = false) {   // bad: it didn't happen like that. The round goes on as announced, but nobody gets anything for it
     const prevPh = this.ph, prevCh = this.ch.s;
     const first = !this._got; this._got = true;
     if (d.ph !== prevPh) this._phT = this.g.time;
-    if (first) this.score = d.sc; else if (d.ph === 'post' && prevPh !== 'post') this._settle(d.last.w);
+    if (first) this.score = d.sc; else if (d.ph === 'post' && prevPh !== 'post' && !bad) this._settle(d.last.w);
     this.ph = d.ph; this.t = d.t; if (!first && d.r !== this.round) { this.round = d.r; if (this._refit()) this._event('swap'); } this.round = d.r; this.atk = d.atk; this.ch = d.ch; this.targetSite = d.ts; this.last = d.last; this.planted = !!d.pl;
     this.g.match.t = d.t;
     if (first && d.ph !== 'buy') { this.joinedLate = true; for (const p of this.g.players.values()) if (this.g.simulatedHere(p)) { p.alive = false; p.respawnAt = Infinity; } }
@@ -328,7 +328,7 @@ export class PlantMode {
   }
   // Money and purchases. Everybody keeps everybody's books, so what the host sends only says who bought what
   onEcon(e) {
-    const g = this.g, first = !this._books; this._books = true; if (first) this._ledger(e, true); else g._claim(() => Object.entries(e).every(([id, v]) => { const p = g.players.get(id); return !p || !p.inv || this._cost(p, v) <= (p.money || 0) + 650; }), (bad) => this._ledger(e, false, bad), 'bought something without the money', true);
+    const g = this.g, first = !this._books; this._books = true; if (first) this._ledger(e, true); else g._claim(() => Object.entries(e).every(([id, v]) => { const p = g.players.get(id); return !p || !p.inv || this._cost(p, v) <= (p.money || 0) + 650; }), (bad) => this._ledger(e, false, bad), 'bought something without the money');
   }
   _cost(p, v) { const i = p.inv, P = PLANT.prices; return (v[1] && v[1] !== i.primary ? P[v[1]] : 0) + (v[2] && v[2] !== 'pistol' && v[2] !== i.secondary ? P[v[2]] : 0) + (v[3] > i.armour + 1 ? P.armour : 0) + Math.max(0, v[4] - i.nades) * P.nade + (v[5] && !i.kit ? P.kit : 0); }
   _ledger(e, first, bad = false) {
@@ -425,7 +425,7 @@ export class PlantMode {
     const want = act && keys.has('KeyF');
     if (want) {
       if (!this.hold || this.hold.kind !== act) { this.hold = { kind: act, t: 0, need: this.holdTime(L, act) }; if (g.net) g.net.send('plp', { id: L.id, k: act }); sfx.plantStart(); }
-      this.hold.t += dt;
+      if (this._moving(L)) this.hold.t = 0; this.hold.t += dt;
       if (Math.floor(this.hold.t * 4) !== Math.floor((this.hold.t - dt) * 4)) sfx.plantTick();
       if (this.hold.t >= this.hold.need) {
         const pos = [...L.ms.pos];
@@ -457,11 +457,13 @@ export class PlantMode {
     this._send('drop', id);
   }
 
+  _moving(p) { const t = this.g.ref && this.g.ref.T.get(p.id); return !!t && t.tick - t.still < 4; }   // online it counts from the moment you stand still
+
   // bots: host drives their plant / defuse holds
   botHold(b, dt, busy) {
     const p = b.p, act = this.actionAvailable(p);
     if (!act || busy) { b.holdT = 0; return false; }
-    b.holdT = (b.holdT || 0) + dt;
+    if (this._moving(p)) b.holdT = 0; b.holdT = (b.holdT || 0) + dt;
     if (b.holdT >= this.holdTime(p, act)) { b.holdT = 0; if (this.g.ref) this.g._act(p, ['X', act === 'plant' ? 1 : p.inv && p.inv.kit ? 3 : 2]); else this.hostAction(p.id, act, [...p.ms.pos]); }
     return true;
   }

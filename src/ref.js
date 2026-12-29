@@ -31,7 +31,7 @@ const crc = (p) => (hash(p.join()) >>> 0) % 46656;   // a body's place in three 
 
 export class Ref {
   constructor(g, epoch, start, d1 = 90, past = null) {
-    Object.assign(this, { g, net: g.net, epoch, start, aim: start, D1: d1, HOP: Math.round(d1 * 0.46), S: new Map(), T: new Map(), E: [], wait: [], done: [], booms: new Map(), deeds: [], whys: {}, news: [], checks: [], win: [], pieces: [], late: [], slow: [], lazy: [], init: null, _pv: null, open: 0, busy: new Set(), voids: new Map(), heard: new Map(), mine: [], claims: new Map(), lies: 0, pushed: 0, undone: 0, desync: 0, fouls: 0, over: INF, now: null, cur: null });
+    Object.assign(this, { g, net: g.net, epoch, start, aim: start, D1: d1, HOP: Math.round(d1 * 0.46), S: new Map(), T: new Map(), E: [], wait: [], done: [], booms: new Map(), deeds: [], whys: {}, book: [], news: [], checks: [], win: [], pieces: [], late: [], slow: [], lazy: [], init: null, _pv: null, open: 0, busy: new Set(), voids: new Map(), heard: new Map(), left: new Map(), mine: [], claims: new Map(), lies: 0, pushed: 0, undone: 0, cuts: 0, desync: 0, fouls: 0, over: INF, now: null, cur: null });
     this.look = Math.round(d1 * 0.8); this.sent = past ? past.sent : 0; this.heardTo = this.sent - 1; this.me = this.stream(g.selfId); this.me.on = true; this.me.nx = this.sent;
     this.tick = this.from = Math.max(past ? past.tick : 0, Math.floor(this.clock)); this.me.kEnd = this.tick;
   }
@@ -42,16 +42,17 @@ export class Ref {
   // the host's clock, as well as I know it: creep towards it, so nobody's game stutters
   setClock(start, dt) { if (start !== undefined) this.aim = start; const d = this.aim - this.start; this.start += Math.abs(d) > 0.6 ? d : clamp(d, -0.03 * dt, 0.03 * dt); }
 
-  stream(id) { let s = this.S.get(id); if (!s) this.S.set(id, s = { id, P: new Map(), fps: new Map(), nx: 0, kEnd: 0, on: false, bad: INF, dead: INF, proof: null, acks: {}, asked: {}, lag: 18, vt: 0, first: this.clock, tries: 0, askedAt: -999, bodies: new Map(), fast: 0 }); return s; }
+  stream(id) { let s = this.S.get(id); if (!s) this.S.set(id, s = { id, P: new Map(), fps: new Map(), nx: 0, kEnd: 0, on: false, bad: INF, dead: INF, proof: null, acks: {}, asked: {}, lag: 18, vt: 0, first: this.clock, tries: 0, askedAt: -999, bodies: new Map(), held: [], said: [] }); return s; }
   body(id) {
     let t = this.T.get(id); if (t) return t; const st = this.stream(id.split(':')[0]), bot = id.includes(':');
     t = { id, st, bot, ms: makeMoveState([0, -50, 0]), tick: st === this.me ? this.tick : st.kEnd, H: new Float64Array(HIST * COL).fill(-1), q: [], lives: [], runs: [], ops: [], air: [], fx: [], disc: null, weapon: 'knife', own: [null, null], mag: {}, ws: {}, att: {}, melee: bot ? botKit(id).m : 'knife', nextShot: 0, nextMelee: 0, reloadUntil: 0, reloadW: null, reloadStart: 0, reloadBase: 0, bloom: 0, ads: 0, burstN: 0, lastShot: -99, nades: 0, nadeT: 0, blinkCd: 0, pace: 1, still: 0, pv: this.init, inTick: 0, lastNo: -1, shots: 0, refused: {}, sure: true, yaw: 0, pitch: 0, rungs: [[0, 0]] };
-    for (const w of GUNS) t.mag[w] = WEAPONS[w].mag; this.T.set(id, t); st.bodies.set(id, t); if (st === this.me && this._pv !== this.init) this.act(t, ['V', this._pv]); return t;
+    for (const w of GUNS) t.mag[w] = WEAPONS[w].mag; this.T.set(id, t); st.bodies.set(id, t); if (st === this.me) for (let n = t.tick - this.from; n > 0; n -= 255) t.runs.push([Math.min(n, 255), 128, 0, 0, 0, 0, 0]);   // (it wasn't there yet when this message began)
+    if (st === this.me && this._pv !== this.init) this.act(t, ['V', this._pv]); return t;
   }
   // only the host may bring bots along (and whoever just was the host, until everybody has noticed)
   hosts(id) { const w = this.wasHost; return this.g.hostId === id || !!(w && w.id === id && this.clock - w.at < 600); }
-  drop(id) { const t = this.T.get(id); if (t) { this.T.delete(id); t.st.bodies.delete(id); } if (!id.includes(':') && id !== this.g.selfId) { const s = this.S.get(id); if (s) for (const b of [...s.bodies.keys()]) this.drop(b); if (s && s.bad === INF) this.S.delete(id); } }
-  no(t, why) { t.refused[why] = (t.refused[why] || 0) + 1; this.whys[why] = (this.whys[why] || 0) + 1; return null; }
+  drop(id) { const t = this.T.get(id); if (t) { this.T.delete(id); t.st.bodies.delete(id); } if (!id.includes(':') && id !== this.g.selfId) { const s = this.S.get(id); if (s) for (const b of [...s.bodies.keys()]) this.drop(b); if (s && s.bad === INF) this.S.delete(id); this.left.set(id, this.clock); } }
+  no(t, why, more) { this.book.push([Math.round(this.clock), t.id, why, more]); if (this.book.length > 80) this.book.shift(); t.refused[why] = (t.refused[why] || 0) + 1; this.whys[why] = (this.whys[why] || 0) + 1; return null; }
   foul(t, why) { const L = this.life(t); this.no(t, why); this.fouls++; if (t.st === this.me) console.warn('[ref] my own game broke a rule:', why); if (L && t.tick < L.cut) { L.cut = t.tick; L.foul = why; this.dirty = true; } }
   life(t) { return t.lives[t.lives.length - 1]; }
   lifeAt(t, k) { let L = null; for (const l of t.lives) if (l.from < k) L = l; return L; }
@@ -99,7 +100,7 @@ export class Ref {
 
   // ---------------------------------------------------------------- somebody's message, directly or passed on
   async recv(x, b, s, v, via) {
-    const at = this.clock, me = this.g.selfId; if (x === me || typeof b !== 'string' || b.length > 60000 || this.g.kicked.has(x)) return;
+    const at = this.clock, me = this.g.selfId; if (x === me || typeof b !== 'string' || b.length > 60000 || this.g.kicked.has(x)) return; if (this.left.has(x)) { if (via !== x && at - this.left.get(x) < 1800) return; this.left.delete(x); }   // (the last words of somebody who has left)
     let d; try { d = unwrap(b); } catch { return; } const [, n, k0, k, acks, list] = d; if (!Array.isArray(d) || !Array.isArray(list) || !Number.isInteger(n) || !Number.isInteger(k0) || !Number.isInteger(k) || k < k0 || k - k0 > FREEZE + 240 || k0 < 0 || n < 0) return;
     const st = this.stream(x), had = st.P.get(n); if (n >= st.bad || (had && had.b === b) || (st.on && n < st.nx && !had)) return;
     if (!(await this.net.verify(x, b, s))) return this.no(this.body(via), 'forged message');
@@ -108,7 +109,7 @@ export class Ref {
     // late? Standing still at the start of a message is free: it is what a frozen computer says, and it gains nothing
     let first = k; for (const [, mv, ops] of list) { let c = k0; const u = atob(String(mv)); for (let i = 0; i < u.length;) { const bits = u.charCodeAt(i + 1); if (bits < 128 && (bits & 5 || u.charCodeAt(i + 2) !== 128 || u.charCodeAt(i + 3) !== 128)) { first = Math.min(first, c); break; } c += u.charCodeAt(i); i += bits & 16 ? 10 : 8; } if (Array.isArray(ops)) for (const o of ops) if (o[1] !== 'S' && o[1] !== 'D' && o[1] !== 'V') first = Math.min(first, k0 + int(o[0])); }
     const lateBy = at - first - 6, old = this.stale(st, p) - 12, room = this.D1 + who.length * this.HOP;
-    if (Math.max(lateBy, old) > room) return this.no(this.body(x), lateBy >= old ? 'message too late' : 'picture too old');
+    if (Math.max(lateBy, old) > room) return this.no(this.body(x), lateBy >= old ? 'message too late' : 'picture too old', [n, k0, k, Math.round(lateBy), Math.round(old), room, via === x ? 'direct' : via]);
     st.P.set(n, p); if (Math.max(lateBy, old) > this.D1 - 30 || who.length) this.job(this.push(st, p)); else this.lazy.push([st, p, at + this.D1 - 36]);
     this.now = Math.max(this.clock, at); this.feed(st); this.now = null; if (this.dirty) this.count(); this.resolve(); this.home();
   }
@@ -147,13 +148,23 @@ export class Ref {
       }
       if (p.k0 < st.kEnd) { this.cut(st); st.fps.set(st.nx, 1); st.nx++; continue; }
       if (p.k0 > st.kEnd) { this.cut(st); for (const t of st.bodies.values()) { t.q.push([p.k0 - st.kEnd, 128, 0, 0, 0, 0, 0]); this.pump(t); } st.kEnd = p.k0; }
-      const own = new Set(), bots = this.hosts(st.id); for (const e of p.list) { if (e[0] && !bots) continue; const t = this.body(e[0] ? `${st.id}:${String(e[0]).slice(0, 12)}` : st.id); if (!own.has(t)) { own.add(t); this.load(t, p, e); } }
-      for (const t of st.bodies.values()) if (!own.has(t)) t.q.push([p.k - p.k0, 128, 0, 0, 0, 0, 0]);
+      const bots = this.hosts(st.id); if (bots) this.release(st); this.unpack(st, p, (e) => !e[0] || bots); if (!bots && (st.held.length || p.list.some(e => e[0]))) st.held.push(p);
       st.kEnd = p.k; st.acks = Object.keys(p.acks).length ? p.acks : st.acks; st.lag = Math.max(st.lag - 0.15, Math.min(90, p.at - p.k)); st.fps.set(st.nx, hash((st.fps.get(st.nx - 1) || 0) + p.b)); st.P.delete(st.nx - 400); st.fps.delete(st.nx - 400); st.nx++;
       const mine = p.acks[short(this.g.selfId)]; if (mine) for (; this.heardTo < mine[0] && this.heardTo < this.sent - 1;) { this.heard.set(++this.heardTo, p.at); this.heard.delete(this.heardTo - 500); }
       for (const t of st.bodies.values()) this.pump(t);
     }
   }
+  unpack(st, p, mine) {
+    const own = new Set(); for (const e of p.list) if (mine(e)) { const id = e[0] ? `${st.id}:${String(e[0]).slice(0, 12)}` : st.id, had = this.T.has(id), t = this.body(id); if (!had) t.tick = p.k0; if (!own.has(t)) { own.add(t); this.load(t, p, e); } }
+    for (const t of st.bodies.values()) if (!own.has(t) && mine([t.bot ? 1 : ''])) t.q.push([p.k - p.k0, 128, 0, 0, 0, 0, 0]);
+  }
+  // The old host is gone and somebody else runs the match, but not everybody has noticed yet. What the new one's bots did
+  // and what the new one announced is kept for a few seconds until I agree who it is (or thrown away)
+  release(st) {
+    if (!st.held.length && !st.said.length) return; const me = this.body(st.id), said = st.said, held = st.held; st.said = []; st.held = []; for (const [k, o, at] of said) this.hostSays(me, k, o, at);
+    let k = held.length ? held[0].k0 : 0; for (const p of held) { if (p.k0 > k) for (const t of st.bodies.values()) if (t.bot) t.q.push([p.k0 - k, 128, 0, 0, 0, 0, 0]); k = p.k; this.unpack(st, p, (e) => !!e[0]); } for (const t of st.bodies.values()) if (t.bot) this.pump(t); this.dirty = true;
+  }
+  tidy(st) { const old = this.clock - 720; while (st.held.length && st.held[0].k < old) st.held.shift(); while (st.said.length && st.said[0][2] < old) { st.said.shift(); this.no(this.body(st.id), 'not the host'); } }
   // unpack: what each tick looked like, and what was done in between
   load(t, p, [, mv, ops, sum]) {
     const u = atob(String(mv)), len = p.k - p.k0, runs = []; let left = len; for (let i = 0; i + 7 < u.length && left > 0;) { const c = (j) => u.charCodeAt(i + j), n = Math.min(left, c(0)), bits = c(1), m = c(4) * 256 + c(5), x = !!(bits & 16) && i + 9 < u.length; runs.push([n, bits & ~16, c(2) - 128, c(3) - 128, m, c(6) * 256 + c(7) - 32768, x ? c(8) * 256 + c(9) : m]); left -= n; i += bits & 16 ? 10 : 8; } if (left > 0) runs.push([left, 128, 0, 0, 0, 0, 0]);
@@ -166,7 +177,7 @@ export class Ref {
       while (o[0] > 0 && t.tick < max) { o[0]--; this.step(t, o[2], o[3], o[1], o[4], o[6], o[5]); } if (o[0] > 0) { this.no(t, 'clock too fast'); break; } }
     t.q.splice(0, i);
   }
-  cut(st, n, to) { let hit = false; for (const t of st.bodies.values()) { this.pump(t); const L = this.life(t); if (L && L.cut > st.kEnd) { L.cut = st.kEnd; hit = true; } } if (hit) this.dirty = true; if (hit || to) { st.told = { w: st.id, k: st.kEnd, n, to, e: this.epoch }; this.net.send('cut', st.told, st.id); } }
+  cut(st, n, to) { let hit = false; for (const t of st.bodies.values()) { this.pump(t); const L = this.life(t); if (L && L.cut > st.kEnd) { L.cut = st.kEnd; hit = true; } } if (hit) { this.dirty = true; this.cuts++; } if (hit || to) { st.told = { w: st.id, k: st.kEnd, n, to, e: this.epoch }; this.net.send('cut', st.told, st.id); } }
 
   // Somebody says they never had my message, so for them that life is over. My own records know better than they do: if
   // anybody had it in time, everybody did. Only if nobody can confirm that, or if they all say so, is it true
@@ -213,7 +224,7 @@ export class Ref {
     if (k === '=') { if (L && o[1] !== crc(t.ms.pos)) { this.desync++; t.off = (t.off || 0) + 1; } return; }
     if (k === 'V') { t.pv = String(o[1]).slice(0, 80); if (t.st !== this.me) { const s = t.pv, at = t.tick; this.check(t, () => this.pieces.some(p => p.s === s && at < (p.end ?? INF) + 360) || null, 'walls that are not there'); } return; }
     if (k === 'S') return this.spawn(t, o, L);
-    if (k === 'Q' || k === 'P' || k === 'C') return host ? this.hostSays(t, k, o) : this.no(t, 'not the host');
+    if (k === 'Q' || k === 'P' || k === 'C') { if (host) this.hostSays(t, k, o); else if (!t.bot) t.st.said.push([k, o, t.tick]); return; }
     if (!L) return; if (k === 'D') { if (t.tick < L.quit) { L.quit = t.tick; this.dirty = true; } return; }
     if (k === 'U') { t.pace = L.pace * clamp(num(o[1]), 0.5, 1); return; }   // carrying something heavy: slower than usual, never faster
     if (k === 'L') { const [, a, b, w, n, arm] = o; if (![a, b].every(q => !q || WEAPONS[q]) || !(w === 'knife' || w === a || w === b)) return this.no(t, 'locked weapon'); const x = [a || null, b || null, int(n), num(arm)], now = g.refGuns(t, L, x, false); if (now === false) return this.no(t, 'locked weapon'); const A = { at: t.tick, end: INF, shots: 0 }; if (t.armed) t.armed.end = t.tick; t.armed = A; if (now === null) this.check(t, () => g.refGuns(t, L, x, false) || (!A.shots && Math.min(A.end, L.quit) < A.at + 240) || null, 'locked weapon');   // (a kill that turned out not to count: they put it away again at once)
@@ -361,16 +372,16 @@ export class Ref {
   // Windows in which a team may not move ('m') or shoot ('f'). They can never start in the past, or a host could undo being shot
   get round() { for (let i = this.win.length - 1; i >= 0; i--) if (this.win[i].m && this.win[i].a) return this.win[i].a; return 0; }   // when the last round began (0: this mode has none, or it's the first)
   held(k, team, what) { for (const w of this.win) if (w[what] && (w[what] === 'AB' || !team || w[what].includes(team)) && k >= w.a + (what === 'm' ? w.a ? 180 : 60 : 0) && k < w.b - 30) return true; return false; }
-  hostSays(t, k, o) {
-    if (k === 'Q') { const list = (Array.isArray(o[1]) ? o[1] : []).slice(0, 6), out = []; for (const [a, b, m, f] of list) { const had = this.win.find(w => w.a === a); if (!Number.isFinite(a) || (a !== 0 && !this.g.refRounds) || (!had && a !== 0 && a < t.tick - 24)) continue; let e = Number.isFinite(b) ? b : INF; if (had) e = e > had.b ? had.b : e < had.b ? Math.max(e, t.tick - 24) : e; out.push({ a, b: e, m: String(m || ''), f: String(f || '') }); } if (JSON.stringify(out) !== JSON.stringify(this.win)) { this.win = out; this.dirty = true; } }
-    if (k === 'P') { const s = String(o[1]).slice(0, 80), l = this.pieces[this.pieces.length - 1]; if (l && l.s === s) return; if (l) l.end = t.tick; this.pieces.push({ s }); if (this.pieces.length > 60) this.pieces.shift(); if (t.st !== this.me) this.news.push(['pieces', s, o[2], o[3]]);
-      if (l && o[2] && this.g.brk.isBarrel(o[2])) { const by = this.T.get(o[3]), B = { by: String(o[3] || ''), no: `b${o[2]}@${t.tick}`, w: 'grenade', pos: this.g.brk.barrelAt(o[2]), T: t.tick + 14, born: t.tick, SL: by ? this.lifeAt(by, by.tick) : null, pv: s }; this.late.push([this.clock + 14, B, o[2]]); } }
-    if (k === 'C') { const d = this.deeds.find(x => x.id === o[1] && x.tick === o[2] && x.kind === 1); if (!d || t.tick - d.tick < PLANT.fuse * 120 - 90 || d.blown || this.deeds.some(x => x.kind > 1 && x.tick > d.tick && x.tick < t.tick - this.final - 12)) return this.no(t, 'charge that was not there'); d.blown = t.tick; this.blast({ by: '', no: `c${t.tick}`, w: 'charge', pos: d.pos, T: t.tick, born: t.tick, SL: null, pv: t.pv }); }
+  hostSays(t, k, o, at = t.tick) {
+    if (k === 'Q') { const list = (Array.isArray(o[1]) ? o[1] : []).slice(0, 6), out = []; for (const [a, b, m, f] of list) { const had = this.win.find(w => w.a === a); if (!Number.isFinite(a) || (a !== 0 && !this.g.refRounds) || (!had && a !== 0 && a < at - 24)) continue; let e = Number.isFinite(b) ? b : INF; if (had) e = e > had.b ? had.b : e < had.b ? Math.max(e, at - 24) : e; out.push({ a, b: e, m: String(m || ''), f: String(f || '') }); } if (JSON.stringify(out) !== JSON.stringify(this.win)) { this.win = out; this.dirty = true; } }
+    if (k === 'P') { const s = String(o[1]).slice(0, 80), l = this.pieces[this.pieces.length - 1]; if (l && l.s === s) return; if (l) l.end = at; this.pieces.push({ s }); if (this.pieces.length > 60) this.pieces.shift(); if (t.st !== this.me) this.news.push(['pieces', s, o[2], o[3]]);
+      if (l && o[2] && this.g.brk.isBarrel(o[2])) { const by = this.T.get(o[3]), B = { by: String(o[3] || ''), no: `b${o[2]}@${at}`, w: 'grenade', pos: this.g.brk.barrelAt(o[2]), T: at + 14, born: at, SL: by ? this.lifeAt(by, by.tick) : null, pv: s }; this.late.push([this.clock + 14, B, o[2]]); } }
+    if (k === 'C') { const d = this.deeds.find(x => x.id === o[1] && x.tick === o[2] && x.kind === 1); if (!d || at - d.tick < PLANT.fuse * 120 - 90 || d.blown || this.deeds.some(x => x.kind > 1 && x.tick > d.tick && x.tick < at - this.final - 12)) return this.no(t, 'charge that was not there'); d.blown = at; this.blast({ by: '', no: `c${at}`, w: 'charge', pos: d.pos, T: at, born: at, SL: null, pv: t.pv }); }
   }
 
   // ---------------------------------------------------------------- once a frame
   update(dt) {
-    this.setClock(undefined, dt); const c = this.clock; for (const st of this.S.values()) if (st !== this.me) { this.feed(st); for (const t of st.bodies.values()) if (t.q.length) this.pump(t); }
+    this.setClock(undefined, dt); const c = this.clock; for (const st of this.S.values()) if (st !== this.me) { this.feed(st); if (st.held.length || st.said.length) { if (this.hosts(st.id)) this.release(st); else this.tidy(st); } for (const t of st.bodies.values()) if (t.q.length) this.pump(t); }
     this.late = this.late.filter(([at, B, id]) => { if (c < at) return true; if (this.g.isHost || this.g.brk.wasHit(id)) this.blast(B); else if (c < at + this.final) return true; return false; });
     this.checks = this.checks.filter(q => { const r = q.ask(); if (r === true) return false; if (r !== false && c < q.end) return true; this.no(q.t, q.why); this.fouls++; if (q.L && q.tick < q.L.cut) { q.L.cut = q.tick; q.L.foul = q.why; this.dirty = true; } return false; });
     this.slow = this.slow.filter(([l, b]) => { if (l.death !== b) return false; if (c < b.due) return true; if (!l.quiet) { b.told = true; this.news.push(['death', l, b]); } return false; });
@@ -388,11 +399,12 @@ export class Ref {
   // Somebody who has been here all along describes where everybody is; from there on the newcomer works it out alone. The
   // description only has to hold until a player's next life, which starts from nothing anyway
   snap(ids) {
-    this.flush(true); const dead = (d) => (d ? { tick: d.tick, by: d.by, w: d.w, head: d.head, told: !!d.told } : null), out = []; for (const id of ids) { const st = this.S.get(id); if (!st || !st.on || st.bad < INF) continue; out.push({ id, nx: st.nx, k: st.kEnd, fp: st.fps.get(st.nx - 1) || 0, T: [...st.bodies.values()].filter(t => !t.q.length && this.life(t)).map(t => { const L = this.life(t); return { id: t.id, s: Object.fromEntries(KEEP.map(f => [f, t[f]])), air: t.air.map(p => ({ ...p, SL: undefined, d: t.disc === p })), L: { from: L.from, prot: L.prot === INF ? -1 : L.prot, team: L.team, afk: L.afk, zombie: L.zombie, lvl: L.lvl, pace: L.pace, max: L.max, fixed: L.fixed, rd: L.rd, rr: L.rr, shot: L.shot, quit: L.quit, cut: L.cut, fall: L.fall, D: dead(L.death), b: { hp: L.hp, last: L.last, hurt: L.hurt, arm: L.arm, death: L.death && L.death.e ? dead(L.death) : null } } }; }) }); } return { e: this.epoch, d: out, win: this.win.map(w => [w.a, w.b === INF ? null : w.b, w.m, w.f]) }; }
+    this.flush(true); const dead = (d) => (d ? { tick: d.tick, by: d.by, w: d.w, head: d.head, told: !!d.told } : null), out = []; for (const id of ids) { const st = this.S.get(id); if (!st || !st.on || st.bad < INF) continue; out.push({ id, nx: st.nx, k: st.kEnd, fp: st.fps.get(st.nx - 1) || 0, T: [...st.bodies.values()].filter(t => !t.q.length && this.life(t)).map(t => { const L = this.life(t); return { id: t.id, s: Object.fromEntries(KEEP.map(f => [f, t[f]])), air: t.air.map(p => ({ ...p, SL: undefined, d: t.disc === p })), L: { from: L.from, prot: L.prot === INF ? -1 : L.prot, team: L.team, afk: L.afk, zombie: L.zombie, lvl: L.lvl, pace: L.pace, max: L.max, fixed: L.fixed, rd: L.rd, rr: L.rr, shot: L.shot, quit: L.quit, cut: L.cut, fall: L.fall, D: dead(L.death), b: { hp: L.hp, last: L.last, hurt: L.hurt, arm: L.arm, death: L.death && L.death.e ? dead(L.death) : null } } }; }) }); } return { e: this.epoch, d: out, win: this.win.map(w => [w.a, w.b === INF ? null : w.b, w.m, w.f]), deeds: this.deeds.slice(-8).map(x => ({ ...x, L: undefined })) }; }
   // whom do I know nothing about yet?
   need() { const r = [], c = this.clock; for (const st of this.S.values()) if (!st.on && st !== this.me && st.P.size && !st.P.has(0) && c - st.askedAt > 60) { st.askedAt = c; if (++st.tries > 6) { let n = INF; for (const i of st.P.keys()) n = Math.min(n, i); const p = st.P.get(n); st.on = true; st.nx = n; st.kEnd = p.k0; for (const t of st.bodies.values()) { t.tick = p.k0; t.sure = false; } this.feed(st); } else r.push(st.id); } return r; }
   adopt(m) {
     if (!m || m.e !== this.epoch || !Array.isArray(m.d)) return; if (!this.win.length && Array.isArray(m.win)) this.win = m.win.slice(0, 6).map(([a, b, x, y]) => ({ a: num(a), b: Number.isFinite(b) ? b : INF, m: String(x || ''), f: String(y || '') }));
+    if (!this.deeds.length && Array.isArray(m.deeds)) this.deeds = m.deeds.slice(-8).filter(x => x && Array.isArray(x.pos) && Number.isFinite(x.tick));
     for (const q of m.d) {
       const st = this.S.get(q.id); if (!st || st.on || st === this.me) continue; let low = INF; for (const n of st.P.keys()) low = Math.min(low, n); if (low > q.nx) { st.askedAt = -999; continue; }
       st.on = true; st.nx = int(q.nx); st.kEnd = int(q.k); st.fps.set(st.nx - 1, q.fp); for (const n of [...st.P.keys()]) if (n < st.nx) st.P.delete(n);

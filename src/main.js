@@ -341,7 +341,7 @@ async function start(mode) {
     const testNet = params.has('test') ? { relays: params.get('relay') ? [params.get('relay')] : undefined, noP2P: params.has('nop2p') } : {};
     try { await net.connect(room, { deafMs: +(params.get('deaf') || 0), idPrefix: params.get('idp') || undefined, ...testNet }); }
     catch (e) { console.error(e); $('status').textContent = 'Could not connect: ' + (e.message || e); return; }
-    opts.net = net; opts.roomCode = room;
+    opts.net = net; opts.roomCode = room; opts.version = new URL(import.meta.url).searchParams.get('v') || 'dev';
     const url = new URL(location.href); url.searchParams.set('room', room);
     history.replaceState(null, '', url);
     $('status').textContent = '';

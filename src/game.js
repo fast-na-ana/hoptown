@@ -79,7 +79,7 @@ export class Game {
     if (this.modeCtl && this.modeCtl.dispose) this.modeCtl.dispose();
     this.modeCtl = this._makeModeCtl();
     this.lastMatchSend = 0; this.lastStateSend = 0; this.lastRosterSend = 0;
-    this.kicked = new Set();
+    this.kicked = new Set(); this.unfit = new Set();   // out of the match | may play, but not run it (see `_strike` in online.js)
     this.vote = new MapVote(this, opts.mapVote);
     this.paused = false;
     this.touchOn = false;                 // on-screen controls are driving (phones and tablets)
@@ -464,6 +464,7 @@ export class Game {
     };
     if (!isLocal) this._newAvatar(p);
     this.players.set(id, p);
+    if (this.ref) this._recount(p);
     if (this.plant) this.plant.initPlayer(p);
     return p;
   }
@@ -1139,7 +1140,7 @@ export class Game {
     if (ph === 'warmup') {
       if (this.net && this.isHost) this._hostEpoch();   // online every match starts a new record
       this.endSummary = null; this.endAwards = null;
-      for (const p of this.players.values()) { p.kills = 0; p.deaths = 0; p.score = 0; p.streak = 0; p.best = 0; p.caps = 0; p.mHs = 0; p.mKnife = 0; p.mNade = 0; p.mInf = 0; p.mObj = 0; p.tape = []; p.base = null; p.extra = 0; }
+      for (const p of this.players.values()) { p.kills = 0; p.deaths = 0; p.score = 0; p.streak = 0; p.best = 0; p.caps = 0; p.mHs = 0; p.mKnife = 0; p.mNade = 0; p.mInf = 0; p.mObj = 0; }
       this.teamScore = { A: 0, B: 0 };
       if (this.plant) this.plant.resetMatch();
       if (this.flags) for (const t of ['A', 'B']) { const f = this.flags[t]; f.state = 'home'; f.carrier = null; f.pos = [...this.map.flags[t]]; f.dropT = 0; }
@@ -1233,7 +1234,7 @@ export class Game {
 
   // ---------------------------------------------------------------- networking
   // who I am; with full, also what my weapons look like (on joining, when it changes and every 15 s)
-  _hello(full) { const L = this.local, d = { n: L.name, c: L.color, sk: L.skin, pf: L.pf }; if (full) d.k = packKit(this.finish, this.melee_, L.att); return d; }
+  _hello(full) { const L = this.local, d = { n: L.name, c: L.color, sk: L.skin, pf: L.pf, v: this.opts.version }; if (full) d.k = packKit(this.finish, this.melee_, L.att); return d; }
   _setupNet() {
     const net = this.net;
     this.roomCode = this.opts.roomCode;
@@ -1241,6 +1242,7 @@ export class Game {
     hello();
     this._refNet(net);
     net.onJoin((id) => { hello(id); for (const t of [0, 250, 600, 1200]) setTimeout(() => this._ping(id), t); if (this.isHost) { this._announceHost(id); this._sendSync(id); } });
+    net.on('doubt', (d, from) => this._doubted(from, d));
     net.onLeave((id) => {
       const p = this.players.get(id);
       if (p) this.hud.feedText(`${p.name} left`, '#aaa');
@@ -1250,7 +1252,7 @@ export class Game {
       if (this.isHost && this.teams) this._balanceTeams();
     });
     net.on('hello', (d, from) => {
-      if (this.kicked.has(from)) return; d.n = okName(d.n); d.c = okColor(d.c);
+      if (this.kicked.has(from)) return; d.n = okName(d.n); d.c = okColor(d.c); if (d.v !== this.opts.version) { this._otherVersion(from, d); return; }
       let p = this.players.get(from);
       if (!p) { p = this.addPlayer(from, { name: d.n, color: d.c, owner: from, skin: d.sk || 'default' }); this.hud.feedText(`${d.n} joined`, d.c); if (this.isHost && this.teams) this._balanceTeams(); }
       else if (p.name !== d.n || p.color !== d.c) { p.name = d.n; p.color = d.c; p.avatar.setName(d.n, d.c); }
@@ -1271,21 +1273,21 @@ export class Game {
         const p = this.players.get(id);
         if (!p) continue;
         this._sheet(p, s);
-        if (s[7] && this.teams && p.team !== s[7]) { const free = !p.team || p.isBot || this._late || this.match.phase !== 'play', T = s[7]; if (free) this.setTeam(p, T); else if (!p.moving) { p.moving = true; this._claim(() => !!(this.modeCtl && this.modeCtl.refTeam && this.modeCtl.refTeam(p, T)), (bad) => { p.moving = false; if (!bad) this.setTeam(p, T); }, 'changed teams in the middle of a match', true); } }
+        if (s[7] && this.teams && p.team !== s[7]) { const T = s[7], may = () => !!(this.modeCtl && this.modeCtl.refTeam && this.modeCtl.refTeam(p, T)); if (!p.team || p.isBot || this._late || this.match.phase !== 'play') this.setTeam(p, T); else if (!p.moving && (p.notTeam !== T || may())) { p.moving = true; this._claim(may, (bad) => { p.moving = false; p.notTeam = bad ? T : null; if (!bad) this.setTeam(p, T); }, 'changed teams in the middle of a match'); } }
         if (this.modeCtl && this.modeCtl.onRoster && s[10]) this.modeCtl.onRoster(p, s[10]);
       }
     });
     net.on('match', (d, from) => {
       if (from !== this.hostId || this.isHost) return; d = plain(d);
       if ((d.mp && d.mp !== this.mapId) || (d.mo && d.mo !== this.mode)) this.applyMatchSettings(d.mp || this.mapId, d.mo || this.mode);
-      const m = this.match, prev = m.phase, fresh = this._onEpoch(d.e), R = this.ref; if (!d.e || d.e[0] !== R.epoch) return; if (fresh) this._late = d.ph !== 'warmup';
+      const m = this.match, prev = m.phase, fresh = this._onEpoch(d.e), R = this.ref; if (!d.e || d.e[0] !== R.epoch) return; if (fresh) { this._late = d.ph !== 'warmup'; if (this._late) this._unsure = this.time + 8; }
       m.t = d.t; m.round = d.r; if (!R.rules) { R.rules = true; m.killLimit = this.rules.limit = +d.kl || 0; m.roundTime = this.rules.time = +d.rt || 0; this.rules.respawn = +d.rs || this.rules.respawn; }   // the rules of a match are fixed once it has begun
       this._teamSheet(d.ts); this.botCount = d.bc; this.difficulty = d.df;
       const turn = () => {
         m.winner = m.winnerTeam = null; if (d.ph === 'end') { this._ending = false; this._checkWinner(d); m.winner = d.w; m.winnerTeam = d.wt || null; const w = this.players.get(d.w); if (w) w.wins++; if (d.wt) for (const p of this.players.values()) if (p.team === d.wt) p.wins++; }
         m.phase = d.ph; this._onPhase(d.ph, d.o);
       };
-      if (d.ph === 'end' && prev === 'play' && !fresh && !this._late) { if (!this._ending) { this._ending = true; this._claim(() => this._isOver(1), turn, 'the match is over', true); } }
+      if (d.ph === 'end' && prev === 'play' && !fresh && !this._late) { if (!this._ending) { this._ending = true; this._claim(() => this._isOver(1), turn, 'the match is over'); } }
       else if (d.ph !== prev) turn(); else if (fresh && d.ph === 'warmup') this._lineUp();
       this.vote.unpack(d);
     });
@@ -1332,7 +1334,7 @@ export class Game {
   _announceHost(to) { if (this.net && this.isHost) this.net.send('host', { age: r2(now() - this.hostSince) }, to); this.lastHostSend = now(); }
   _onHostClaim(from, age) {
     const start = now() - age;
-    this.hostClaims.set(from, start); this.hostFailed.delete(from);
+    if (this.kicked.has(from) || this.unfit.has(from)) return; this.hostClaims.set(from, start); this.hostFailed.delete(from);
     if (from === this.hostId) { this.hostHeard = now(); return; }
     if (this.isHost) {
       if (this._beats(from, start, this.selfId, this.hostSince)) this._follow(from);
@@ -1342,20 +1344,28 @@ export class Game {
       if (cur === undefined || this._beats(from, start, this.hostId, cur)) this._follow(from);
     }
   }
+  // from now on somebody else (or I) run the match. What the last one still wanted to tell us is void
+  _setHost(id) {
+    const old = this.hostId; this.hostId = id; this.hostHeard = now(); this._claims = []; this._ending = false; this._dueT = 0;
+    for (const p of [...this.players.values()]) { p.moving = false; if (p.isBot && p.owner !== id) this.removePlayer(p.id); }
+    if (this.ref && old !== id) this.ref.wasHost = this.unfit.has(old) || this.kicked.has(old) ? null : { id: old, at: this.ref.clock };
+  }
+  // Two versions of the game work out different matches, so they can't play together. Whoever has the old one is told to reload
+  async _otherVersion(id, d) {
+    this.kicked.add(id); for (const q of [...this.players.values()]) if (q.id === id || q.owner === id) this.removePlayer(q.id); if (id === this.hostId) this._hostLost();
+    let mine = false; try { const t = await (await fetch(`./?fresh=${Date.now()}`, { cache: 'no-store' })).text(); mine = !t.includes(`game.js?v=${this.opts.version}`); } catch { }
+    if (!mine) { this.hud.feedText(`${d.n} has an older version of Hoptown open and needs to reload the page`, '#ffd60a'); return; } if (this._toldOld) return; this._toldOld = true; this.hud.announce('NEW VERSION', 'Reload the page to play with the others'); this.hud.feedText('There is a new version of Hoptown. Reload the page to play with the others', '#ffd60a');
+  }
   _follow(id) {
     if (id === this.hostId) return;
-    const wasHost = this.isHost; if (this.ref) this.ref.wasHost = { id: this.hostId, at: this.ref.clock };
-    this.hostId = id; this.hostHeard = now();
-    for (const p of [...this.players.values()]) if (p.isBot && p.owner !== id) this.removePlayer(p.id);
+    const wasHost = this.isHost; this._setHost(id);
     const h = this.players.get(id);
     if (wasHost) this.hud.feedText(`Joined ${h ? h.name : 'the host'}'s game in room ${this.roomCode}`, '#ffd60a');
     this.net.send('sync', {}, id);                                 // host replies with match, roster and state
   }
   _becomeHost(initial = false) {
-    const was = this.isHost && !initial; if (this.ref && !was) this.ref.wasHost = { id: this.hostId, at: this.ref.clock };
-    this.hostId = this.selfId; this.hostSince = now();
+    const was = this.isHost && !initial; this._setHost(this.selfId); this.hostSince = now(); this._late = false;
     this.botCount = this.botCount ?? this.opts.bots;
-    for (const p of [...this.players.values()]) if (p.isBot && p.owner !== this.selfId) this.removePlayer(p.id);
     if (!this.ref || this.ref.halted) this._hostEpoch();
     this._ensureBots();
     if (!initial && !was) { this.hud.feedText('You are now the host', '#ffd60a'); this._sendMatch(); this._sendRoster(true); }
@@ -1373,27 +1383,23 @@ export class Game {
     return true;
   }
   _handTo(to) {
-    if (to === this.selfId) { this._becomeHost(); return; }
-    if (this.ref) this.ref.wasHost = { id: this.hostId, at: this.ref.clock };
-    this.hostId = to; this.hostHeard = now();
-    for (const p of [...this.players.values()]) if (p.isBot && p.owner !== to) this.removePlayer(p.id);
+    if (to === this.selfId) { this._becomeHost(); return; } if (this.unfit.has(to) || this.kicked.has(to)) { this._hostLost(); return; }
+    this._setHost(to);
   }
   // PCs first, then phones; lowest id breaks ties so everyone picks the same one
   _hostOrder(ids) { const m = (id) => { const p = this.players.get(id); return p && p.pf === 'm' ? 1 : 0; }; return [...ids].sort((a, b) => m(a) - m(b) || (a < b ? -1 : 1)); }
   // this device was asleep: whoever took over meanwhile keeps the match
   wokeUp() { if (!this.net) return; this.hostHeard = now(); if (this.isHost && this.net.peerIds().length) this.hostSince = now(); }
   // the host left or went silent: the lowest id among those still here takes over
-  _hostLost() {
+  _hostLost(among = null) {
     if (!this.net) return;
     const lost = this.hostId;
     if (lost !== this.selfId) this.hostFailed.add(lost);
-    const ids = this._hostOrder([this.selfId, ...this.net.peerIds()].filter(id => id !== lost && !this.hostFailed.has(id)));
+    const ids = this._hostOrder((among || [this.selfId, ...this.net.peerIds()]).filter(id => id !== lost && !this.hostFailed.has(id) && !this.kicked.has(id) && !this.unfit.has(id)));
     const pick = ids[0] || this.selfId;
     if (pick === this.selfId) this._becomeHost();
     else {
-      if (this.ref) this.ref.wasHost = { id: lost, at: this.ref.clock };
-      this.hostId = pick; this.hostHeard = now();
-      for (const p of [...this.players.values()]) if (p.isBot && p.owner !== pick) this.removePlayer(p.id);
+      this._setHost(pick);
       this.net.send('sync', {}, pick);
     }
   }

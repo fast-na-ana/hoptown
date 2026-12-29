@@ -19,7 +19,7 @@ export const online = {
   _newRef(epoch, start, d1) {
     const past = this._refPast || (this._refPast = new Map()), old = this.ref; if (old) past.set(old.epoch, { sent: old.sent, tick: old.tick });
     if (this.plant) this.plant._got = this.plant._books = false; if (this.modeCtl) this.modeCtl._got = false;
-    this.brk.resetAll(true); this._claims = []; this._dueT = 0; this._ending = false;
+    this.brk.resetAll(true); this._tapes = new Map(); for (const p of this.players.values()) this._recount(p); this._claims = []; this._dueT = 0; this._ending = false;
     const R = this.ref = new Ref(this, epoch, start, d1, past.get(epoch)); R._pv = R.cur = R.init = this.brk.bits(); R.pieces = [{ s: R.init }];
     for (const p of this.players.values()) { if (p.ms) { p.alive = false; p.respawnAt = 0; } else { p.alive = false; p.rpos = [0, -50, 0]; } p.kitTold = false; }
     const early = this._refEarly || []; this._refEarly = []; for (const [t, d, from, at] of early) if (wall() - at < 6) this._refMail(t, d, from);
@@ -54,7 +54,7 @@ export const online = {
   // host's numbers once, and later only if a difference stays (a kill they missed while they were connecting)
   _sheet(p, s) {
     p.wins = s[5]; if (!this._late || !s) return; const to = [s[0], s[1], s[2], s[3], s[4], s[8] || 0, s[9] || 0], diff = to.map((v, i) => v - (p[SHEET[i]] || 0)).join(), first = p._sheetOf !== this.ref.epoch;
-    if (first || (diff === p._diff && !/^[0,]+$/.test(diff))) { p._sheetOf = this.ref.epoch; p.base = Object.fromEntries(SHEET.map((f, i) => [f, +to[i] || 0])); p.tape = []; p.extra = 0; this._recount(p); } p._diff = diff;
+    if (first || (diff === p._diff && !/^[0,]+$/.test(diff))) { p._sheetOf = this.ref.epoch; this._tapes.set(p.id, { l: [], extra: 0, base: Object.fromEntries(SHEET.map((f, i) => [f, +to[i] || 0])) }); this._recount(p); } p._diff = diff;
   },
   _ping(to) { this.net.send('ping', wall(), to); },
 
@@ -72,6 +72,8 @@ export const online = {
     const need = R.need(); if (need.length) { const all = R.peers, to = R.S.size && all.includes(this.hostId) && Math.random() < 0.6 ? this.hostId : all[Math.floor(Math.random() * all.length)]; if (to) this.net.send('snap', { e: R.epoch, s: need }, to); }
     for (const p of this.players.values()) if (p.ms) this._mirror(p); else this._showRemote(p, dt);
     this._refNews(); if (!this.isHost) { this._hear(); this._overdue(); }
+    // somebody I only knew through others (no connection of my own) has gone quiet: they have left
+    if (R.clock > (this._quietT || 0)) { this._quietT = R.clock + 240; const all = this.net.peerIds(); for (const p of [...this.players.values()]) if (!p.isBot && !p.isLocal && !all.includes(p.id) && !(R.S.has(p.id) && R.S.get(p.id).kEnd > R.clock - 1200)) this.removePlayer(p.id); }
   },
   // The host writes the countdowns and the quiet phases between rounds into the record: which team may not move, which may
   // not shoot, from when to when
@@ -156,19 +158,33 @@ export const online = {
   },
   // Every round everybody gets one new life. Starting again while nobody can shoot yet changes nothing, so that is fine too
   _newLife(k, L) { const R = this.ref, w = R.win.find(w => w.a === R.round); if (k <= R.round - 60) return null; if (!L || L.from < R.round - 60) return true; return w && (w.b < Infinity ? k < w.b : R.clock > k + R.final) ? true : null; },
-  // was this body near q a moment ago?
-  _was(p, q, r, dy = 2.5) { const R = this.ref, t = p && R.T.get(p.id); if (t && q) for (let k = t.tick; k > t.tick - 300; k -= 6) { const i = R.at(t, k); if (i < 0) break; if (Math.hypot(t.H[i + 1] - q[0], t.H[i + 3] - q[2]) < r && Math.abs(t.H[i + 2] - q[1]) < dy) return true; } return false; },
+  // was this body near q a moment ago (alive)?
+  _was(p, q, r, dy = 2.5) { const R = this.ref, t = p && R.T.get(p.id); if (t && q) for (let k = t.tick; k > t.tick - 600; k -= 6) { const i = R.at(t, k), L = R.lifeAt(t, k); if (i < 0) break; if (!L || (L.death && k > L.death.tick)) continue; if (Math.hypot(t.H[i + 1] - q[0], t.H[i + 3] - q[2]) < r && Math.abs(t.H[i + 2] - q[1]) < dy) return true; } return false; },
   _gone(p) { return !p || !p.alive || p.afk || this.time - (p.diedT ?? -99) < 5; },
 
   // ---------------------------------------------------------------- the host's word, checked
   // Flags, the charge, money, rounds and the final whistle: one computer has to run those. Everybody else compares what it
-  // says with their own record. The proof may still be on its way, so there is some patience; after that it is a strike, and
-  // with the third one that player is out and somebody else runs the match
-  _claim(ok, apply, why, anyway = false) { (this._claims || (this._claims = [])).push({ ok, apply, why, anyway, end: this.time + 3 }); this._hear(); },
-  _hear() { const Q = this._claims; while (Q && Q.length && Q === this._claims) { const c = Q[0]; let ok = false; try { ok = c.ok(); } catch (e) { } if (!ok && this.time < c.end) return; Q.shift(); if (!ok) this._strike(c.why); if (ok || c.anyway) c.apply(!ok); } },
+  // says with their own record. The proof may still be on its way, so there is some patience. If it never comes, the match
+  // goes on as announced, but nobody gets anything for it here: no point, no money. Whoever caught the host at that three
+  // times, and hears from somebody else that they did too, picks a new one (the old one can go on playing like everybody
+  // else). One player alone can't bring a host down: it could be their own computer that missed something
+  _claim(ok, apply, why) { (this._claims || (this._claims = [])).push({ ok, apply, why, end: this.time + 3 }); this._hear(); },
+  _hear() { const Q = this._claims; while (Q && Q.length && Q === this._claims) { const c = Q[0]; let ok = false; try { ok = c.ok(); } catch (e) { } if (!ok && this.time < c.end) return; Q.shift(); if (!ok && this.time < (this._unsure || 0)) ok = true; if (!ok) this._strike(c.why); c.apply(!ok); } },
+  _recent(map, id) { const l = (map.get(id) || []).filter(t => this.time - t < 300); map.set(id, l); return l; },
   _strike(why) {
-    const id = this.hostId, S = this._strikes || (this._strikes = new Map()), l = (S.get(id) || []).filter(t => this.time - t < 300); l.push(this.time); S.set(id, l); console.warn('[online] the host said something that did not happen:', why); if (l.length < 3 || id === this.selfId) return;
-    const p = this.players.get(id); this.hud.feedText(`${p ? p.name : 'The host'} made things up while running the match and is out`, '#ff6b6b'); this.kicked.add(id); for (const q of [...this.players.values()]) if (q.id === id || q.owner === id) this.removePlayer(q.id); this._hostLost();
+    const id = this.hostId; if (id === this.selfId) return; if (this.time < (this._unsure || 0)) return; console.warn('[online] the host said something that did not happen:', why);
+    this._recent(this._strikes || (this._strikes = new Map()), id).push(this.time); this.net.send('doubt', { h: id }); this._weigh();
+  },
+  _doubted(from, d) {
+    if (!d || d.h !== this.hostId || from === d.h || this.kicked.has(from)) return; const key = `${d.h} ${from}`, D = this._doubts || (this._doubts = new Map()); this._recent(D, key).push(this.time);
+    if (!this.isHost) this._weigh(); else { const all = this.net.peerIds().filter(id => this.players.has(id)); if (all.length > 1 && all.every(id => this._recent(D, `${this.selfId} ${id}`).length > 2)) this.handOver(); }   // everybody else says so? Then it's probably me
+  },
+  _weigh() {
+    const id = this.hostId, p = this.players.get(id), n = p ? p.name : 'The host'; if (id === this.selfId || this._recent(this._strikes || (this._strikes = new Map()), id).length < 3) return;
+    const too = this.net.peerIds().filter(x => x !== id && !this.unfit.has(x) && this._recent(this._doubts || (this._doubts = new Map()), `${id} ${x}`).length > 1);
+    if (!too.length) { if (this._warned !== id) { this._warned = id; this.hud.feedText(`${n} runs this match and keeps announcing things that didn't happen. They don't count for you`, '#ff6b6b'); } return; }
+    this.unfit.add(id); this.hostClaims.delete(id); this._hostLost([this.selfId, ...too]); const h = this.players.get(this.hostId);
+    this.hud.feedText(`${n} kept announcing things that didn't happen. ${this.isHost ? 'You run' : (h ? h.name : 'Somebody else') + ' runs'} the match from now on`, '#ff6b6b');
   },
   // how long this match has been going on, by the record
   _played() { const w = this.ref.win.find(w => w.a === 0); return w && w.b < Infinity ? (this.ref.clock - w.b) / 120 : 0; },
@@ -180,8 +196,8 @@ export const online = {
   _overdue() { const o = this.match.phase === 'play' && !this._late && this._isOver(); if (!o) { this._dueT = 0; return; } this._dueT = this._dueT || this.time; if (this.time - this._dueT > 6) { this._dueT = this.time; this._strike('the match goes on although it is over'); } },
   _teamSheet(ts) { if (!ts || this.refRounds || !this.teams || !this._late) return; const d = `${ts.A - this.teamScore.A} ${ts.B - this.teamScore.B}`; if (this._tsOf !== this.ref.epoch || (d === this._tsDiff && d !== '0 0')) { this._tsOf = this.ref.epoch; this.teamScore = { A: +ts.A || 0, B: +ts.B || 0 }; } this._tsDiff = d; },
   _flagClaim(d) {
-    const f = this.flags && this.flags[d.t]; if (!f) return; const by = this.players.get(d.by), had = () => this.players.get(f.carrier), set = () => { f.state = d.s; f.carrier = d.c || null; if (d.p && d.s !== 'carried') f.pos = d.p; f.dropAt = this.time; f.offT = 0; if (d.ev) { this._flagScore(d.t, d.ev, d.by); this._flagEvent(d.t, d.ev, d.by); } };
-    if (!d.ev) { if ((d.s === f.state && (d.c || null) === f.carrier) || (this._claims && this._claims.length)) { f.offT = 0; f.of = this.ref.epoch; return; } if (this._late && f.of !== this.ref.epoch) { f.of = this.ref.epoch; set(); return; } f.offT = f.offT || this.time; if (this.time - f.offT > 4) { this._strike('a flag moved by itself'); set(); } return; }
+    const f = this.flags && this.flags[d.t]; if (!f) return; const by = this.players.get(d.by), had = () => this.players.get(f.carrier), set = (bad) => { const ok = !bad && !(d.ev === 'capture' && f.bad); f.bad = d.s !== 'home' && (!!bad || !!f.bad); f.state = d.s; f.carrier = d.c || null; if (d.p && d.s !== 'carried') f.pos = d.p; f.dropAt = this.time; f.offT = 0; if (d.ev && ok) { this._flagScore(d.t, d.ev, d.by); this._flagEvent(d.t, d.ev, d.by); } };
+    if (!d.ev) { if ((d.s === f.state && (d.c || null) === f.carrier) || (this._claims && this._claims.length)) { f.offT = 0; f.of = this.ref.epoch; return; } if (this._late && f.of !== this.ref.epoch) { f.of = this.ref.epoch; set(); return; } f.offT = f.offT || this.time; if (this.time - f.offT > 4) { this._strike('a flag moved by itself'); set(true); } return; }
     f.of = this.ref.epoch; this._claim(() => ({ take: () => f.state !== 'carried' && this._was(by, f.pos, FLAG.touch + 1.3), drop: () => f.state === 'carried' && (!had() || (this._gone(had()) && this._was(had(), d.p, 5, 60))),
       capture: () => f.state === 'carried' && f.carrier === d.by && this._was(by, this.map.flags[by.team], FLAG.capture + 1.3) && this.flags[by.team].state === 'home', return: () => f.state === 'dropped' && (d.by ? this._was(by, f.pos, FLAG.touch + 1.3) : this.time - f.dropAt > FLAG.returnTime - 4) }[d.ev] || (() => false))(), set, `flag: ${d.ev}`);
   },
@@ -194,33 +210,38 @@ export const online = {
   },
   // The score sheet. Every kill and every death is noted with its time, and the numbers are counted from that list in the
   // order things really happened. So it doesn't matter who heard about what first, and a line can be taken back
-  _note(p, e) { const l = p.tape || (p.tape = []), late = (a, b) => a.t - b.t || (a.o < b.o ? -1 : 1); let i = l.length; while (i > 0 && late(l[i - 1], e) > 0) i--; l.splice(i, 0, e); this._recount(p); },
-  _points(p, n) { if (!this.ref) { p.score += n; return; } p.extra = (p.extra || 0) + n; this._recount(p); },
+  // (It is kept by player id: a bot may have been shot before I even know that it exists, or somebody comes back)
+  _tape(id) { let t = this._tapes.get(id); if (!t) this._tapes.set(id, t = { l: [], extra: 0, base: null }); return t; },
+  _note(id, e) { const l = this._tape(id).l, late = (a, b) => a.t - b.t || (a.o < b.o ? -1 : 1), p = this.players.get(id); let i = l.length; while (i > 0 && late(l[i - 1], e) > 0) i--; l.splice(i, 0, e); if (p) this._recount(p); },
+  _points(p, n) { if (!this.ref) { p.score += n; return; } this._tape(p.id).extra += n; this._recount(p); },
   _recount(p) {
-    const s = { kills: 0, deaths: 0, score: 0, streak: 0, best: 0, gg: 0, ggK: 0, ...p.base, won: 0 }, gun = this.mode === 'gun', n = { h: 0, knife: 0, grenade: 0, inf: 0 }, rungs = [[0, s.gg]];
-    for (const e of p.tape || []) {
+    const T = this._tape(p.id), s = { kills: 0, deaths: 0, score: 0, streak: 0, best: 0, gg: 0, ggK: 0, ...T.base, won: 0 }, gun = this.mode === 'gun', n = { h: 0, knife: 0, grenade: 0, inf: 0 }, rungs = [[0, s.gg]];
+    for (const e of T.l) {
       if (e.kill) { s.kills++; s.streak++; s.best = Math.max(s.best, s.streak); s.score += MATCH.scoreKill + (e.h ? MATCH.scoreHeadshotBonus : 0) + (s.streak >= 3 ? MATCH.scoreStreakBonus * s.streak : 0) + (e.inf ? 50 : 0); if (e.h) n.h++; if (e.w in n) n[e.w]++; if (e.inf) n.inf++; }
       else { s.deaths++; s.streak = 0; if (e.self) s.score = Math.max(0, s.score - 50); } if (gun) { this.modeCtl.climb(s, e); rungs.push([e.t, s.gg]); }
     }
-    const was = p.gg || 0; for (const k of SHEET) p[k] = s[k]; p.score += p.extra || 0; p.wonAt = s.won; p.mHs = n.h; p.mKnife = n.knife; p.mNade = n.grenade; p.mInf = n.inf; if (gun) { p.rungs = rungs.slice(-8); this.modeCtl.moved(p, was); }
+    const was = p.gg || 0; for (const k of SHEET) p[k] = s[k]; p.score += T.extra; p.wonAt = s.won; p.mHs = n.h; p.mKnife = n.knife; p.mNade = n.grenade; p.mInf = n.inf; if (gun) { p.rungs = rungs.slice(-8); this.modeCtl.moved(p, was); }
   },
   _on_spawn(id, L) {
     let p = this.players.get(id); if (!p && !id.includes(':') && !this.kicked.has(id)) p = this.addPlayer(id, { name: '...', color: '#cccccc', owner: id }); if (!p || p.ms) return;
     p.alive = true; p.rpos = [...L.t.ms.pos]; p.yaw = Math.atan2(p.rpos[0], p.rpos[2]); p.afk = L.afk; if (this.teams && L.team && p.team !== L.team && !p.team) this.setTeam(p, L.team);
   },
   _on_death(l, d) {
-    const R = this.ref, id = l.t.id, v = this.players.get(id), now = l === R.life(l.t); if (!v) return; if (now && v.ms) R.act(l.t, ['D']);
+    const R = this.ref, id = l.t.id, v = this.players.get(id), now = l === R.life(l.t), k = d.by && d.by !== id && d.w !== 'quit' ? this.players.get(d.by) : null, kt = d.e && d.e.SL ? d.e.SL.team : k && k.team; if (now && v && v.ms) R.act(l.t, ['D']);
+    if (d.w !== 'lag') {
+      this._note(id, { d, t: d.tick, o: '~', kill: false, self: d.w !== 'quit' && (!d.by || d.by === id), quit: d.w === 'quit', w: d.w }); if (d.by && d.by !== id && d.w !== 'quit') this._note(d.by, { d, t: d.tick, o: id, kill: true, h: !!d.head, w: d.w, inf: this.mode === 'infect' && l.team === 'A' && kt === 'B' });
+      if (d.by && this.baseMode === 'tdm' && kt && l.team && kt !== l.team) { this.teamScore[kt]++; d.ts = kt; }
+    }
+    if (!v) return;
     v.diedT = this.time; if (now) { v.alive = false; v.hp = 0; v.respawnAt = this.plant ? Infinity : this.time + (this.ctl('respawnTime', v) || this.rules.respawn); if (v.blink) { v.blink.dead = true; v.blink = null; } }
-    const i = R.at(l.t, d.tick), pos = i >= 0 ? [l.t.H[i + 1], l.t.H[i + 2], l.t.H[i + 3]] : [...this.posOf(v)], k = d.by && d.by !== id ? this.players.get(d.by) : null, cash = k && k.money, kt = d.e && d.e.SL ? d.e.SL.team : k && k.team;
+    const i = R.at(l.t, d.tick), pos = i >= 0 ? [l.t.H[i + 1], l.t.H[i + 2], l.t.H[i + 3]] : [...this.posOf(v)], cash = k && k.money;
     if (d.w === 'lag') { if (this.plant) this.plant.onDeath(v, null, 'lag', pos); this.ctl('onLag', v); this.hud.feedText(v.isLocal ? 'Your connection dropped out for a moment' : `${v.name} lost connection for a moment`, '#aaa'); }
     else {
-      this._note(v, { d, t: d.tick, o: '~', kill: false, self: d.w !== 'quit' && (!d.by || d.by === id), quit: d.w === 'quit', w: d.w }); if (k) this._note(k, { d, t: d.tick, o: id, kill: true, h: !!d.head, w: d.w, inf: this.mode === 'infect' && l.team === 'A' && kt === 'B' });
-      if (k && this.baseMode === 'tdm' && kt && l.team && kt !== l.team) { this.teamScore[kt]++; d.ts = kt; }
       this.onDeath({ v: id, k: d.w === 'quit' ? null : d.by || null, w: d.w, h: d.head ? 1 : 0, p: pos.map(r2), old: !now }); if (k && k.money !== cash) d.cash = [k, k.money - cash];
     }
   },
   // it didn't count after all (somebody else was faster, or the shooter turned out to be a cheater)
-  _on_undo(l, d) { for (const p of this.players.values()) if (p.tape && p.tape.some(e => e.d === d)) { p.tape = p.tape.filter(e => e.d !== d); this._recount(p); } if (d.ts) this.teamScore[d.ts]--; if (d.cash) d.cash[0].money -= d.cash[1]; const p = this.players.get(l.t.id); if (p && !p.ms && l === this.ref.life(l.t) && !l.death) p.alive = true; },
+  _on_undo(l, d) { for (const [id, T] of this._tapes) if (T.l.some(e => e.d === d)) { T.l = T.l.filter(e => e.d !== d); const p = this.players.get(id); if (p) this._recount(p); } if (d.ts) this.teamScore[d.ts]--; if (d.cash) d.cash[0].money -= d.cash[1]; const p = this.players.get(l.t.id); if (p && !p.ms && l === this.ref.life(l.t) && !l.death) p.alive = true; },
   _on_hit(e) {
     const v = this.players.get(e.x.id), a = this.players.get(e.by); if (!v) return; const pos = this.posOf(v), L = this.local; v.lastHurt = this.time; if (e.wall) { v.wbBy = e.by; v.wbT = this.time; }
     if (a === L && v !== L) { this.hud.hitmarker(e.head, e.kill); sfx.hit(e.head); if (this.settings.dmgNums !== false) this.hud.damage(v.id, Math.min(e.took, Math.max(1, e.had)), e.head, e.kill); }

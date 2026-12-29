@@ -19,6 +19,9 @@ const pilot = () => {
   };
 };
 
+// notes who died how, and takes back what didn't count
+const watcher = () => { window.__deaths = []; const o = g.onDeath.bind(g); g.onDeath = (m) => { window.__deaths.push([(g.players.get(m.v) || {}).name, (g.players.get(m.k) || {}).name || '-', m.w].join('<')); o(m); }; const u = g._on_undo.bind(g); g._on_undo = (l, d) => { u(l, d); const s = [(g.players.get(l.t.id) || {}).name, d.w === 'quit' ? '-' : (g.players.get(d.by) || {}).name || '-', d.w].join('<'), i = window.__deaths.lastIndexOf(s); if (i >= 0) window.__deaths.splice(i, 1); }; };
+
 export class Match {
   // o: { names, map, mode, bots, lag: ms per player, late: names that come later, rules }
   static async start(o) { const m = new Match(); Object.assign(m, { lag: o.names.map(() => 40), P: [], ids: [], net: [], W: 1000, log: [], jitter: 25, frozen: new Set(), stuckUp: new Set(), stuckDown: new Set() }, o, { names: [] }); m.b = await browser(); m.room = 'M' + process.pid + (Date.now() % 1e5); for (const n of o.names) { await m.join(n); if (m.P.length === 1) await m.step(20); } return m; }   // the first one is the host
@@ -54,9 +57,14 @@ export class Match {
   // what everybody thinks happened
   report() {
     return this.all(() => { const R = g.ref, nm = (id) => (g.players.get(id) || { name: id }).name, w = {}, deaths = []; for (const t of R.T.values()) { const k = Object.entries(t.refused); if (k.length) w[nm(t.id)] = Object.fromEntries(k); }
-      return { me: g.local.name, host: nm(g.hostId), epoch: R.epoch, desync: R.desync, fouls: R.fouls, undone: R.undone, lies: R.lies, pushed: R.pushed, refused: w, whys: R.whys, sheet: Object.fromEntries([...g.players.values()].map(p => [p.name, [p.kills, p.deaths, p.score, p.team || 0, p.gg || 0].join('/')])), ts: g.teamScore, deaths: (window.__deaths || []).slice(), bytes: window.__bytes, clock: Math.round(R.clock), pos: Object.fromEntries([...R.T.values()].map(t => [nm(t.id), t.ms.pos.map(v => +v.toFixed(2)).join(',')])), alive: Object.fromEntries([...g.players.values()].map(p => [p.name, p.alive])) }; });
+      return { me: g.local.name, host: nm(g.hostId), epoch: R.epoch, desync: R.desync, fouls: R.fouls, undone: R.undone, lies: R.lies, pushed: R.pushed, refused: w, whys: R.whys, book: R.book.map(b => [b[0], nm(b[1]), b[2], JSON.stringify(b[3] || '')].join(' ')), cuts: R.cuts, sheet: Object.fromEntries([...g.players.values()].map(p => [p.name, [p.kills, p.deaths, p.score, p.team || 0, p.gg || 0].join('/')])), ts: g.teamScore, deaths: (window.__deaths || []).slice(), bytes: window.__bytes, clock: Math.round(R.clock), pos: Object.fromEntries([...R.T.values()].map(t => [nm(t.id), t.ms.pos.map(v => +v.toFixed(2)).join(',')])), alive: Object.fromEntries([...g.players.values()].map(p => [p.name, p.alive])) }; });
   }
-  watch() { return this.all(() => { window.__deaths = []; const o = g.onDeath.bind(g); g.onDeath = (m) => { window.__deaths.push([(g.players.get(m.v) || {}).name, (g.players.get(m.k) || {}).name || '-', m.w].join('<')); o(m); }; const u = g._on_undo.bind(g); g._on_undo = (l, d) => { u(l, d); const s = [(g.players.get(l.t.id) || {}).name, d.w === 'quit' ? '-' : (g.players.get(d.by) || {}).name || '-', d.w].join('<'), i = window.__deaths.lastIndexOf(s); if (i >= 0) window.__deaths.splice(i, 1); }; }); }
-  async leave(i) { (this.gone || (this.gone = new Set())).add(i); await this.P[i].close(); }
+  watch() { return this.all(watcher); }
+  watchOne(i) { return this.P[i].evaluate('(' + watcher + ')(); (' + pilot + ')()'); }
+  // somebody closes the page; the others notice it one after the other (`quiet` seconds at most)
+  async leave(i, quiet = 2) {
+    (this.gone || (this.gone = new Set())).add(i); await this.P[i].close(); const at = this.P.map(() => Math.random() * quiet), id = this.ids[i];
+    for (let t = 0; t <= quiet + 0.05; t += 0.05) { await Promise.all(this.P.map((p, j) => { if (this.gone.has(j) || at[j] > t || at[j] <= t - 0.05) return; return p.evaluate(id => { if (g.net.peers.delete(id)) g.net._leave(id); }, id); })); await this.step(); }
+  }
   close() { return this.b.close(); }
 }
