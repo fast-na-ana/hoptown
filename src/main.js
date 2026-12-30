@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Game } from './game.js';
-import { initAudio, setVolume, setUiVolume, setAmbVolume, uiSound, warmAudio } from './audio.js';
+import { initAudio, setVolume, setUiVolume, setAmbVolume, setMusicVolume, uiSound, warmAudio } from './audio.js';
 import { LocalNet, RtcNet } from './net.js';
 import { COLORS, WEAPONS, MELEE, GUNS, PRIMARIES, SECONDARIES, DEFAULT_LOADOUT } from './config.js';
 import { SLOTS, attachmentsFor, effectiveWeapon } from './attachments.js';
@@ -130,8 +130,14 @@ function showPage(name) {
 document.querySelectorAll('[data-page]').forEach(b => b.addEventListener('click', () => showPage(b.dataset.page)));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !game && !e.defaultPrevented && !rebinding && page === 'settings' && $('screen').hidden) showPage('play'); });
 // menu sounds
-document.addEventListener('pointerover', (e) => { const b = e.target.closest && e.target.closest('button:not([disabled]), .navb'); if (b && b !== document._hov) uiSound('hover'); document._hov = b; });
-document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('button'); if (b) uiSound(b.classList.contains('cta') ? 'confirm' : 'click'); }, true);
+// what a button does decides how it sounds; hovering along a row or list plays a small scale
+const SOUND_OF = [['start', '#play-online, #play-bots'], ['back', '.pop-x, .gp-close, .quit, .att-clear, #pause-back, #sb-leave, [data-no]'], ['deny', '.att.locked, .lk-card.locked'], ['pick', '.att, .lk-card, .vcard, [data-arm-equip], [data-buy], .gp-give'],
+  ['tab', '.navb, .tab, .at-slot, .brand, .prof-chip, .lo-btn, #pause-settings'], ['confirm', '.cta, .btn.accent, .btn.go'], ['on', '.seg button']];
+const soundOf = (b) => (SOUND_OF.find(([, sel]) => b.matches(sel)) || ['click'])[0], placeOf = (b) => (b.parentElement ? Array.prototype.indexOf.call(b.parentElement.children, b) : 0);
+document.addEventListener('pointerover', (e) => { if (e.pointerType === 'touch') return; const b = e.target.closest && e.target.closest('button:not([disabled]), .navb'); if (b && b !== document._hov) uiSound('hover', placeOf(b)); document._hov = b; });
+document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('button'); if (b) uiSound(soundOf(b)); }, true);
+document.addEventListener('change', (e) => { if (e.target.type === 'checkbox') uiSound(e.target.checked ? 'on' : 'off'); });
+document.addEventListener('input', (e) => { const r = e.target; if (r.type !== 'range') return; const s = Math.round((r.value - r.min) / (r.max - r.min) * 7); if (r._snd !== undefined && r._snd !== s) uiSound('hover', s); r._snd = s; });
 
 // ---- map + mode selection
 let selMap = store.get('map', 'maple'); if (!MAP_LIST.find(m => m.id === selMap)) selMap = 'maple';
@@ -259,6 +265,9 @@ setUiVolume(settings.uiVol);
 settings.ambVol = store.get('ambVol', 0.5);
 bindRange('ambVol', 'ambVol', v => v > 0 ? Math.round(v * 100) + '%' : 'Off');
 $('ambVol').addEventListener('input', () => setAmbVolume(settings.ambVol)); setAmbVolume(settings.ambVol);
+settings.musVol = store.get('musVol', 0.5);
+bindRange('musVol', 'musVol', v => v > 0 ? Math.round(v * 100) + '%' : 'Off');
+$('musVol').addEventListener('input', () => setMusicVolume(settings.musVol)); setMusicVolume(settings.musVol);
 setTimeout(warmAudio, 1200);
 bindRange('resScale', 'resScale', v => Math.round(v * 100) + '%');
 $('resScale').addEventListener('change', () => { settings._dyn = 1; applyQuality(); });

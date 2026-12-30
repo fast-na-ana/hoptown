@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Hoptown - fast-movement browser arena FPS (Three.js + Trystero P2P)",
   "scripts": {
-    "build": "rm -rf dist/chunks && esbuild src/main.js --bundle --splitting --format=esm --target=es2020 --outdir=dist --entry-names=game --chunk-names=chunks/[name]-[hash] --minify --legal-comments=none && node tools/stamp.mjs",
+    "build": "rm -rf dist/chunks && esbuild game=src/main.js soundworker=src/soundworker.js --bundle --splitting --format=esm --target=es2020 --outdir=dist --entry-names=[name] --chunk-names=chunks/[name]-[hash] --minify --legal-comments=none && node tools/stamp.mjs",
     "serve": "python3 -m http.server 8123"
   },
   "author": "",

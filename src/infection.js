@@ -353,7 +353,7 @@ export class Infection {
     else if (L.side0 === 'A' && last.w === 'A' && L.team === 'B') sub += ' · no points: you were turned';
     else if (R.type === 'extract' && last.w === 'A' && !mine && L.team === 'A') sub += ' · you missed the helicopter';
     g.hud.announce(last.w === 'A' ? 'SURVIVORS WIN THE ROUND' : 'INFECTED WIN THE ROUND', sub);
-    if (mine) { g._profileEvents(g.matchProfileEvent(R.type === 'extract' ? 'extract' : 'roundWin')); sfx.medal(); } else sfx.alert();
+    if (mine) { g._profileEvents(g.matchProfileEvent(R.type === 'extract' ? 'extract' : 'roundWin')); sfx.roundWin(); } else sfx.roundLose();
     if (L.team === 'A' && last.w === 'A') g.matchProfileEvent('survived');
     if (last.why === 'extracted') { this.tookOff = true; }
   }

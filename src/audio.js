@@ -1,30 +1,74 @@
 // Sound playback. Samples are synthesised once (synth.js) and played through three buses:
-// effects (with a little shared room reverb), interface and ambience, all into one limiter.
-import { SOUNDS, SURFACES, SR, windBed } from './synth.js';
+// effects (with a little shared room reverb), interface, ambience and music, all into one limiter.
+import { SOUNDS, SURFACES, SR, TAIL, windBed } from './synth.js';
+import { render as renderMusic, TRACKS } from './music.js';
 
-let ctx = null, master = null, sfxBus = null, uiBus = null, ambBus = null, wetGun = null, wetSoft = null, wetMul = null;
-let volume = 0.6, uiVol = 0.6, ambVol = 0.5, voices = 0;
-const MAX_VOICES = 56;
+let ctx = null, master = null, sfxBus = null, uiBus = null, ambBus = null, musBus = null, wetGun = null, wetSoft = null, wetMul = null;
+let volume = 0.6, uiVol = 0.6, ambVol = 0.5, musVol = 0.5, voices = [];
+const MAX_VOICES = 72, MUSIC = 0.42;
 
-// ---------------------------------------------------------------- sample bank (built lazily, warmed up while idle)
+// ---------------------------------------------------------------- sample bank
+// A background thread computes everything while you are in the menu. Whatever is needed before it is done, or if the
+// browser has no such threads, is computed on the spot or in idle moments.
 const bank = new Map(), queue = [];
+const toBuffer = ({ ch, sr = SR }) => { const a = new AudioBuffer({ length: ch[0].length, numberOfChannels: ch.length, sampleRate: sr }); ch.forEach((d, c) => a.copyToChannel(d, c)); return a; };
 function samples(name) {
   let b = bank.get(name);
   if (!b) {
     const S = SOUNDS[name]; if (!S) return null;
-    b = Array.from({ length: S.v }, (_, i) => { const d = S.make(i + 1), ch = d.ch || [d], a = new AudioBuffer({ length: ch[0].length, numberOfChannels: ch.length, sampleRate: SR }); ch.forEach((x, c) => a.copyToChannel(x, c)); return a; });   // { ch: [left, right] } = stereo
+    b = Array.from({ length: S.v }, (_, i) => { const d = S.make(i + 1); return toBuffer(d.ch ? d : { ch: [d] }); });   // { ch: [left, right] } = stereo
     bank.set(name, b);
   }
   return b;
 }
-// render a couple of sounds per idle slice, so the first shot of a match never hitches
-export function warmAudio() {
-  if (queue.length || bank.size > 40) return;
-  queue.push(...Object.keys(SOUNDS).filter(k => !bank.has(k)));
-  const idle = window.requestIdleCallback || ((fn) => setTimeout(() => fn({ timeRemaining: () => 8 }), 30));
-  const step = (dl) => { do { const k = queue.shift(); if (!k) return; try { samples(k); } catch { } } while (dl.timeRemaining() > 6); idle(step); };
-  idle(step);
+let worker, warmed = false;
+function startWorker() {
+  if (worker !== undefined) return worker;
+  worker = null;
+  const tag = document.querySelector('script[src*="dist/game.js"]'); if (!tag) return null;
+  try {
+    worker = new Worker(tag.src.replace('game.js', 'soundworker.js'), { type: 'module' });
+    worker.onmessage = ({ data: { name, music, variant, out } }) => { if (music) gotTrack(music, variant, out[0]); else if (!bank.has(name)) bank.set(name, out.map(toBuffer)); };
+    worker.onerror = () => { worker = null; idleRest(); for (const k in tracks) if (!tracks[k].buf) idleTrack(k); };
+  } catch { worker = null; }
+  return worker;
 }
+export function warmAudio() {
+  if (warmed) return; warmed = true;
+  const names = Object.keys(SOUNDS), first = (k) => (/^ui_|^go|^tick/.test(k) ? 0 : /^gun_|^tail|^step/.test(k) ? 1 : /^add_|^core_|^sil_/.test(k) ? 3 : 2);
+  queue.push(...names.sort((a, b) => first(a) - first(b)));
+  if (startWorker()) for (const name of queue) worker.postMessage({ name }); else idleRest();
+  for (const k in TRACKS) nextTrack(k);
+}
+const idle = (fn) => (window.requestIdleCallback || ((f) => setTimeout(() => f({ timeRemaining: () => 8 }), 30)))(fn);
+function idleRest() { const step = (dl) => { do { const k = queue.shift(); if (!k) return; try { samples(k); } catch { } } while (dl.timeRemaining() > 6); idle(step); }; idle(step); }
+
+// ---------------------------------------------------------------- music: one track of each kind is kept ready
+const tracks = {}; let playing = null, wanted = null;
+function nextTrack(kind) {
+  const n = TRACKS[kind], was = tracks[kind] ? tracks[kind].variant : Math.floor(Math.random() * n) - 1;
+  tracks[kind] = { variant: (was + 1) % n, buf: null };
+  if (startWorker()) worker.postMessage({ music: kind, variant: tracks[kind].variant }); else idleTrack(kind);
+}
+function idleTrack(kind) { const T = tracks[kind], g = renderMusic(kind, T.variant), step = () => { const r = g.next(); if (r.done) gotTrack(kind, T.variant, r.value); else idle(step); }; idle(step); }
+function gotTrack(kind, variant, out) { const T = tracks[kind]; if (!T || T.variant !== variant || T.buf) return; T.buf = toBuffer(out); if (wanted && wanted.kind === kind) { const w = wanted; wanted = null; if (performance.now() - w.t < 1500) startMusic(kind, 0); } }
+function startMusic(kind, delay = 0) {
+  if (!ctx || musVol <= 0) return; stopMusic(0.3);
+  const T = tracks[kind]; if (!T) { nextTrack(kind); }
+  if (!tracks[kind].buf) { wanted = { kind, t: performance.now() }; return; }
+  const src = ctx.createBufferSource(), g = ctx.createGain(), t = ctx.currentTime + delay; src.buffer = tracks[kind].buf;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + 0.25); src.connect(g); g.connect(musBus); src.start(t);
+  const me = playing = { src, g, t }; src.onended = () => { g.disconnect(); if (playing === me) playing = null; };
+  nextTrack(kind);
+}
+// the next round is starting: let the music go
+export function stopMusic(fade = 1.1) {
+  wanted = null; if (!playing || !ctx) return; const { src, g, t } = playing; playing = null;
+  if (ctx.currentTime <= t) { try { src.stop(); } catch { } return; }
+  g.gain.cancelScheduledValues(ctx.currentTime); g.gain.setTargetAtTime(0, ctx.currentTime, fade / 4); src.stop(ctx.currentTime + fade * 1.5);
+}
+// for rendering to a file: compute the first track of every kind right now
+export function musicNow(pick = 0) { for (const k in TRACKS) { const variant = pick % TRACKS[k], g = renderMusic(k, variant); let r; do r = g.next(); while (!r.done); tracks[k] = { variant, buf: toBuffer(r.value) }; } }
 
 export function initAudio() {
   if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
@@ -34,7 +78,7 @@ export function initAudio() {
     lim.threshold.value = -9; lim.knee.value = 6; lim.ratio.value = 12; lim.attack.value = 0.002; lim.release.value = 0.14;
     lim.connect(ctx.destination);
     const gain = (v, to) => { const g = ctx.createGain(); g.gain.value = v; g.connect(to); return g; };
-    master = gain(volume, lim); sfxBus = gain(0.72, master); uiBus = gain(uiVol, master); ambBus = gain(ambVol, master);
+    master = gain(volume, lim); sfxBus = gain(0.72, master); uiBus = gain(uiVol, master); ambBus = gain(ambVol, master); musBus = gain(musVol * MUSIC, master);
     // one small room shared by everything: short, dark, quiet
     const len = Math.floor(0.9 * ctx.sampleRate), ir = ctx.createBuffer(2, len, ctx.sampleRate);
     for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); let y = 0; for (let i = 0; i < len; i++) { const t = i / ctx.sampleRate; y += ((Math.random() * 2 - 1) - y) * (0.55 * Math.exp(-t * 3) + 0.08); d[i] = y * Math.exp(-t * 6.5) * Math.min(1, t * 160); } }
@@ -46,6 +90,7 @@ export function initAudio() {
 }
 export function setVolume(v) { volume = v; if (master) master.gain.value = v; }
 export function setUiVolume(v) { uiVol = v; if (uiBus) uiBus.gain.value = v; }
+export function setMusicVolume(v) { musVol = v; if (musBus) musBus.gain.value = v * MUSIC; if (v <= 0) stopMusic(0.1); }
 export function setAmbVolume(v) { ambVol = v; if (ambBus) ambBus.gain.value = v; }
 // how much the room answers back: 1 = streets, higher indoors
 let space = 1;
@@ -56,8 +101,9 @@ export function setListener(x, y, z, yaw) { L.x = x; L.y = y; L.z = z; L.rx = Ma
 
 // ---------------------------------------------------------------- voices
 // pos null = your own sound (dry, centred). Others lose level, then treble, with distance and when behind you.
+const busy = () => { const t = ctx.currentTime; if (voices.length > 24) voices = voices.filter(e => e > t); return voices.length; };   // when each playing sound ends
 function play(name, pos = null, { max = 60, gain = 1, rate = 1, vary = 0.03, wet = null, at = 0, bus = null } = {}) {
-  if (!ctx || ctx.state !== 'running' || voices >= MAX_VOICES) return;
+  if (!ctx || ctx.state !== 'running' || busy() >= MAX_VOICES) return;
   let g = gain, pan = 0, cut = 0;
   if (pos) {
     const dx = pos[0] - L.x, dy = pos[1] - L.y, dz = pos[2] - L.z, d = Math.hypot(dx, dy, dz);
@@ -74,12 +120,13 @@ function play(name, pos = null, { max = 60, gain = 1, rate = 1, vary = 0.03, wet
   src.buffer = set[set.length > 1 ? Math.floor(Math.random() * set.length) : 0];
   src.playbackRate.value = rate * (1 + (Math.random() - 0.5) * 2 * vary);
   amp.gain.value = g;
+  if (pos) { amp.channelCount = 1; amp.channelCountMode = 'explicit'; }   // a sound out in the world comes from one spot: no stereo width that would blur its direction
   let out = src;
   if (cut && cut < 15000) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; f.Q.value = 0.4; out.connect(f); out = f; }
   out.connect(amp); out = amp;
   if (pan) { const p = ctx.createStereoPanner(); p.pan.value = pan; out.connect(p); out = p; }
   out.connect(bus || sfxBus); if (wet) out.connect(wet);
-  voices++; src.onended = () => { voices--; out.disconnect(); };
+  voices.push(ctx.currentTime + at + src.buffer.duration / src.playbackRate.value); src.onended = () => out.disconnect();
   src.start(ctx.currentTime + at);
 }
 const near = new Map();   // the same feedback sound twice in one frame (pellets) plays once
@@ -87,11 +134,13 @@ function once(name, ms, opts) { const n = performance.now(); if (n - (near.get(n
 const surf = (s) => (SURFACES.includes(s) ? s : 'stone');
 
 // ---------------------------------------------------------------- interface
-export function uiSound(kind) {
+// step: where the button sits in its row or list, so moving along a menu plays a little scale
+const SCALE = [0, 2, 4, 7, 9, 12, 14, 16];
+export function uiSound(kind, step = 0) {
   if (uiVol <= 0) return;
   if (!ctx) { if (kind === 'hover') return; initAudio(); }   // browsers only allow sound after a click
   if (!ctx) return;
-  const go = () => play('ui_' + kind, null, { bus: uiBus, vary: kind === 'hover' ? 0.02 : 0 });
+  const go = () => play('ui_' + kind, null, { bus: uiBus, vary: kind === 'hover' || kind === 'click' ? 0.015 : 0, rate: kind === 'hover' ? 2 ** (SCALE[step % SCALE.length] / 12) : 1 });
   if (ctx.state === 'running') go(); else if (kind !== 'hover') ctx.resume().then(go, () => { });
 }
 
@@ -105,7 +154,7 @@ const BEDS = {
   pines: { bed: { lo: 120, hi: 460, g: 0.6, hiss: 0.01 }, shots: ['amb_cricket', 'amb_cricket', 'amb_cricket', 'amb_owl'], every: [1.4, 5], gain: 0.13 },
 };
 let ambWant = null, amb = null;
-export function setAmbience(kind) { ambWant = kind; if (ctx) startAmbience(kind); }
+export function setAmbience(kind) { ambWant = kind; if (!kind) stopMusic(); if (ctx) startAmbience(kind); }
 function startAmbience(kind) {
   if (amb && amb.kind === kind) return;
   if (amb) { const a = amb; clearTimeout(a.timer); a.g.gain.setTargetAtTime(0, ctx.currentTime, 0.4); setTimeout(() => { try { a.src.stop(); a.g.disconnect(); } catch { } }, 1800); amb = null; }
@@ -122,21 +171,42 @@ function startAmbience(kind) {
 }
 
 // ---------------------------------------------------------------- the game's sounds
-const LOUD = { rifle: 0.62, burst: 0.62, brute: 0.72, lmg: 0.62, smg: 0.5, mpistol: 0.46, pistol: 0.56, hcannon: 0.82, dmr: 0.78, sniper: 0.95, shotgun: 0.9, autosg: 0.76 };
+const LOUD = { rifle: 0.74, burst: 0.74, brute: 0.86, lmg: 0.8, smg: 0.62, mpistol: 0.56, pistol: 0.66, hcannon: 0.86, dmr: 0.84, sniper: 0.95, shotgun: 1, autosg: 0.92 };
+const STEP_UP = { stone: 1.35, sand: 1.16 };   // evens out how far each floor carries
 const HEAVY = new Set(['sniper', 'dmr', 'hcannon', 'brute', 'shotgun', 'autosg']);
+// What each fitted part does to a shot: rate = heavier or lighter, tail = how far it rolls, add = an extra layer and its level
+const PART = {
+  comp: { add: ['add_comp', 0.5] }, choke: { rate: 1.04, add: ['add_choke', 0.32] }, spike: { add: ['add_spike', 0.13] }, short: { rate: 1.07, tail: 0.65, add: ['add_short', 0.4] }, long: { rate: 0.93, tail: 1.5, add: ['add_long', 0.42] },
+  drum: { own: ['add_drum', 0.16] }, light: { own: ['add_light', 0.13] }, heavy: { own: ['add_heavy', 0.32] }, core: { core: 0.34 },
+};
+const burst = { t: -9, n: 0 };
 export const sfx = {
-  // low = how empty the magazine is (0..1): the last rounds click higher and higher
-  shot(weapon, pos, suppressed = false, low = 0) {
-    if (suppressed) play(HEAVY.has(weapon) ? 'supHeavy' : 'sup', pos, { max: 35, gain: 0.55, wet: wetSoft });
-    else play(GUN(weapon), pos, { max: 90, gain: LOUD[weapon] || 0.6, vary: 0.022, wet: wetGun });
+  // low = how empty the magazine is (0..1): the last rounds click higher and higher. att = the fitted parts
+  // Parts change the character of a shot, never how far away it can be heard.
+  shot(weapon, pos, suppressed = false, low = 0, att = null) {
+    const known = SOUNDS['gun_' + weapon], w = known ? weapon : 'rifle', loud = LOUD[weapon] || 0.6, layers = []; let rate = 1, roll = 1;
+    for (const id of att || []) {
+      const P = PART[id]; if (!P) continue; rate *= P.rate || 1; roll *= P.tail || 1;
+      if (P.add) layers.push(P.add); if (P.own && !pos) layers.push(P.own); if (P.core) layers.push(['core_' + w, P.core]);
+    }
+    if (suppressed) {
+      if (w === 'burst' && !pos) { const t = ctx ? ctx.currentTime : 0; burst.n = t - burst.t < 0.15 ? burst.n + 1 : 0; burst.t = t; rate *= [1, 1.26, 1.498, 2][burst.n % 4]; }   // the muted trumpet plays a chord
+      play('sil_' + w, pos, { max: 35, gain: 0.48 + (HEAVY.has(weapon) ? 0.06 : 0), rate, vary: w === 'burst' ? 0 : 0.03, wet: wetSoft });
+      for (const [n, g] of layers) play(n, pos, { max: 30, gain: g * 0.3, rate });
+    } else {
+      play('gun_' + w, pos, { max: 90, gain: loud, rate, vary: 0.022, wet: wetGun });
+      if (!pos || voices.length < 40) play(TAIL[w], pos, { max: 90, gain: loud * roll * (pos ? 0.3 : 0.4), rate: Math.sqrt(rate), vary: 0.05 });
+      for (const [n, g] of layers) play(n, pos, { max: 60, gain: g * loud, rate, wet: wetSoft });
+    }
     if (low > 0) play('dry', null, { gain: 0.25 + low * 0.35, rate: 1 + low * 0.5, vary: 0 });
   },
   dry() { play('dry', null, { gain: 0.7 }); },
-  reload(pos, weapon = 'rifle', dur = 1.5) {
+  reload(pos, weapon = 'rifle', dur = 1.5, att = null) {
     if (weapon === 'shotgun') { play('rack', pos, { max: 20, gain: 0.5, rate: 0.85 }); return; }
     const r = weapon === 'lmg' || weapon === 'sniper' ? 0.82 : SMALL.has(weapon) ? 1.18 : 1, o = { max: 20, wet: wetSoft };
     play('magOut', pos, { ...o, gain: 0.6, rate: r, at: dur * 0.16 });
-    play('magIn', pos, { ...o, gain: 0.75, rate: r, at: dur * 0.58 });
+    const mag = att && (att.includes('drum') ? 'magDrum' : att.includes('ext') ? 'magExt' : att.includes('fast') ? 'magFast' : '');
+    play(mag || 'magIn', pos, { ...o, gain: 0.75, rate: r, at: dur * 0.58 });
     if (weapon !== 'sniper') play('rack', pos, { ...o, gain: 0.65, rate: r, at: dur * 0.78 });
   },
   pump() { play('pumpBack', null, { gain: 0.7, at: 0.05 }); play('pumpFwd', null, { gain: 0.75, at: 0.27 }); },
@@ -152,14 +222,15 @@ export const sfx = {
   draw(weapon, melee) { if (weapon === 'knife' && SOUNDS['draw_' + melee]) { play('draw_' + melee, null, { gain: 0.55 }); return; } play('draw', null, { gain: 0.6, rate: weapon === 'knife' ? 1.35 : HEAVY.has(weapon) || weapon === 'lmg' ? 0.85 : 1 }); },
   aim() { play('aim', null, { gain: 0.6 }); },
   hit(head) { if (head) once('head', 30, { gain: 0.55, vary: 0.01 }); else once('hit', 24, { gain: 0.75, vary: 0.02 }); },
-  kill() { play('kill', null, { gain: 0.75, vary: 0 }); },
+  // streak = kills without dying: the first few climb the scale
+  kill(streak = 1) { play('kill', null, { gain: 0.75, vary: 0, rate: 2 ** ([0, 2, 4, 5, 7][Math.max(0, Math.min(4, streak - 1))] / 12) }); },
   hurt() { once('hurt', 40, { gain: 0.6 }); },
   heart(rate = 1) { play('heart', null, { gain: 0.55, rate, vary: 0 }); },
   whiz(pos) { play('whiz', pos, { max: 14, gain: 0.7, vary: 0.12 }); },
   jump(pos) { play('jump', pos, { max: 25, gain: 0.4 }); },
   djump(pos) { play('djump', pos, { max: 30, gain: 0.5 }); },
   land(pos, k = 1, s) { if (k < 0.3) { sfx.step(pos, s); return; } play('land_' + surf(s), pos, { max: 25, gain: Math.min(0.75, 0.5 * k), wet: wetSoft }); },
-  step(pos, s) { play('step_' + surf(s), pos, { max: 20, gain: pos ? 0.42 : 0.2, vary: 0.07, wet: wetSoft }); },
+  step(pos, s) { play('step_' + surf(s), pos, { max: 20, gain: (pos ? 0.42 : 0.2) * (STEP_UP[surf(s)] || 1), vary: 0.07, wet: wetSoft }); },
   wallrun(pos) { play('wallrun', pos, { max: 25, gain: 0.5 }); },
   walljump(pos) { play('walljump', pos, { max: 30, gain: 0.5 }); },
   wallstep(pos) { play('wallstep', pos, { max: 18, gain: pos ? 0.5 : 0.25, vary: 0.08, wet: wetSoft }); },
@@ -197,8 +268,13 @@ export const sfx = {
   medal() { play('medal', null, { gain: 0.65, vary: 0 }); },
   pickup() { play('pickup', null, { gain: 0.65, vary: 0 }); },
   alert() { play('alert', null, { gain: 0.7, vary: 0 }); },
-  win() { play('win', null, { gain: 0.8, vary: 0 }); },
-  lose() { play('lose', null, { gain: 0.75, vary: 0 }); },
+  win() { play('win', null, { gain: 0.6, vary: 0 }); startMusic('win', 0.9); },
+  lose() { play('lose', null, { gain: 0.55, vary: 0 }); startMusic('lose', 0.9); },
+  drawn() { play('go', null, { gain: 0.6, vary: 0 }); startMusic('draw', 0.7); },
+  // one round of a longer match
+  roundWin() { play('roundWin', null, { gain: 0.6, vary: 0 }); startMusic('roundWin', 0.6); },
+  roundLose() { play('roundLose', null, { gain: 0.55, vary: 0 }); startMusic('roundLose', 0.6); },
+  // a card on the results screen: the player of the round, or the awards one after another
+  card(i = 0, at = 0) { play('card', null, { gain: 0.5, at, vary: 0, rate: 2 ** (SCALE[i % SCALE.length] / 12 / 2) }); },
 };
 const SMALL = new Set(['pistol', 'mpistol', 'smg', 'hcannon']);
-function GUN(w) { return SOUNDS['gun_' + w] ? 'gun_' + w : 'gun_rifle'; }

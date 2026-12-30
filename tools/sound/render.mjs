@@ -2,7 +2,8 @@
 // Used to measure and compare sounds, and to make a soundtrack for a recorded match.
 //   import { openRenderer } from './render.mjs'
 //   const r = await openRenderer(); await r.render([[0.1, 'shot', 'rifle', null]], { sec: 2, file: 'x.wav' })
-// Each event is [seconds, sfx name, ...arguments]. ['@listener', x, y, z, yaw] moves the ears instead.
+// Each event is [seconds, sfx name, ...arguments]. ['@listener', x, y, z, yaw] moves the ears instead,
+// ['@ui', kind, step] is a menu sound and ['@stopMusic'] fades the music.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,11 +24,11 @@ export async function openRenderer() {
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${srv.address().port}/`, browser = await chromium.launch();
   return {
-    // patch: path of a module (from the repo root) that default-exports replacements for SOUNDS
-    async render(events, { sec, file, patch = null, volume = 0.6, room = 1, ambience = null }) {
+    // song: which of the tracks plays when a round ends
+    async render(events, { sec, file, song = 0, volume = 0.6, room = 1, ambience = null }) {
       const page = await browser.newPage(); page.on('pageerror', e => console.error(e)); page.on('console', m => m.type() === 'warning' && console.error(m.text()));
       await page.goto(url);
-      const b64 = await page.evaluate(async ({ events, sec, patch, volume, room, ambience, RATE }) => {
+      const b64 = await page.evaluate(async ({ events, sec, song, volume, room, ambience, RATE }) => {
         let now = 0, ctx = null;
         // the game asks for a live context; give it an offline one with a clock we move by hand
         window.AudioContext = function () {
@@ -36,13 +37,13 @@ export async function openRenderer() {
         };
         performance.now = () => now * 1000;
         const A = await import('/src/audio.js');
-        if (patch) Object.assign((await import('/src/synth.js')).SOUNDS, (await import('/' + patch)).default);
-        A.setVolume(volume); A.setSpace(room); A.initAudio(); if (ambience) A.setAmbience(ambience);
-        for (const [t, name, ...args] of events.sort((a, b) => a[0] - b[0])) { now = t; if (name === '@listener') A.setListener(...args); else A.sfx[name](...args); }
+        Object.defineProperty(document, 'hidden', { get: () => true });
+        A.setVolume(volume); A.setSpace(room); A.initAudio(); if (events.some(e => /win|lose|drawn/i.test(e[1]))) A.musicNow(song); if (ambience) A.setAmbience(ambience);
+        for (const [t, name, ...args] of events.sort((a, b) => a[0] - b[0])) { now = t; if (name === '@listener') A.setListener(...args); else if (name === '@ui') A.uiSound(...args); else if (name === '@stopMusic') A.stopMusic(...args); else A.sfx[name](...args); }
         const buf = await ctx.startRendering(), L = buf.getChannelData(0), R = buf.getChannelData(1), o = new Float32Array(L.length * 2);
         for (let i = 0; i < L.length; i++) { o[i * 2] = L[i]; o[i * 2 + 1] = R[i]; }
         const u = new Uint8Array(o.buffer); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s);
-      }, { events, sec, patch, volume, room, ambience, RATE });
+      }, { events, sec, song, volume, room, ambience, RATE });
       await page.close();
       const raw = Buffer.from(b64, 'base64'), d = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length));
       const L = new Float32Array(d.length / 2), R = new Float32Array(d.length / 2); for (let i = 0; i < L.length; i++) { L[i] = d[i * 2]; R[i] = d[i * 2 + 1]; }

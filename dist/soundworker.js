@@ -1,0 +1,1 @@
+import{c as l,f as d}from"./chunks/chunk-O3MH4CHG.js";import"./chunks/chunk-D5UHXF6L.js";onmessage=({data:{name:t,music:f,variant:a}})=>{let o;if(f){let r=d(f,a),e;do e=r.next();while(!e.done);o=[e.value]}else o=Array.from({length:l[t].v},(r,e)=>{let s=l[t].make(e+1);return{ch:s.ch||[s]}});postMessage({name:t,music:f,variant:a,out:o},o.flatMap(r=>r.ch.map(e=>e.buffer)))};

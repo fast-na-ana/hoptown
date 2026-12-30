@@ -24,7 +24,7 @@ import { Avatar, Blobs, INFECTED } from './avatar.js';
 import { ViewModel } from './viewmodel.js';
 import { Effects } from './effects.js';
 import { Hud, niceName } from './hud.js';
-import { sfx, setListener, setAmbience, setSpace } from './audio.js';
+import { sfx, setListener, setAmbience, setSpace, stopMusic } from './audio.js';
 import { surfaceOf, shadowCaster } from './mapkit.js';
 import { Bot, BOT_NAMES } from './bots.js';
 import { PlantMode } from './plant.js';
@@ -745,7 +745,7 @@ export class Game {
 
     if (n === 1 && !W.suppressed) this.effects.tracer(from, first.point);
     const left = p.mag[gun], few = Math.ceil(W.mag * 0.25);
-    sfx.shot(gun, p.isLocal ? null : this.posOf(p), W.suppressed, p.isLocal && W.mag > 6 && left < few ? 1 - left / few : 0);
+    sfx.shot(gun, p.isLocal ? null : this.posOf(p), W.suppressed, p.isLocal && W.mag > 6 && left < few ? 1 - left / few : 0, W.att);
     if (!p.isLocal) this._whiz(from, first.point);
     if (!p.isLocal && p.avatar) { if (!W.suppressed) this.effects.muzzleFlash(from, (W.heavy || n > 1 ? 0.8 : 0.5) * (W.flashMul ?? 1)); p.avatar.shoot(); }
     if (!shot) for (const [t, h] of hits) {
@@ -809,7 +809,7 @@ export class Game {
     if (W.shells) { shells = W.mag - p.mag[p.weapon]; dur = W.reloadStart + shells * W.reload + W.reloadEnd; p.reloadStart = this.time; p.reloadBase = p.mag[p.weapon]; }
     p.reloadUntil = this.time + dur; p.reloadDur = dur;
     p.reloadWeapon = p.weapon;
-    if (p.isLocal) { this.vm.startReload(dur, shells, W); sfx.reload(null, p.weapon, dur); }
+    if (p.isLocal) { this.vm.startReload(dur, shells, W); sfx.reload(null, p.weapon, dur, W.att); }
   }
 
   switchWeapon(p, id) {
@@ -933,7 +933,7 @@ export class Game {
     }
     this.hud.addFeed(k ? k.name : null, k ? this.displayColor(k) : '#fff', v.name, this.displayColor(v), k && msg.w === 'knife' ? this.meleeIcon(k) : msg.w, !!msg.h, v.isLocal || !!(k && k.isLocal));
     if (k && k.isLocal) {
-      sfx.kill();
+      sfx.kill(k.streak);
       const cash = this.plant && v.team && k.team !== v.team && (this.plant.ph === 'live' || this.plant.ph === 'planted');
       this.hud.killPop(cash ? `+$${msg.w === 'knife' ? PLANT.knifeKill : PLANT.kill}` : `+${MATCH.scoreKill + (msg.h ? MATCH.scoreHeadshotBonus : 0)}`, !!msg.h);
       if (STREAKS[k.streak]) { this.hud.announce(STREAKS[k.streak], `${k.streak} kill streak`); sfx.streak(); }
@@ -1199,7 +1199,7 @@ export class Game {
       this.hud.announce('FIGHT!', this.teams ? `${TEAMS[this.local.team || 'A'].name} · ${goal}` : goal.charAt(0).toUpperCase() + goal.slice(1));
     }
     if (ph === 'play' || (ph === 'warmup' && !profile.session)) { profile.startMatch(this.mode); this._lastLevel = profile.level; }
-    if (ph !== 'end') this._setEndUp(false);
+    if (ph !== 'end') { this._setEndUp(false); stopMusic(); }
     if (ph === 'end') {
       this.vote.clear(); this.setPanel(null); this.endT = this.time;
       this._finishProfileMatch();
@@ -1208,7 +1208,7 @@ export class Game {
       if (lk && this.settings.killcam !== false && this.time - lk.t < 15) this.killcam.start(lk, true);
       const ea = this.modeCtl && this.modeCtl.endAnnounce && this.modeCtl.endAnnounce();
       const wt = this.match.winnerTeam, won = this.teams ? wt === this.local.team : this.match.winner === this.selfId;
-      if (won) sfx.win(); else if (this.teams && !wt) sfx.go(); else sfx.lose();
+      if (won) sfx.win(); else if (this.teams && !wt) sfx.drawn(); else sfx.lose();
       if (ea) this.hud.announce(ea[0], ea[1]);
       else if (this.teams) {
         const t = this.match.winnerTeam;

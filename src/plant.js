@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { PLANT, WEAPONS, PRIMARIES } from './config.js';
 import { TEAMS, other } from './modes.js';
-import { sfx } from './audio.js';
+import { sfx, stopMusic } from './audio.js';
 import { ICONS } from './hud.js';
 import { buyHtml, ITEM_ICONS } from './panels.js';
 import { siteProp, chargeProp } from './props.js';
@@ -492,7 +492,7 @@ export class PlantMode {
     const g = this.g;
     this.hold = null; this.spec = null; this._phT = g.time; this.camAt = 0; this.tickS = 0; this.solo = null; if (!g.isHost) this.asks.clear();
     for (const pr of g.projectiles) pr.dead = true;
-    g.effects.clearHoles(); g.util.clear(); this.bodies.clear(); g.hud.roundCard(null);
+    g.effects.clearHoles(); g.util.clear(); this.bodies.clear(); g.hud.roundCard(null); stopMusic();
     for (const p of g.players.values()) {
       if (!p.inv) this.initPlayer(p);
       if (g.simulatedHere(p) && !p.afk && p.team) { const at = this.places[p.id]; g.spawn(p, Array.isArray(at) && at.length === 3 && at.every(Number.isFinite) ? at : null); this._applyInv(p, true); }
@@ -530,11 +530,12 @@ export class PlantMode {
     const { w, why } = this.last; this.solo = null; g.endT = g.time;
     const txt = { elim: 'Team eliminated', time: 'Time ran out', blown: 'The charge detonated', defused: 'The charge was defused' }[why] || '';
     g.hud.announce(w === L.team ? 'ROUND WON' : `${TEAMS[w].name} WINS THE ROUND`, `${txt} · ${TEAMS.A.name} ${this.score.A} – ${this.score.B} ${TEAMS.B.name}`);
-    if (w === L.team) sfx.medal(); else sfx.alert();
+    if (w === L.team) sfx.roundWin(); else sfx.roundLose();
     // the player of the round, and a replay of the kill that ended it (a moment later, so the end itself is seen live first)
     const l = this.last, star = l.m && g.players.get(l.m);
     if (star) {
       const did = [l.n > 1 ? `won a 1 v ${l.n}` : '', l.x === 2 ? 'defused the charge' : l.x === 1 ? 'planted the charge' : '', l.k ? `${l.k} kill${l.k === 1 ? '' : 's'}` : ''].filter(Boolean);
+      sfx.card(0, 0.5);
       g.hud.roundCard({ title: l.n > 1 ? 'Clutch' : 'Player of the round', name: star.name, color: g.displayColor(star), me: star.isLocal, text: did.join(', ') });
       if (l.n > 1) { star.mClutch = Math.max(star.mClutch || 0, l.n); g._points(star, l.n * 100); if (star.isLocal) { g.onLocalObjective('clutch'); sfx.streak(); } }
     }

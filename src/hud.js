@@ -1,5 +1,6 @@
 // DOM heads-up display. Everything here is cached or pooled: elements are only touched when a value
 // changes, and one-shot effects use the Web Animations API so they never force a page layout.
+import { sfx } from './audio.js';
 import { TEAMS } from './modes.js';
 import { SECONDARIES, MELEE, GRENADE, PLANT } from './config.js';
 const $ = (id) => document.getElementById(id);
@@ -331,6 +332,7 @@ export class Hud {
   endCard(info) {
     if (!info || (!info.awards && !info.xp)) { this._set('sb-extra', 'html', ''); return; }
     if (this._cache['sb-extrahtml'] && this._endInfo === info.xp && this._endAw === info.awards) return;
+    if (info.awards && this._endAw !== info.awards) info.awards.forEach((_, i) => sfx.card(i, 0.05 + i * 0.1));   // in step with the cards appearing
     this._endInfo = info.xp; this._endAw = info.awards;
     const aw = (info.awards || []).map((a, i) => `<div class="aw${a.me ? ' me' : ''}${i === 0 ? ' mvp' : ''}" style="animation-delay:${i * 0.1}s"><small>${esc(a.title === 'MVP' ? 'MVP' : title(a.title))}</small><b style="color:${a.color}">${esc(a.name)}</b><span>${esc(a.text)}</span></div>`).join('');
     let xp = '';
