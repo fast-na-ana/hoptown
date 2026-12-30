@@ -12,7 +12,7 @@ function samples(name) {
   let b = bank.get(name);
   if (!b) {
     const S = SOUNDS[name]; if (!S) return null;
-    b = Array.from({ length: S.v }, (_, i) => { const d = S.make(i + 1), a = new AudioBuffer({ length: d.length, numberOfChannels: 1, sampleRate: SR }); a.copyToChannel(d, 0); return a; });
+    b = Array.from({ length: S.v }, (_, i) => { const d = S.make(i + 1), ch = d.ch || [d], a = new AudioBuffer({ length: ch[0].length, numberOfChannels: ch.length, sampleRate: SR }); ch.forEach((x, c) => a.copyToChannel(x, c)); return a; });   // { ch: [left, right] } = stereo
     bank.set(name, b);
   }
   return b;
