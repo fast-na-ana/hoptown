@@ -27,6 +27,7 @@ const I = {
   reload: svg('<path d="M12 4h9l-1.5 17H9.500z"/><path class="cut" d="M12.5 8.500h6M12 12.500h6M11.6 16.500h6" stroke-width="1.6"/><path d="M9.2 23h10.200l-.4 5H8.700z"/>'),
   use: svg('<path d="M9 15V7.500a2 2 0 0 1 4 0V13 5a2 2 0 0 1 4 0v8-6.500a2 2 0 0 1 4 0V15v-4.500a2 2 0 0 1 4 0V20c0 5-3.5 9-8.5 9-4 0-6-2-8-5.500l-3.3-6a2 2 0 0 1 3.3-2z"/>'),
   pause: svg('<path fill-rule="evenodd" d="M13.3 6.2 L13.4 2.3 L18.6 2.3 L18.7 6.2 L21.0 7.1 L23.9 4.4 L27.6 8.1 L24.9 11.0 L25.8 13.3 L29.7 13.4 L29.7 18.6 L25.8 18.7 L24.9 21.0 L27.6 23.9 L23.9 27.6 L21.0 24.9 L18.7 25.8 L18.6 29.7 L13.4 29.7 L13.3 25.8 L11.0 24.9 L8.1 27.6 L4.4 23.9 L7.1 21.0 L6.2 18.7 L2.3 18.6 L2.3 13.4 L6.2 13.3 L7.1 11.0 L4.4 8.1 L8.1 4.4 L11.0 7.1zM16 11.200a4.8 4.8 0 1 0 0 9.600a4.8 4.8 0 1 0 0-9.600z"/>'),
+  chat: svg('<path d="M4 5h24v17H15l-7 6v-6H4z"/>'),
   guns: svg('<path d="M11 9V8a5 5 0 0 1 10 0v1h5l1.5 19h-23L6 9zm3 0h4V8a2 2 0 0 0-4 0z"/>'),
 };
 
@@ -62,7 +63,7 @@ export class TouchControls {
     this.el = document.createElement('div'); this.el.id = 'touch';
     const btn = (id) => `<div class="tb tb-${id}" data-b="${id}"><span class="ring"></span>${id === 'nade' ? ICONS.grenade : ICONS[id] || I[id]}<em>${LAYOUT[id].name}</em>${id === 'nade' || id === 'flash' ? '<span class="pips"><i></i><i></i></span>' : ''}</div>`;
     this.el.innerHTML = `<div class="stick"><i class="lock">${svg('<path d="M8 14h2V10a6 6 0 0 1 12 0v4h2v14H8zm5 0h6v-4a3 3 0 0 0-6 0z"/>')}</i><i class="knob"></i></div>${Object.keys(LAYOUT).map(btn).join('')}
-      <div class="sq" data-b="pause" aria-label="Pause">${I.pause}</div><div class="sq guns" data-b="guns" aria-label="Loadout">${I.guns}</div>
+      <div class="sq" data-b="pause" aria-label="Pause">${I.pause}</div><div class="sq guns" data-b="guns" aria-label="Loadout">${I.guns}</div><div class="sq chat" data-b="chat" aria-label="Chat">${I.chat}</div>
       <div class="rejoin" data-b="rejoin">Rejoin the match</div>
       <div class="ed-bar"><b>Drag the buttons where you want them</b><label>Size <input type="range" min="0.7" max="1.5" step="0.05" value="1"></label><button type="button" data-e="reset">Reset</button><button type="button" class="on" data-e="done">Done</button></div>`;
     this.home();
@@ -87,7 +88,7 @@ export class TouchControls {
     $('scoreboard').addEventListener('click', () => { this.scores = false; });
     $('bigmap').addEventListener('click', () => { const g = this.g; if (g && g.minimap.open) g.minimap.toggle(false); });
     // a mouse or a keyboard on a phone: no assists for the rest of this match
-    const foreign = (e) => { if (this.g && e.isTrusted && (e.type === 'keydown' || e.pointerType === 'mouse')) this._foreign(); };
+    const foreign = (e) => { if (this.g && e.isTrusted && e.target.id !== 'chat-in' && (e.type === 'keydown' || e.pointerType === 'mouse')) this._foreign(); };
     for (const t of ['pointerdown', 'pointermove']) document.addEventListener(t, foreign, true);
     document.addEventListener('keydown', (e) => { if (/^(Key|Digit|Arrow|Space|Shift|Control|Alt)/.test(e.code || '')) foreign(e); }, true);
     this.el.querySelector('.ed-bar input').addEventListener('input', (e) => { if (this.sel) { this._lay(this.sel).s = +e.target.value; this.applyLayout(); this.save(); } });
@@ -106,7 +107,7 @@ export class TouchControls {
   set(k, v) { this.opt[k] = v; this.save(); if (k === 'opacity') this.applyLayout(); }
 
   // a new match starts clean
-  begin() { this.clean = true; this.reset(); this.scores = false; this.names = 22; this._sig = ''; }
+  begin() { this.clean = true; this.reset(); this.el.classList.toggle('online', !!this.g.net); this.scores = false; this.names = 22; this._sig = ''; }
   reset() {
     this.t.clear(); this.fresh.clear(); this.letGo.clear(); this.stick = null; this.runLock = false; this.ads = false; this.fireHold = null; this.scopeShot = 0; this.adsTail = 0; this.pend = false;
     this.crouchOn = false; this.crouchAuto = false; this.lx = this.ly = 0; this.autoT = 0; this.autoOn = 0; this.prevT = null;
@@ -132,7 +133,7 @@ export class TouchControls {
   _start(e) {
     if (!e.isTrusted) return;
     if (this.editing) return this._editStart(e);
-    stop(e);
+    stop(e); const a = document.activeElement; if (a && a.id === 'chat-in') a.blur();
     const g = this.g; if (!g || !g.touchOn) return;
     g.input.lastInput = performance.now();
     this._sync(e);
@@ -141,9 +142,10 @@ export class TouchControls {
       const f = { id, x: c.clientX, y: c.clientY, x0: c.clientX, y0: c.clientY, t0: performance.now(), el: hit, look: false };
       if (id) hit.classList.add('down');
       const left = !id && c.clientX - view.x < view.w * 0.42;
-      if ((!g.local.alive || (g.killcam.active && g.killcam.active.final)) && id !== 'pause' && id !== 'guns' && id !== 'rejoin') { g.input.clickL = true; if (!left) { f.dead = true; this.t.set(c.identifier, f); continue; } }   // skip the killcam / next teammate
+      if ((!g.local.alive || (g.killcam.active && g.killcam.active.final)) && id !== 'pause' && id !== 'guns' && id !== 'rejoin' && id !== 'chat') { g.input.clickL = true; if (!left) { f.dead = true; this.t.set(c.identifier, f); continue; } }   // skip the killcam / next teammate
       if (id === 'pause') { this.reset(); this.hooks.pause(); return; }
       if (id === 'guns') { g.input.pressed.add('KeyB'); continue; }
+      if (id === 'chat') { this.t.set(c.identifier, { id, el: hit, dead: true }); continue; }   // opens when the finger lifts: phones only show the keyboard then
       if (id === 'rejoin') { g.input.pressed.add('Enter'); continue; }
       if (id) { f.look = true; f.slop = true; this._press(g, id); }
       else if (left) {
@@ -174,7 +176,7 @@ export class TouchControls {
     if (!e.isTrusted) return;
     if (this.editing) { this.drag = null; return; }
     stop(e);
-    for (const c of e.changedTouches) this._lift(c.identifier);
+    for (const c of e.changedTouches) { const f = this.t.get(c.identifier); this._lift(c.identifier); if (f && f.id === 'chat' && e.type === 'touchend') this.hooks.chat(); }
     this._sync(e);
   }
   // fingers the browser no longer reports are gone, even if their end event got lost

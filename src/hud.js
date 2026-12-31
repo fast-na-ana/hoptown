@@ -99,7 +99,7 @@ export class Hud {
   }
   show(v) { this.el.style.display = v ? 'block' : 'none'; }
   // current key labels per action (from the player's keybinds)
-  key(id) { return (this.keys && this.keys[id]) || ({ use: 'F', buy: 'B', drop: 'X', reload: 'R', blink: 'Q', grenade: 'G', quickknife: 'V', silencer: 'T', help: 'H', map: 'M', scores: 'TAB', back2: 'ENTER', jump: 'SPACE', crouch: 'SHIFT', left: 'A', right: 'D', forward: 'W', primary: '1', sidearm: '2', knife: '3', smoke: '4', flash: '5' }[id]); }
+  key(id) { return (this.keys && this.keys[id]) || ({ use: 'F', buy: 'B', drop: 'X', reload: 'R', blink: 'Q', grenade: 'G', quickknife: 'V', silencer: 'T', help: 'H', map: 'M', chat: 'Y', scores: 'TAB', back2: 'ENTER', jump: 'SPACE', crouch: 'SHIFT', left: 'A', right: 'D', forward: 'W', primary: '1', sidearm: '2', knife: '3', smoke: '4', flash: '5' }[id]); }
   kb(id) { return `<kbd>${esc(this.key(id))}</kbd>`; }
   setKeys(labels) {
     this.keys = labels; this.dropKey = this.key('drop');
@@ -120,7 +120,7 @@ export class Hud {
       <li>${kb('primary')} primary, ${kb('sidearm')} sidearm, ${kb('knife')} melee, <kbd>RMB</kbd> aim, ${kb('reload')} reload</li>
       <li>${kb('buy')} loadout or buy menu, ${kb('use')} inspect, plant, defuse, take a gun, ${kb('drop')} drop the charge</li>
       <li>${kb('silencer')} <b>silencer</b> on or off (Plant &amp; Defuse: Hornet, Stinger, K-12)</li>
-      <li>${kb('scores')} scores, ${kb('map')} big map. Change keys in Settings</li>
+      <li>${kb('scores')} scores, ${kb('map')} big map, ${kb('chat')} chat. Change keys in Settings</li>
     </ul>`;
   }
   // what is in the melee slot: knife, katana, sticks or claws
