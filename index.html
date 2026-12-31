@@ -14,7 +14,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%23ffd60a%27/%3E%3Cpath d=%27M9 25 11 7h5l-1 7h4l1-7h5l-2 18h-5l1-7h-4l-1 7z%27 fill=%27%2312151b%27/%3E%3C/svg%3E">
 <link rel="preload" href="fonts/rubik.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=e3eb9844">
+<link rel="stylesheet" href="style.css?v=9fec1d39">
 </head>
 <body>
 <canvas id="game"></canvas>
@@ -59,7 +59,7 @@
       <div class="panel start">
         <div class="seg" id="start-seg"><button type="button" data-s="solo">Against bots</button><button type="button" data-s="online">Online</button></div>
         <div id="start-mid">
-        <div class="start-body" data-s="online" hidden>
+        <div class="start-body" id="room-fields">
           <div class="field"><div class="seg" id="room-seg"><button type="button" data-r="create">Create a room</button><button type="button" data-r="join">Join a room</button></div></div>
           <div class="field"><label for="room" id="room-lbl">Room code</label><input id="room" maxlength="12" autocomplete="off" spellcheck="false"></div>
           <p class="hint" id="room-hint"></p>
@@ -258,6 +258,6 @@
 </div>
 
 <noscript>Hoptown needs JavaScript and WebGL.</noscript>
-<script type="module" src="dist/game.js?v=80832e87"></script>
+<script type="module" src="dist/game.js?v=5e8230d6"></script>
 </body>
 </html>
