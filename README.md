@@ -54,6 +54,7 @@ A fast-movement multiplayer arena shooter that runs in the browser, built with T
   - Enemies appear only while you can see them.
   - Teammates' death spots are marked.
   - Press **M** for the full-screen map.
+- **Text chat** (online rooms): press **Y**, or the speech bubble on a phone. In team modes, **Tab** or the button next to the text switches between everybody and your team
 - **Bots:** 0–9 bots at Easy, Medium, Hard or Legendary. They pathfind, strafe, jump, throw grenades and knife you up close (see [Bot AI](#bot-ai))
 - **Phones and tablets:** on-screen controls in landscape, in the same rooms as PC players (see [On a phone](#on-a-phone))
 - **Multiplayer:** peer-to-peer, with no game server. Create a room and share the link (see [How multiplayer works](#how-multiplayer-works))
@@ -127,6 +128,7 @@ In Plant & Defuse a team of bots also has a plan (`src/tactics.js`). Attackers e
 | V | Quick melee, with a gun still in your hand |
 | F | Inspect your weapon, plant, defuse, swap with a gun on the floor, use switches |
 | T | Silencer on or off (Plant & Defuse) |
+| Y | Text chat. Enter sends, Tab switches between all and team, Esc cancels |
 | H | Show or hide the in-game help |
 | R | Reload |
 | G | Frag grenade |

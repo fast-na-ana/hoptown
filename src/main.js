@@ -21,6 +21,7 @@ import { gfxProfile, pixelRatio, gpuInfo, probeGpu } from './gfx.js';
 import { detectDevice } from './device.js';
 import { TouchControls } from './touch.js';
 import { watchView } from './view.js';
+import { Chat } from './chat.js';
 import * as accounts from './account.js';
 import { initSignin } from './signin.js';
 import { initScreens, paintChip, close as closeScreen, warmThumbs } from './screens.js';
@@ -365,13 +366,14 @@ async function start(mode) {
   game.hud.touch = TOUCH; if (TOUCH) { document.body.classList.add('playing'); touch.begin(); }
   game.hud.show(true);
   if (opts.roomCode) game.hud.feedText(TOUCH ? `Room ${opts.roomCode}. Invite friends from the pause menu` : `Online room ${opts.roomCode}. Press Esc to copy the invite link`, '#ffd60a');
-  applyKeyLabels();
+  applyKeyLabels(); chat.begin(game, TOUCH || !binds.chat[0] ? '' : keyName(binds.chat[0]));
   game.onKicked = () => { leaveToMenu('You were removed from the room by the host.'); };
   game.input.lastInput = performance.now();
   lock();
 }
 
 function leaveToMenu(msg = '') {
+  chat.close();
   if (game) { game.dispose(); game = null; }
   document.body.classList.remove('playing');
   if (TOUCH) { try { if (document.fullscreenElement) document.exitFullscreen(); } catch { } }
@@ -402,7 +404,7 @@ $('pause-bots').oninput = () => { $('pause-bots-val').textContent = $('pause-bot
 if (params.get('room')) $('room-hint').textContent = 'You were invited to room ' + normRoom(params.get('room')) + '. Press Join room.';
 
 // ---------------------------------------------------------------- input
-const canvas = $('game');
+const canvas = $('game'), chat = new Chat(() => game);
 // the whole screen, sideways. Android can do both; iPhones ignore it (see the rotate card and the home screen tip)
 function goLandscape() {
   const el = document.documentElement;
@@ -441,6 +443,7 @@ $('scoreboard').addEventListener('click', (e) => {
   const v = e.target.closest('[data-vote]'), sw = e.target.closest('[data-votesw]');
   if (v) game.vote.cast(v.dataset.vote);
   else if (sw) setMapVote(sw.dataset.votesw === '1');
+  else if (e.target.closest('#sb-chat')) chat.open();
   else if (e.target.closest('#sb-leave')) leaveToMenu();
   else if (e.target.closest('#sb-now') && game.isHost) game.match.t = Math.min(game.match.t, 1.7);
 });
@@ -449,7 +452,10 @@ for (const id of ['mapvote', 'pause-mapvote']) { $(id).checked = store.get('mapV
 document.addEventListener('pointerlockchange', () => {
   if (!game) return;
   if (document.pointerLockElement === canvas) { closePauseSettings(); $('pause').style.display = 'none'; game.paused = false; }
-  else if (!game.forceInput && !game.cursorFree) openPause();
+  else if (!game.forceInput && !game.cursorFree) {
+    if (document.hasFocus() && (chat.isOpen || performance.now() - chat.closedAt < 300)) { chat.close(); relock(); }   // Esc while typing only closes the chat
+    else openPause();
+  }
   if (document.pointerLockElement === canvas) clearInterval(pauseTimer);
 });
 function openPause() {
@@ -524,6 +530,7 @@ document.addEventListener('mousemove', (e) => {
 });
 document.addEventListener('mousedown', (e) => {
   if (!game || document.pointerLockElement !== canvas) return;
+  chat.close();   // a click goes straight back to the fight
   game.input.lastInput = performance.now();
   if (e.button === 0) { game.input.mouseL = true; game.input.clickL = true; }
   if (e.button === 2) game.input.mouseR = settings.aimMode === 'tap' ? !game.input.mouseR : true;
@@ -573,7 +580,7 @@ function applyKeyLabels() {
   if (TOUCH) Object.assign(labels, { use: 'Use', buy: 'Bag', blink: 'Blink', reload: 'Reload', drop: 'Bomb', jump: 'Jump' });
   setPanelKey(TOUCH ? null : labels.buy);
   const kb = (...ids) => ids.map(id => `<kbd>${escHtml(labels[id])}</kbd>`).join('');
-  $('pause-keys').innerHTML = [['Jump, double jump, wall jump', kb('jump')], ['Slide / crouch', kb('crouch')], ['Reload', kb('reload')], ['Frag, smoke, flash grenade', kb('grenade', 'smoke', 'flash')], ['Blink disc, again to warp', kb('blink')], ['Quick melee', kb('quickknife')], ['Loadout / buy menu', kb('buy')], ['Scoreboard, map', kb('scores', 'map')]].map(([t, k]) => `<div><span>${t}</span>${k}</div>`).join('');
+  $('pause-keys').innerHTML = [['Jump, double jump, wall jump', kb('jump')], ['Slide / crouch', kb('crouch')], ['Reload', kb('reload')], ['Frag, smoke, flash grenade', kb('grenade', 'smoke', 'flash')], ['Blink disc, again to warp', kb('blink')], ['Quick melee', kb('quickknife')], ['Loadout / buy menu', kb('buy')], ['Scoreboard, map', kb('scores', 'map')], ['Text chat (Tab: all / team)', kb('chat')]].map(([t, k]) => `<div><span>${t}</span>${k}</div>`).join('');
   if (game) game.hud.setKeys(labels);
 }
 
@@ -587,6 +594,7 @@ document.addEventListener('keydown', (e) => {
   const code = keyMap.get(e.code) || ((game.panelOpen || game.endUp) && DIGITS.includes(e.code) ? e.code : null);
   if (code || gameKeys.has(e.code) || e.ctrlKey || e.metaKey) e.preventDefault();
   if (!code) return;
+  if (code === 'KeyY') { if (!e.repeat && $('pause').style.display !== 'flex') chat.open(); return; }
   game.input.lastInput = performance.now();
   if (!e.repeat) game.input.pressed.add(code);
   game.input.keys.add(code);
@@ -601,6 +609,7 @@ if (TOUCH) {
   touch = new TouchControls(DEVICE, store, {
     getGame: () => game,
     pause: () => openPause(),
+    chat: () => chat.open(),
     // a mouse or keyboard joined in: no more assists this match, and the others see a PC player
     onForeignInput: () => { if (!game) return; game.local.pf = 'p'; game.lastHello = 0; game.hud.feedText('Mouse or keyboard detected: aim assist is off for this match', '#ffd60a'); },
   });
@@ -690,7 +699,7 @@ setInterval(() => {
 // auto-start hooks for automated testing
 if (params.has('test')) {
   window.__THREE = THREE;
-  window.__start = (mode) => start(mode); window.__pause = openPause;
+  window.__start = (mode) => start(mode); window.__pause = openPause; window.__chat = chat;
   window.__preview = preview;
   window.__acct = accounts;
   window.__mods = { stepMovement, makeMoveState, emptyInput };

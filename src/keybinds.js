@@ -22,6 +22,7 @@ export const ACTIONS = [
   { id: 'silencer', label: 'Silencer on or off', code: 'KeyT', def: ['KeyT'] },
   { id: 'scores', label: 'Scoreboard', code: 'Tab', def: ['Tab'] },
   { id: 'map', label: 'Big map', code: 'KeyM', def: ['KeyM'] },
+  { id: 'chat', label: 'Text chat', code: 'KeyY', def: ['KeyY'] },
   { id: 'help', label: 'Help overlay', code: 'KeyH', def: ['KeyH'] },
   { id: 'back2', label: 'Leave AFK', code: 'Enter', def: ['Enter'] },
 ];
