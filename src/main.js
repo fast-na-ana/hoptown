@@ -246,8 +246,22 @@ function paintStart() {
     : code && code === normRoom(params.get('room')) ? `You were invited to room ${code}. Press Join room.` : "Everyone plays the host's mode, map and bots.";
   $('online-label').textContent = join ? 'Join room' : 'Create room';
 }
-$('start-seg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; startTab = b.dataset.s; store.set('startTab', startTab); paintStart(); });
-$('room-seg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; roomTab = b.dataset.r; $('status').textContent = ''; paintStart(); });
+// the panel grows and shrinks smoothly to its new height, with a small bounce at the end, instead of jumping there
+let gliding = [];
+function glide(change) {
+  const mid = $('start-mid'), box = mid.parentElement, bots = $('bot-fields'), top = () => bots.getBoundingClientRect().top - mid.getBoundingClientRect().top;
+  const h0 = box.offsetHeight, was = !bots.hidden, y0 = top();
+  for (const a of gliding) a.cancel(); gliding = []; mid.classList.remove('glide'); bots.classList.remove('leave');
+  change();
+  const h1 = box.offsetHeight, H = mid.offsetHeight, now = !bots.hidden;
+  if (!h0 || h0 === h1 || !mid.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  mid.classList.add('glide'); if (was && !now) bots.classList.add('leave');   // the bot settings fade out while the panel closes over them
+  const from = `translateY(${was ? y0 - top() : 0}px)`, size = mid.animate([{ height: `${H + h0 - h1}px` }, { height: `${H}px` }], { duration: 420, easing: 'cubic-bezier(.3, 1.4, .55, 1)' });
+  gliding = [size, bots.animate([{ opacity: was ? 1 : 0, transform: from }, { opacity: now ? 1 : 0, transform: now ? 'none' : from }], { duration: now ? 280 : 160, easing: 'ease-out', fill: 'forwards' })];
+  size.onfinish = () => { for (const a of gliding) a.cancel(); gliding = []; mid.classList.remove('glide'); bots.classList.remove('leave'); };
+}
+$('start-seg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; startTab = b.dataset.s; store.set('startTab', startTab); glide(() => { $('status').textContent = ''; paintStart(); }); });
+$('room-seg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; roomTab = b.dataset.r; glide(() => { $('status').textContent = ''; paintStart(); }); });
 // room codes are case-insensitive: everything is upper-cased and stripped to A–Z / 0–9
 const normRoom = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
 $('room').value = normRoom(params.get('room'));
@@ -396,7 +410,7 @@ function leaveToMenu(msg = '') {
 }
 
 $('play-bots').onclick = () => start('offline');
-$('play-online').onclick = () => { if (roomTab === 'join' && !normRoom($('room').value)) { $('status').textContent = 'Enter the room code first'; $('room').focus(); return; } start('online'); };
+$('play-online').onclick = () => { if (roomTab === 'join' && !normRoom($('room').value)) { glide(() => { $('status').textContent = 'Enter the room code first'; }); $('room').focus(); return; } start('online'); };
 $('resume').onclick = () => { if (TOUCH) goLandscape(); closePauseSettings(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); $('pause').style.display = 'none'; if (game && game.endUp && !TOUCH) { clearInterval(pauseTimer); return; } lock(); };
 $('copy-code').onclick = async () => {
   const code = game && game.roomCode; if (!code) return;
