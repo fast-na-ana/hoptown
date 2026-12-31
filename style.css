@@ -138,7 +138,7 @@ input[type=range]::-moz-range-thumb { width: 1.25rem; height: 1.25rem; border: 0
 .lo-btn { display: block; width: 100%; background: var(--edge); border-radius: .5rem; padding: .7rem .85rem; margin-top: 1rem; position: relative; transition: background .12s; } .lo-btn:hover { background: var(--card2); } .lo-btn .lbl { margin-bottom: .4rem; }
 #lo-sum { display: grid; gap: .4rem; } .lo-gun { display: grid; grid-template-columns: 4rem 1fr; align-items: center; gap: .7rem; } .lo-gun svg { height: 1.25rem; max-width: 4rem; fill: var(--acc); justify-self: start; } .lo-gun b { font-size: .92rem; }
 .chev { position: absolute; right: .9rem; top: 50%; width: .55rem; height: .55rem; border: solid var(--dim); border-width: .16rem .16rem 0 0; transform: rotate(45deg); }
-.start-body { margin-top: 1rem; } .status { color: var(--acc); font-weight: 700; } .status:empty { display: none; }
+.start-body { margin-top: 1rem; } .start-body > .cta:first-child { margin-top: .1rem; } .status { color: var(--acc); font-weight: 700; } .status:empty { display: none; }
 
 /* settings */
 .page:not(.play) { padding: 6.2rem 2.4rem 2rem; display: grid; justify-content: center; }

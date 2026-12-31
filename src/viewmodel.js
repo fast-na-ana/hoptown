@@ -53,8 +53,8 @@ export class ViewModel {
     this.swayX = 0; this.swayY = 0; this.bob = 0; this.bobAmt = 0; this.ads = 0;
     this.action = null; this.actionT = 0; this.actionDur = 0;
     this.slideKick = 0; this.time = 0; this.prevVy = 0;
-    // muzzle flash: a few pixel-art frames, picked and turned at random
-    this.flashSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashSprites()[0], depthWrite: false, depthTest: false, transparent: true, toneMapped: false }));
+    // muzzle flash: a few pixel-art frames, picked and turned at random. It sits at the tip of the barrel, so the gun covers whatever is behind it
+    this.flashSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashSprites()[0], depthWrite: false, transparent: true, toneMapped: false }));
     this.flashSprite.visible = false; this.flashSprite.renderOrder = 5; this.scene.add(this.flashSprite);
     this.flashT = 0; this.flashSize = 0.16;
     this.shells = [];

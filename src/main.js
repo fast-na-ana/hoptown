@@ -234,12 +234,20 @@ paintSel();
 if (!params.has('nopreview')) preview.start();
 // ---- vs bots / online
 let startTab = params.get('room') ? 'online' : store.get('startTab', 'solo');
+let roomTab = params.get('room') ? 'join' : 'create';   // creating a room: pick your own code and the bots. Joining: the host already did
 function paintStart() {
   document.querySelectorAll('#start-seg button').forEach(b => b.classList.toggle('on', b.dataset.s === startTab));
-  document.querySelectorAll('.start-body').forEach(b => { b.hidden = b.dataset.s !== startTab; });
-  $('online-label').textContent = $('room').value ? 'Join room' : 'Create room';
+  document.querySelectorAll('.start-body[data-s]').forEach(b => { b.hidden = b.dataset.s !== startTab; });
+  const join = roomTab === 'join', code = normRoom($('room').value);
+  document.querySelectorAll('#room-seg button').forEach(b => b.classList.toggle('on', b.dataset.r === roomTab));
+  $('bot-fields').hidden = startTab === 'online' && join;
+  $('room-lbl').textContent = join ? 'Room code' : 'Your room code (optional)'; $('room').placeholder = join ? 'Code from your friend' : 'Empty for a random code';
+  $('room-hint').textContent = !join ? "Up to 12 letters and numbers. Friends join with this code or your invite link, and play your mode, map and bots. If the code is already in use, you join that room."
+    : code && code === normRoom(params.get('room')) ? `You were invited to room ${code}. Press Join room.` : "Everyone plays the host's mode, map and bots.";
+  $('online-label').textContent = join ? 'Join room' : 'Create room';
 }
 $('start-seg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; startTab = b.dataset.s; store.set('startTab', startTab); paintStart(); });
+$('room-seg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; roomTab = b.dataset.r; $('status').textContent = ''; paintStart(); });
 // room codes are case-insensitive: everything is upper-cased and stripped to A–Z / 0–9
 const normRoom = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
 $('room').value = normRoom(params.get('room'));
@@ -388,7 +396,7 @@ function leaveToMenu(msg = '') {
 }
 
 $('play-bots').onclick = () => start('offline');
-$('play-online').onclick = () => start('online');
+$('play-online').onclick = () => { if (roomTab === 'join' && !normRoom($('room').value)) { $('status').textContent = 'Enter the room code first'; $('room').focus(); return; } start('online'); };
 $('resume').onclick = () => { if (TOUCH) goLandscape(); closePauseSettings(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); $('pause').style.display = 'none'; if (game && game.endUp && !TOUCH) { clearInterval(pauseTimer); return; } lock(); };
 $('copy-code').onclick = async () => {
   const code = game && game.roomCode; if (!code) return;
@@ -401,7 +409,6 @@ $('copy-link').onclick = async () => {
 };
 $('quit').onclick = () => leaveToMenu();
 $('pause-bots').oninput = () => { $('pause-bots-val').textContent = $('pause-bots').value; if (game && game.isHost) game.setBotCount(+$('pause-bots').value); store.set('bots', +$('pause-bots').value); $('bots').value = $('pause-bots').value; $('bots-val').textContent = $('bots').value; fillRange($('bots')); renderPause(); };
-if (params.get('room')) $('room-hint').textContent = 'You were invited to room ' + normRoom(params.get('room')) + '. Press Join room.';
 
 // ---------------------------------------------------------------- input
 const canvas = $('game'), chat = new Chat(() => game);
